@@ -3,29 +3,8 @@ use flare_proto::common::{
     ContentVisibility, ImageInfo, Message, MessageRetentionLifecycle, MessageStatus,
     message_content::Content,
 };
-use serde::Serialize;
-use utoipa::ToSchema;
 
-#[derive(Debug, Clone, Serialize, ToSchema)]
-pub struct AdminMessageAttachmentHttp {
-    pub file_id: String,
-    pub kind: String,
-    pub name: String,
-    pub mime_type: String,
-    pub size: i64,
-}
-#[derive(Debug, Clone, Serialize, ToSchema)]
-pub struct AdminMessageBodyHttp {
-    pub text: String,
-    pub attachments: Vec<AdminMessageAttachmentHttp>,
-    pub truncated: bool,
-}
-#[derive(Debug, Clone, Serialize, ToSchema)]
-pub struct AdminMessageAttachmentAccessHttp {
-    pub file_id: String,
-    pub url: String,
-    pub expires_at: i64,
-}
+use flare_grpc_proto::storage::{AdminMessageAttachment, AdminMessageBody};
 
 pub fn content_state(message: &Message) -> &'static str {
     if matches!(
@@ -65,11 +44,11 @@ fn attachment(
     name: &str,
     mime: &str,
     size: i64,
-) -> Option<AdminMessageAttachmentHttp> {
+) -> Option<AdminMessageAttachment> {
     if id.is_empty() || id.len() > 256 || id.chars().any(char::is_control) {
         return None;
     }
-    Some(AdminMessageAttachmentHttp {
+    Some(AdminMessageAttachment {
         file_id: id.into(),
         kind: kind.into(),
         name: name.chars().take(512).collect(),
@@ -77,7 +56,7 @@ fn attachment(
         size: size.max(0),
     })
 }
-fn image(image: &ImageInfo) -> Option<AdminMessageAttachmentHttp> {
+fn image(image: &ImageInfo) -> Option<AdminMessageAttachment> {
     attachment(
         if image.image_id.is_empty() {
             &image.uuid
@@ -144,7 +123,7 @@ fn plain(content: &Content, depth: usize) -> String {
         Content::Sticker(c) => c.sticker_id.clone(),
     }
 }
-pub fn body(message: &Message, summary: bool) -> Option<AdminMessageBodyHttp> {
+pub fn body(message: &Message, summary: bool) -> Option<AdminMessageBody> {
     if content_state(message) != "available" {
         return None;
     }
@@ -194,7 +173,7 @@ pub fn body(message: &Message, summary: bool) -> Option<AdminMessageBodyHttp> {
     }
     let text = plain(content, 0);
     let truncated = summary && text.chars().count() > 4096;
-    Some(AdminMessageBodyHttp {
+    Some(AdminMessageBody {
         text: if truncated {
             text.chars().take(4096).collect()
         } else {
@@ -240,11 +219,7 @@ mod tests {
         };
         let projected = body(&message, false).unwrap();
         assert_eq!(projected.attachments[0].file_id, "registered");
-        assert!(
-            !serde_json::to_string(&projected)
-                .unwrap()
-                .contains("attacker")
-        );
+        assert!(!format!("{projected:?}").contains("attacker"));
         message.status = 5;
         assert!(body(&message, false).is_none());
         message.status = 2;

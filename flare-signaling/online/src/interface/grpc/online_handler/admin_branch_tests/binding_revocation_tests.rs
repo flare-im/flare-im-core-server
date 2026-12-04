@@ -1,7 +1,7 @@
 //! 踢出与吊销时撤销推送绑定。
 
 use super::device_state_tests::{RevocationTarget, user_ctx};
-use super::kicks_tests::kick_device_req;
+use super::kicks_tests::{admin_kick_device_req, kick_device_req};
 use super::*;
 
 pub(super) fn revocation_target(
@@ -86,11 +86,11 @@ pub(super) async fn kick_rpcs_revoke_the_push_bindings_of_the_kicked_device() {
     let before_ms = chrono::Utc::now().timestamp_millis();
     assert!(
         online
-            .handle_kick_device(staff(kick_device_req("u1", "a1"), "app-a", USERS_KICK))
+            .handle_admin_kick_device(staff(admin_kick_device_req("u1", "a1"), "app-a", USERS_KICK))
             .await
             .unwrap()
             .into_inner()
-            .success
+            .kicked
     );
     assert!(
         online
@@ -157,8 +157,8 @@ pub(super) async fn kick_rpcs_revoke_the_bindings_of_a_named_device_that_is_not_
 
     assert!(
         online
-            .handle_kick_device(staff(
-                kick_device_req("u1", "parked-a"),
+            .handle_admin_kick_device(staff(
+                admin_kick_device_req("u1", "parked-a"),
                 "app-a",
                 USERS_KICK
             ))

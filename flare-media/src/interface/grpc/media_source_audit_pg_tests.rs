@@ -29,7 +29,9 @@ use ed25519_dalek::{
     pkcs8::{EncodePrivateKey, EncodePublicKey},
 };
 use flare_grpc_proto::media::{
-    CleanupOrphanedAssetsRequest, media_service_client::MediaServiceClient,
+    AdminCleanupAssetsRequest,
+    media_inventory_admin_service_client::MediaInventoryAdminServiceClient,
+    media_service_client::MediaServiceClient,
 };
 use flare_im_core_service_kit::audit_effects::durable::StaffAudit;
 use flare_im_server_runtime::{
@@ -51,31 +53,26 @@ fn keys() -> (SignedContextSigner, SignedContextVerifier) {
         .verifying_key()
         .to_public_key_pem(Default::default())
         .unwrap();
+    let mut keys = flare_im_server_runtime::KeySet::single(&public).unwrap();
+    keys.insert(flare_im_server_runtime::auth::kid::ADMIN_GATEWAY, &public)
+        .unwrap();
     (
-        SignedContextSigner::from_private_key(private.as_str())
-            .unwrap()
-            .with_kid("gateway")
-            .unwrap(),
-        SignedContextVerifier::from_public_key(&public)
-            .unwrap()
-            .require_staff_kid(["gateway"]),
+        SignedContextSigner::from_private_key(&private).unwrap(),
+        SignedContextVerifier::from_key_set(keys),
     )
 }
-fn request(app: &str, permission: &str, dry_run: bool) -> Request<CleanupOrphanedAssetsRequest> {
-    let token = keys()
-        .0
-        .sign(
-            &SignedContextIdentity::new(
-                SignedActorType::Staff,
-                "employee",
-                app,
-                "signed-media-request",
-            )
-            .with_staff_grant(None, Some(permission.into()), 1),
-        )
-        .unwrap();
-    let mut request = Request::new(CleanupOrphanedAssetsRequest { limit: 10, dry_run });
-    flare_im_server_runtime::set_signed_context_token(&mut request, &token).unwrap();
+
+fn request(app: &str, permission: &str, dry_run: bool) -> Request<AdminCleanupAssetsRequest> {
+    let mut request = signed(
+        AdminCleanupAssetsRequest {
+            limit: Some(10),
+            dry_run: Some(dry_run),
+        },
+        app,
+        SignedActorType::Staff,
+        "employee",
+        permission,
+    );
     request
         .metadata_mut()
         .insert("x-app-id", "spoofed-other-app".parse().unwrap());
@@ -84,6 +81,7 @@ fn request(app: &str, permission: &str, dry_run: bool) -> Request<CleanupOrphane
         .insert("x-user-id", "spoofed-owner".parse().unwrap());
     request
 }
+
 struct Files(PathBuf);
 impl Drop for Files {
     fn drop(&mut self) {
@@ -144,6 +142,10 @@ where
                 .await
                 .unwrap();
         }
+        sqlx::raw_sql(flare_im_server_runtime::storage::command_idempotency::TABLE_DDL)
+            .execute(&*run)
+            .await
+            .unwrap();
         work(run, root).await;
     })
     .await;
@@ -242,8 +244,15 @@ async fn check_cleanup(pool: Arc<PgPool>, root: PathBuf) {
     let address = listener.local_addr().unwrap();
     let (shutdown, stopped) = tokio::sync::oneshot::channel::<()>();
     let running = Running(tokio::spawn(async move {
+        let verifier = keys().1;
+        let inventory = crate::interface::grpc::authenticated_inventory_service(
+            handler.clone(),
+            verifier.clone(),
+        )
+        .unwrap();
         tonic::transport::Server::builder()
-            .add_service(authenticated_media_service(handler, keys().1))
+            .add_service(inventory)
+            .add_service(authenticated_media_service(handler, verifier))
             .serve_with_incoming_shutdown(
                 tonic::transport::server::TcpIncoming::from(listener),
                 async {
@@ -258,7 +267,7 @@ async fn check_cleanup(pool: Arc<PgPool>, root: PathBuf) {
         .connect()
         .await
         .unwrap();
-    let mut client = MediaServiceClient::new(channel);
+    let mut client = MediaInventoryAdminServiceClient::new(channel);
     seed(&store, &root, "app-a", "first", 100).await;
     seed(&store, &root, "app-b", "sibling", 100).await;
     let before = effects(&pool).await;
@@ -267,7 +276,7 @@ async fn check_cleanup(pool: Arc<PgPool>, root: PathBuf) {
     // Direct Media callers cannot turn preview/read permissions into a destructive write.
     assert_eq!(
         client
-            .cleanup_orphaned_assets(request("app-a", "core:medias:write", true))
+            .cleanup_assets(request("app-a", "core:medias:write", true))
             .await
             .unwrap_err()
             .code(),
@@ -275,7 +284,7 @@ async fn check_cleanup(pool: Arc<PgPool>, root: PathBuf) {
     );
     assert_eq!(
         client
-            .cleanup_orphaned_assets(request("app-a", "core:medias:read", false))
+            .cleanup_assets(request("app-a", "core:medias:read", false))
             .await
             .unwrap_err()
             .code(),
@@ -287,7 +296,7 @@ async fn check_cleanup(pool: Arc<PgPool>, root: PathBuf) {
     sqlx::raw_sql("CREATE FUNCTION reject_audit() RETURNS trigger LANGUAGE plpgsql AS $$ BEGIN RAISE EXCEPTION 'owned audit fault'; END $$; CREATE TRIGGER reject_audit BEFORE INSERT ON core_audit_outbox FOR EACH ROW EXECUTE FUNCTION reject_audit()")
             .execute(&*pool).await.unwrap();
     let rejected = client
-        .cleanup_orphaned_assets(request("app-a", "core:medias:write", false))
+        .cleanup_assets(request("app-a", "core:medias:write", false))
         .await
         .unwrap_err();
     assert!(!rejected.message().contains("owned audit fault"));
@@ -330,7 +339,7 @@ async fn check_cleanup(pool: Arc<PgPool>, root: PathBuf) {
     assert!(effects(&pool).await.is_empty());
 
     let response = client
-        .cleanup_orphaned_assets(request("app-a", "core:medias:write", false))
+        .cleanup_assets(request("app-a", "core:medias:write", false))
         .await
         .unwrap()
         .into_inner();
@@ -339,7 +348,7 @@ async fn check_cleanup(pool: Arc<PgPool>, root: PathBuf) {
     assert!(present(&store, "app-b", "sibling").await && root.join("app-b/sibling").exists());
     assert!(
         client
-            .cleanup_orphaned_assets(request("app-a", "core:medias:write", false))
+            .cleanup_assets(request("app-a", "core:medias:write", false))
             .await
             .unwrap()
             .get_ref()
@@ -360,7 +369,7 @@ async fn check_cleanup(pool: Arc<PgPool>, root: PathBuf) {
         .unwrap();
     assert!(
         client
-            .cleanup_orphaned_assets(request("app-a", "core:medias:write", false))
+            .cleanup_assets(request("app-a", "core:medias:write", false))
             .await
             .is_err()
     );
@@ -375,7 +384,7 @@ async fn check_cleanup(pool: Arc<PgPool>, root: PathBuf) {
         .unwrap();
     assert_eq!(
         client
-            .cleanup_orphaned_assets(request("app-a", "core:medias:write", false))
+            .cleanup_assets(request("app-a", "core:medias:write", false))
             .await
             .unwrap()
             .get_ref()
@@ -419,15 +428,25 @@ fn signed<T>(
     id: &str,
     permission: &str,
 ) -> Request<T> {
-    let identity = SignedContextIdentity::new(actor, id, app, "media-acl-request");
+    let mut signer = keys().0;
+    let identity = SignedContextIdentity::new(actor, id, app, "signed-media-request");
     let identity = if actor == SignedActorType::Staff {
-        identity.with_staff_grant(None, Some(permission.into()), 1)
+        signer = signer
+            .with_kid(flare_im_server_runtime::auth::kid::ADMIN_GATEWAY)
+            .unwrap();
+        identity
+            .with_staff_grant(None, Some(permission.into()), 1)
+            .with_reason("media audit test")
     } else {
         identity
     };
     let mut r = Request::new(payload);
-    flare_im_server_runtime::set_signed_context_token(&mut r, &keys().0.sign(&identity).unwrap())
+    flare_im_server_runtime::set_signed_context_token(&mut r, &signer.sign(&identity).unwrap())
         .unwrap();
+    r.metadata_mut().insert(
+        "idempotency-key",
+        uuid::Uuid::new_v4().to_string().parse().unwrap(),
+    );
     r
 }
 
@@ -470,7 +489,7 @@ async fn acl_replacement_is_atomic_revokes_actual_reads_and_inventory_is_app_sco
 
 async fn check_acl(pool: Arc<PgPool>, root: PathBuf) {
     use flare_grpc_proto::media::{
-        AccessControlEntry, DeleteFileRequest, GetFileInfoRequest, ListObjectsRequest,
+        AccessControlEntry, DeleteFileRequest, ListReferencesRequest, ListRegisteredMediaRequest,
         SetObjectAclRequest,
     };
     let store = Arc::new(PostgresMetadataStore::from_pool(pool.clone()));
@@ -494,8 +513,15 @@ async fn check_acl(pool: Arc<PgPool>, root: PathBuf) {
     let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
     let address = listener.local_addr().unwrap();
     let running = Running(tokio::spawn(async move {
+        let verifier = keys().1;
+        let inventory = crate::interface::grpc::authenticated_inventory_service(
+            handler.clone(),
+            verifier.clone(),
+        )
+        .unwrap();
         tonic::transport::Server::builder()
-            .add_service(authenticated_media_service(handler, keys().1))
+            .add_service(inventory)
+            .add_service(authenticated_media_service(handler, verifier))
             .serve_with_incoming(tonic::transport::server::TcpIncoming::from(listener))
             .await
             .unwrap();
@@ -503,13 +529,17 @@ async fn check_acl(pool: Arc<PgPool>, root: PathBuf) {
     let mut client = MediaServiceClient::connect(format!("http://{address}"))
         .await
         .unwrap();
+    let mut admin = MediaInventoryAdminServiceClient::connect(format!("http://{address}"))
+        .await
+        .unwrap();
     for (app, id) in [("app-a", "first"), ("app-a", "last"), ("app-b", "first")] {
         seed(&store, &root, app, id, 100).await;
     }
     let read = || {
         signed(
-            GetFileInfoRequest {
+            ListReferencesRequest {
                 file_id: "first".into(),
+                ..Default::default()
             },
             "app-a",
             SignedActorType::User,
@@ -534,21 +564,39 @@ async fn check_acl(pool: Arc<PgPool>, root: PathBuf) {
         permissions: vec!["read".into()],
     };
     assert_eq!(
-        client.get_file_info(read()).await.unwrap_err().code(),
+        client.list_references(read()).await.unwrap_err().code(),
         Code::PermissionDenied
     );
-    client.set_object_acl(grants(vec![entry()])).await.unwrap();
-    assert_eq!(
+    let keyed_grants = |entries| {
+        let mut request = grants(entries);
+        request
+            .metadata_mut()
+            .insert("idempotency-key", "grant-reader".parse().unwrap());
+        request
+    };
+    admin
+        .replace_object_acl(keyed_grants(vec![entry()]))
+        .await
+        .unwrap();
+    admin
+        .replace_object_acl(keyed_grants(vec![entry()]))
+        .await
+        .unwrap();
+    assert!(
         client
-            .get_file_info(read())
+            .list_references(read())
             .await
             .unwrap()
             .get_ref()
-            .info
-            .as_ref()
-            .unwrap()
-            .file_id,
-        "first"
+            .success
+    );
+    assert_eq!(
+        admin
+            .replace_object_acl(keyed_grants(vec![]))
+            .await
+            .unwrap_err()
+            .code(),
+        Code::AlreadyExists
     );
     assert_eq!(
         client
@@ -567,22 +615,30 @@ async fn check_acl(pool: Arc<PgPool>, root: PathBuf) {
             .code(),
         Code::PermissionDenied
     );
-    client.set_object_acl(grants(vec![entry()])).await.unwrap();
+    admin
+        .replace_object_acl(grants(vec![entry()]))
+        .await
+        .unwrap();
     assert_eq!(
         effects(&pool).await.len(),
         1,
         "unchanged replacement does not duplicate evidence"
     );
-    client.set_object_acl(grants(vec![])).await.unwrap();
+    admin.replace_object_acl(grants(vec![])).await.unwrap();
     assert_eq!(
-        client.get_file_info(read()).await.unwrap_err().code(),
+        client.list_references(read()).await.unwrap_err().code(),
         Code::PermissionDenied
     );
     assert_eq!(effects(&pool).await.len(), 2);
     sqlx::raw_sql("CREATE FUNCTION reject_audit() RETURNS trigger LANGUAGE plpgsql AS $$ BEGIN RAISE EXCEPTION 'owned audit fault'; END $$; CREATE TRIGGER reject_audit BEFORE INSERT ON core_audit_outbox FOR EACH ROW EXECUTE FUNCTION reject_audit()").execute(&*pool).await.unwrap();
-    assert!(client.set_object_acl(grants(vec![entry()])).await.is_err());
+    assert!(
+        admin
+            .replace_object_acl(grants(vec![entry()]))
+            .await
+            .is_err()
+    );
     assert_eq!(
-        client.get_file_info(read()).await.unwrap_err().code(),
+        client.list_references(read()).await.unwrap_err().code(),
         Code::PermissionDenied
     );
     assert_eq!(effects(&pool).await.len(), 2);
@@ -592,8 +648,8 @@ async fn check_acl(pool: Arc<PgPool>, root: PathBuf) {
         .unwrap();
     for permissions in [vec!["write".into()], vec!["read".into(), "delete".into()]] {
         assert_eq!(
-            client
-                .set_object_acl(grants(vec![AccessControlEntry {
+            admin
+                .replace_object_acl(grants(vec![AccessControlEntry {
                     principal: "user:reader".into(),
                     permissions
                 }]))
@@ -604,8 +660,8 @@ async fn check_acl(pool: Arc<PgPool>, root: PathBuf) {
         );
     }
     assert!(
-        client
-            .set_object_acl(signed(
+        admin
+            .replace_object_acl(signed(
                 SetObjectAclRequest {
                     file_id: "last".into(),
                     entries: vec![entry()]
@@ -620,13 +676,10 @@ async fn check_acl(pool: Arc<PgPool>, root: PathBuf) {
     );
     let page = |cursor: &str| {
         signed(
-            ListObjectsRequest {
+            ListRegisteredMediaRequest {
                 bucket: "media".into(),
-                pagination: Some(flare_grpc_proto::Pagination {
-                    cursor: cursor.into(),
-                    limit: 1,
-                    ..Default::default()
-                }),
+                cursor: cursor.into(),
+                limit: Some(1),
                 ..Default::default()
             },
             "app-a",
@@ -635,28 +688,40 @@ async fn check_acl(pool: Arc<PgPool>, root: PathBuf) {
             "core:medias:read",
         )
     };
-    let first = client.list_objects(page("")).await.unwrap().into_inner();
+    let first = admin
+        .list_registered_assets(page(""))
+        .await
+        .unwrap()
+        .into_inner();
     assert_eq!(first.files.len(), 1);
     assert_eq!(first.files[0].file_id, "first");
-    assert!(first.pagination.as_ref().unwrap().has_more);
-    let last = client
-        .list_objects(page(&first.pagination.unwrap().cursor))
+    assert_eq!(first.has_more, Some(true));
+    let last = admin
+        .list_registered_assets(page(&first.next_cursor))
         .await
         .unwrap()
         .into_inner();
     assert_eq!(last.files.len(), 1);
     assert_eq!(last.files[0].file_id, "last");
-    assert!(!last.pagination.unwrap().has_more);
+    assert_eq!(last.has_more, Some(false));
     let mut wrong = page("");
     wrong.get_mut().bucket = "foreign-bucket".into();
     assert_eq!(
-        client.list_objects(wrong).await.unwrap_err().code(),
+        admin
+            .list_registered_assets(wrong)
+            .await
+            .unwrap_err()
+            .code(),
         Code::PermissionDenied
     );
     let mut prefix = page("");
     prefix.get_mut().prefix = "../app-b".into();
     assert_eq!(
-        client.list_objects(prefix).await.unwrap_err().code(),
+        admin
+            .list_registered_assets(prefix)
+            .await
+            .unwrap_err()
+            .code(),
         Code::InvalidArgument
     );
     for row in effects(&pool).await {

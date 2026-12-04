@@ -1,8 +1,4 @@
-//! PushAdminService gRPC：管理员按用户查推送决策链（Console → admin-gateway → Push Proxy）。
-//!
-//! 与 Online 的管理员只读入口同一种校验：只认 admin-gateway 原样转发的 Staff `x-flare-ctx`
-//! （网关 admin 分区签，`kid=gateway`），签名里的权限码必须是 `core:users:read`；应用只取自签名，
-//! 请求体不带应用。
+//! Staff queries of push delivery decisions in the verified application.
 
 use std::sync::Arc;
 
@@ -11,9 +7,8 @@ use flare_grpc_proto::push::{
     AdminQueryPushTraceRequest, AdminQueryPushTraceResponse, PushTraceEntryView, PushTraceView,
 };
 use flare_im_core_contracts::push_trace::trace_key;
-use flare_im_core_service_kit::staff_context::require_staff;
-use flare_im_server_runtime::SignedContextVerifier;
-use flare_im_server_runtime::auth::core_admin::permission::USERS_READ;
+use flare_im_core_service_kit::staff_context::{audit_management_read, management_app_staff};
+use flare_im_server_runtime::auth::management::permission::USERS_READ;
 use tonic::{Request, Response, Status};
 
 use crate::infrastructure::adapters::{PushTraceRead, PushTraceStore};
@@ -28,19 +23,11 @@ const MAX_TRACE_KEY_LEN: usize = 256;
 #[derive(Clone)]
 pub struct PushAdminHandler {
     store: Option<Arc<PushTraceStore>>,
-    staff_verifier: Option<SignedContextVerifier>,
 }
 
 impl PushAdminHandler {
-    /// `store` 为空时查询回不可用；`staff_verifier` 为空时一律回未认证（与 Online 相同）。
-    pub fn new(
-        store: Option<Arc<PushTraceStore>>,
-        staff_verifier: Option<SignedContextVerifier>,
-    ) -> Self {
-        Self {
-            store,
-            staff_verifier,
-        }
+    pub fn new(store: Option<Arc<PushTraceStore>>) -> Self {
+        Self { store }
     }
 }
 
@@ -52,11 +39,11 @@ fn require_admin_user_id(user_id: &str) -> Result<(), Status> {
 }
 
 /// 列最近的消息时的条数：0 取缺省，超过上限的收到上限。
-fn trace_limit(limit: u32) -> u32 {
-    if limit == 0 {
-        DEFAULT_TRACE_LIMIT
-    } else {
-        limit.min(MAX_TRACE_LIMIT)
+fn trace_limit(limit: Option<u32>) -> Result<u32, Status> {
+    match limit {
+        Some(0) => Err(Status::invalid_argument("limit must be at least 1")),
+        Some(limit) => Ok(limit.min(MAX_TRACE_LIMIT)),
+        None => Ok(DEFAULT_TRACE_LIMIT),
     }
 }
 
@@ -95,32 +82,30 @@ impl PushAdminService for PushAdminHandler {
         &self,
         request: Request<AdminQueryPushTraceRequest>,
     ) -> Result<Response<AdminQueryPushTraceResponse>, Status> {
-        let verifier = self
-            .staff_verifier
-            .as_ref()
-            .ok_or_else(|| Status::unauthenticated("staff context verifier not configured"))?;
-        let staff = require_staff(&request, verifier, USERS_READ)?;
+        let staff = management_app_staff(&request, USERS_READ)?;
         let req = request.into_inner();
         require_admin_user_id(&req.user_id)?;
+        let limit = trace_limit(req.limit)?;
         let trace_key = requested_trace_key(req.message_id.as_deref())?;
+        audit_management_read(&staff, "users.push_traces", &req.user_id);
         let store = self
             .store
             .as_ref()
             .ok_or_else(|| Status::unavailable("push trace store unavailable"))?;
-        tracing::info!(actor_id = %staff.actor_id, app_id = %staff.app_id, request_id = %staff.request_id, "admin query_push_trace");
         let reads = match trace_key {
             Some(trace_key) => store
                 .trace(&staff.app_id, &req.user_id, &trace_key)
                 .await
-                .map_err(|error| Status::unavailable(error.to_string()))?
+                .map_err(|_| Status::unavailable("push trace store unavailable"))?
                 .into_iter()
                 .collect(),
             None => store
-                .recent(&staff.app_id, &req.user_id, trace_limit(req.limit) as usize)
+                .recent(&staff.app_id, &req.user_id, limit as usize)
                 .await
-                .map_err(|error| Status::unavailable(error.to_string()))?,
+                .map_err(|_| Status::unavailable("push trace store unavailable"))?,
         };
         Ok(Response::new(AdminQueryPushTraceResponse {
+            user_id: req.user_id,
             traces: reads.into_iter().map(trace_view).collect(),
         }))
     }
@@ -133,10 +118,11 @@ mod tests {
 
     #[test]
     fn the_limit_defaults_to_twenty_and_stops_at_fifty() {
-        assert_eq!(trace_limit(0), 20);
-        assert_eq!(trace_limit(7), 7);
-        assert_eq!(trace_limit(50), 50);
-        assert_eq!(trace_limit(500), 50);
+        assert_eq!(trace_limit(None).unwrap(), 20);
+        assert!(trace_limit(Some(0)).is_err());
+        assert_eq!(trace_limit(Some(7)).unwrap(), 7);
+        assert_eq!(trace_limit(Some(50)).unwrap(), 50);
+        assert_eq!(trace_limit(Some(500)).unwrap(), 50);
     }
 
     #[test]
@@ -192,15 +178,14 @@ mod tests {
         assert_eq!(view.entries[1].stage, "receipt");
     }
 
-    /// 没配验签器时与 Online 相同：一律未认证，不碰存储。
     #[tokio::test]
-    async fn without_a_staff_verifier_every_query_is_unauthenticated() {
-        let handler = PushAdminHandler::new(None, None);
+    async fn without_verified_staff_a_query_is_unauthenticated() {
+        let handler = PushAdminHandler::new(None);
         let status = handler
             .admin_query_push_trace(Request::new(AdminQueryPushTraceRequest {
                 user_id: "u-1".into(),
                 message_id: None,
-                limit: 0,
+                limit: None,
             }))
             .await
             .unwrap_err();

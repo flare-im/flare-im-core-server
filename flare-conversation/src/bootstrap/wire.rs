@@ -7,13 +7,11 @@ use std::time::Duration;
 
 use flare_im_core_contracts::service_names::STORAGE_READER;
 use flare_im_core_service_kit::discovery::{GrpcChannelResolver, RegistryView, ServiceClient};
-use flare_im_server_runtime::auth::{KeySet, SignedContextVerifier, kid};
+use flare_im_server_runtime::auth::{KeySet, SignedContextVerifier};
+use flare_im_core_service_kit::staff_context::{management_rpc_layer, management_rpc_verifier};
 use flare_im_server_runtime::error::{ErrorBuilder, ErrorCode, Result};
 use flare_im_server_runtime_config::{Registry, Secret};
-use flare_im_server_runtime_gateway::{
-    context::RpcContextLayer,
-    routes::{Routes, descriptor_digest},
-};
+use flare_im_server_runtime_gateway::context::RpcContextLayer;
 use sqlx::PgPool;
 use sqlx::postgres::PgPoolOptions;
 
@@ -125,29 +123,17 @@ pub async fn initialize(
         )
         .with_roster_policy_endpoint(roster_policy_endpoint, Arc::clone(&channels))
         .with_external_roster_business_types(section.external_roster_business_types.clone());
-    let staff_verifier = admin_staff_verifier(
-        section.internal_ctx_public_keys.as_ref(),
-        section.internal_ctx_public_key.as_ref(),
+    let keys = KeySet::from_sources(
+        section.internal_ctx_public_keys.as_ref().map(Secret::expose),
+        section.internal_ctx_public_key.as_ref().map(Secret::expose),
+    )?.unwrap_or_else(KeySet::empty);
+    let admin_context = management_rpc_layer(
+        "flare.conversation.v1.ConversationAdminService",
+        management_rpc_verifier(keys),
     )?;
-    let descriptor = flare_grpc_proto::FILE_DESCRIPTOR_SET;
-    let routes = Routes::load(descriptor, descriptor_digest(descriptor))
-        .map_err(|error| {
-            ErrorBuilder::new(ErrorCode::ConfigurationError, format!("admin routes: {error}"))
-                .build_error()
-        })?
-        .for_services(&["flare.conversation.v1.ConversationAdminService"]);
-    let admin_context = RpcContextLayer::new(
-        &routes,
-        staff_verifier.clone().unwrap_or_else(|| {
-            SignedContextVerifier::from_key_set(KeySet::empty())
-                .require_staff_kid([kid::ADMIN_GATEWAY])
-        }),
-        4 * 1024 * 1024,
-    );
-    let admin_handler = ConversationAdminGrpcHandler::new(
-        Arc::new(ConversationAdminQueryHandler::new(admin_repository)),
-        staff_verifier,
-    );
+    let admin_handler = ConversationAdminGrpcHandler::new(Arc::new(
+        ConversationAdminQueryHandler::new(admin_repository),
+    ));
 
     let (read_receipt_consumer, conversation_ensure_consumer) =
         build_mq_consumers(config, &command_handler).await;
@@ -247,28 +233,6 @@ async fn build_storage_reader_provider(
         ServiceClient::new(discover),
         Arc::clone(channels),
     ))
-}
-
-/// 管理员只读只认管理网关的专用 RPC 签名密钥。
-fn admin_staff_verifier(
-    keys_spec: Option<&Secret>,
-    single_key: Option<&Secret>,
-) -> Result<Option<SignedContextVerifier>> {
-    if keys_spec.is_none() && single_key.is_none() {
-        tracing::warn!(
-            "services.conversation.internal_ctx_public_key(s) missing; conversation admin RPCs fail closed"
-        );
-        return Ok(None);
-    }
-    let Some(keys) = KeySet::from_sources(
-        keys_spec.map(Secret::expose), single_key.map(Secret::expose),
-    )? else {
-        return Ok(None);
-    };
-    let signer = kid::ADMIN_GATEWAY;
-    Ok(keys.contains(signer).then(|| {
-        SignedContextVerifier::from_key_set(keys).require_staff_kid([signer])
-    }))
 }
 
 /// PurgeConversationHistory 逐 RPC 验受信业务集成服务的签名；没配公钥时该 RPC fail closed。

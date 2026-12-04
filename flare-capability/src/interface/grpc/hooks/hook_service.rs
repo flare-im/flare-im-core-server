@@ -1,7 +1,7 @@
 //! Hook 治理应用服务：配置 CRUD、点位目录、部署摘要、测试调用、统计、执行记录查询（由
 //! `CapabilityService.Administer` 经 [`super::capability_administer`] 调用）。
 //!
-//! 范围：`app_id` 空是平台 Hook。平台范围的 Staff 上下文签的是 [`PLATFORM_SCOPE_APP`]，
+//! 范围：`app_id` 空是平台 Hook。平台范围的 Staff 上下文签的是 [`DEPLOYMENT_SCOPE_APP`]，
 //! Administer 已核对过调用方能不能动这个范围。
 
 use flare_grpc_proto::capability::{
@@ -17,7 +17,7 @@ use flare_grpc_proto::capability::{
 use flare_im_core_hooks::hooks::execution::execution_hook_id;
 use flare_im_core_hooks::hooks::{HOOK_POINTS, HookDefinition, StoredHook, test_call};
 use flare_im_core_service_kit::discovery::GrpcChannelResolver;
-use flare_im_server_runtime::auth::core_admin::PLATFORM_SCOPE_APP;
+use flare_im_server_runtime::auth::management::DEPLOYMENT_SCOPE_APP;
 use flare_im_server_runtime::error::Result as FlareResult;
 use flare_im_server_runtime::error::{ErrorBuilder, ErrorCode, FlareError};
 use flare_im_server_runtime::require_ctx_from_request;
@@ -45,7 +45,7 @@ fn extract_app_id<T>(request: &Request<T>) -> Option<String> {
     require_ctx_from_request(request)
         .ok()?
         .app_id()
-        .filter(|app| *app != PLATFORM_SCOPE_APP)
+        .filter(|app| *app != DEPLOYMENT_SCOPE_APP)
         .map(str::to_string)
 }
 
@@ -743,7 +743,7 @@ impl HookServiceServer {
 }
 
 /// 部署开出网之前，应用 Hook 建不出来（H3）。
-const APPLICATION_HOOKS_UNAVAILABLE: &str = "application hooks are not available: they need outbound validation, an egress switch and quotas, which this deployment does not have";
+pub(crate) const APPLICATION_HOOKS_UNAVAILABLE: &str = "application hooks are not available: they need outbound validation, an egress switch and quotas, which this deployment does not have";
 
 /// 测试调用样例消息的名字与所属应用。
 const TEST_HOOK_NAME: &str = "hook-test";
@@ -801,7 +801,7 @@ fn domain_to_protobuf_statistics(
 }
 
 /// 将protobuf类型转换为内部HookConfigItem类型
-fn protobuf_to_hook_config_item(
+pub(crate) fn protobuf_to_hook_config_item(
     req: &CreateHookConfigRequest,
     _existing: Option<&HookConfigItem>,
 ) -> FlareResult<HookConfigItem> {
@@ -826,7 +826,7 @@ fn protobuf_to_hook_config_item(
     })
 }
 
-fn selector_config(selector: &HookSelector) -> HookSelectorConfig {
+pub(crate) fn selector_config(selector: &HookSelector) -> HookSelectorConfig {
     HookSelectorConfig {
         apps: selector.apps.clone(),
         conversation_types: selector.conversation_types.clone(),
@@ -969,7 +969,7 @@ enum Keep<'a> {
 /// 只写不读的取值（Webhook 自定义头、gRPC metadata、签名密钥）在请求里为空或为掩码时，投递
 /// 目标不变才沿用库里的值；目标变了（见 [`DeliveryTarget`]，含换传输类型）就必须重新给出，
 /// 签名密钥也可以显式 `clear_signing_secret`，否则报错（以 [`TARGET_CHANGED`] 开头，只带键名）。
-fn updated_transport(
+pub(crate) fn updated_transport(
     transport: &HookTransport,
     stored: &HookTransportConfig,
 ) -> Result<HookTransportConfig, String> {
@@ -1183,7 +1183,7 @@ fn reject_read_back_mask(
 }
 
 /// 将内部HookConfigItem类型转换为protobuf类型
-fn hook_config_item_to_protobuf(
+pub(crate) fn hook_config_item_to_protobuf(
     hook_id: &str,
     app_id: &str,
     hook_type: &str,

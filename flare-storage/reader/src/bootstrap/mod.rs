@@ -52,6 +52,7 @@ impl ApplicationBootstrap {
         let grpc_metrics =
             flare_im_core_service_kit::metrics::GrpcMetricsLayer::new(service_name.clone());
         let handler = context.handler.clone();
+        let admin_context = context.admin_context;
 
         info!(
             address = %address,
@@ -75,6 +76,10 @@ impl ApplicationBootstrap {
                 },
             )
             .add_spawn_with_shutdown("storage-reader-grpc", move |shutdown_rx| async move {
+                let admin_service = tower::Layer::layer(
+                    &admin_context,
+                    flare_grpc_proto::storage::storage_admin_service_server::StorageAdminServiceServer::new(handler.clone()),
+                );
                 let message_lookup_service =
                     crate::interface::grpc::message_lookup_service(handler.clone());
                 let storage_reader_service =
@@ -84,6 +89,7 @@ impl ApplicationBootstrap {
                     .layer(grpc_metrics)
                     .add_service(storage_reader_service)
                     .add_service(message_lookup_service)
+                    .add_service(admin_service)
                     .serve_with_shutdown(address_clone, async {
                         let _ = shutdown_rx.await;
                     })

@@ -11,16 +11,9 @@ use tonic::server::NamedService;
 
 use crate::domain::read_repo::MessageStorage;
 
-/// 只认 admin-gateway 原样转发的 Staff `x-flare-ctx` 的管理检索（处理器里 `admin_ctx` 用钉死
-/// `kid=gateway` 的验签器验，按 RPC 族复核权限码，应用与操作人只取自签名）。它们不经读接口
-/// 身份边界：边界的验签器不钉 kid、也只放行 User/AppAdmin/Service，Staff 的复核在处理器里。
-pub const ADMIN_TOKEN_METHODS: [&str; 5] = [
-    "SearchMessages",
-    "GetMessage",
-    "ExportMessages",
-    "QueryMessageEvents",
-    "QueryMessageWriteLedger",
-];
+/// 内部消息定位由处理器验证调用方。消息操作使用 Service 身份，附件签发转发 Core 管理网关签出的
+/// Staff 上下文。处理器复核权限码，应用与操作人取自签名。
+pub const ADMIN_TOKEN_METHODS: [&str; 1] = ["GetMessage"];
 
 /// 套上读接口身份边界的 `StorageReaderService`（见 `flare_im_core_service_kit::signed_read`）：
 /// 消息、窗口、标签、编辑历史、已读、标记、反应、会话事件与会话头这些读，带签名的

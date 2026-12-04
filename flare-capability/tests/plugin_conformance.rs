@@ -370,9 +370,9 @@ fn the_scanner_actually_catches_a_violation() {
 /// 新增第四个变更点却忘了审计时，这里会红。
 #[test]
 fn every_policy_mutation_records_an_audit_event() {
-    let service = src_root().join("interface/grpc/capability/service.rs");
+    let service = src_root().join("interface/grpc/capability_admin.rs");
     // 去注释：否则把审计调用注释掉也能骗过这条门禁。
-    let source = strip_comments(&fs::read_to_string(&service).expect("读取 service.rs"));
+    let source = strip_comments(&fs::read_to_string(&service).expect("读取 capability_admin.rs"));
 
     // 策略变更 RPC：改变了「谁能用什么」的持久状态。
     const MUTATIONS: &[&str] = &["async fn set_app_capability_switch"];

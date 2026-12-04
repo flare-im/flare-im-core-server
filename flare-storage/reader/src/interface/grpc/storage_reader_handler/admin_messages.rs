@@ -1,10 +1,8 @@
-use std::collections::HashMap;
-
 use super::message_body::{
-    AdminMessageAttachmentAccessHttp, AdminMessageBodyHttp, body, content_state,
+    body, content_state,
 };
 use flare_grpc_proto::storage::{
-    ExportMessagesRequest, ExportMessagesResponse, GetMessageRequest, GetMessageResponse,
+    ExportMessagesRequest, GetMessageRequest, GetMessageResponse,
     MessageWriteLedgerEntry as ProtoMessageWriteLedgerEntry, QueryMessageEventsRequest,
     QueryMessageEventsResponse, QueryMessageWriteLedgerRequest, QueryMessageWriteLedgerResponse,
     SearchMessagesRequest, SearchMessagesResponse,
@@ -13,214 +11,11 @@ use flare_proto::common::{
     Event, EventType as ProtoEventType, FilterExpression, FilterOperator, Message, Pagination,
     TimeRange, message_content,
 };
-use serde::{Deserialize, Serialize};
-use utoipa::ToSchema;
 
 const DEFAULT_ADMIN_MESSAGE_QUERY_LIMIT: i32 = 100;
 const MAX_ADMIN_MESSAGE_QUERY_LIMIT: i32 = 500;
 
-#[derive(Debug, Clone, Default, Deserialize, Serialize, ToSchema)]
-pub struct AdminMessageQueryHttpRequest {
-    #[serde(default)]
-    pub conversation_id: Option<String>,
-    #[serde(default)]
-    pub message_id: Option<String>,
-    #[serde(default)]
-    pub sender_id: Option<String>,
-    #[serde(default)]
-    pub channel_id: Option<String>,
-    #[serde(default)]
-    pub client_msg_id: Option<String>,
-    #[serde(default)]
-    pub message_type: Option<i32>,
-    #[serde(default)]
-    pub conversation_type: Option<i32>,
-    #[serde(default)]
-    pub source: Option<i32>,
-    #[serde(default)]
-    pub status: Option<i32>,
-    #[serde(default)]
-    pub is_recalled: Option<bool>,
-    #[serde(default)]
-    pub after_seq: Option<i64>,
-    #[serde(default)]
-    pub before_seq: Option<i64>,
-    #[serde(default)]
-    pub start_time: Option<i64>,
-    #[serde(default)]
-    pub end_time: Option<i64>,
-    #[serde(default)]
-    pub cursor: Option<String>,
-    #[serde(default)]
-    pub limit: Option<i32>,
-}
-
-#[derive(Debug, Clone, Serialize, ToSchema)]
-pub struct AdminMessageQueryHttpResponse {
-    pub messages: Vec<AdminMessageHttp>,
-    pub has_more: bool,
-    pub next_cursor: Option<String>,
-    pub limit: i32,
-    pub total_size: i64,
-}
-
-#[derive(Debug, Clone, Default, Deserialize, Serialize, ToSchema)]
-pub struct AdminMessageEventsQueryHttpRequest {
-    #[serde(default)]
-    pub event_types: Option<String>,
-    #[serde(default)]
-    pub cursor: Option<String>,
-    #[serde(default)]
-    pub limit: Option<i32>,
-}
-
-#[derive(Debug, Clone, Default, Deserialize, Serialize, ToSchema)]
-pub struct AdminMessageExportHttpRequest {
-    pub conversation_id: String,
-    #[serde(default)]
-    pub sender_id: Option<String>,
-    #[serde(default)]
-    pub message_id: Option<String>,
-    #[serde(default)]
-    pub client_msg_id: Option<String>,
-    #[serde(default)]
-    pub channel_id: Option<String>,
-    #[serde(default)]
-    pub message_type: Option<i32>,
-    #[serde(default)]
-    pub source: Option<i32>,
-    #[serde(default)]
-    pub status: Option<i32>,
-    #[serde(default)]
-    pub is_recalled: Option<bool>,
-    #[serde(default)]
-    pub after_seq: Option<i64>,
-    #[serde(default)]
-    pub before_seq: Option<i64>,
-    #[serde(default)]
-    pub start_time: Option<i64>,
-    #[serde(default)]
-    pub end_time: Option<i64>,
-}
-
-#[derive(Debug, Clone, Serialize, ToSchema)]
-pub struct AdminMessageDetailHttpResponse {
-    pub message: AdminMessageHttp,
-    #[serde(skip_serializing_if = "Option::is_none")]
-    pub attachment: Option<AdminMessageAttachmentAccessHttp>,
-}
-
-#[derive(Debug, Clone, Default, Deserialize)]
-#[serde(deny_unknown_fields)]
-pub struct AdminMessageDetailQuery {
-    pub attachment_id: Option<String>,
-}
-
-#[derive(Debug, Clone, Serialize, ToSchema)]
-pub struct AdminMessageEventsHttpResponse {
-    pub events: Vec<AdminMessageEventHttp>,
-    pub has_more: bool,
-    pub next_cursor: Option<String>,
-    pub limit: i32,
-    pub total_size: i64,
-}
-
-#[derive(Debug, Clone, Default, Deserialize, Serialize, ToSchema)]
-pub struct AdminMessageWriteLedgerQueryHttpRequest {
-    #[serde(default)]
-    pub app_id: Option<String>,
-    #[serde(default)]
-    pub server_id: Option<String>,
-    #[serde(default)]
-    pub conversation_id: Option<String>,
-    #[serde(default)]
-    pub write_state: Option<String>,
-    #[serde(default)]
-    pub failed_only: Option<bool>,
-    #[serde(default)]
-    pub updated_after: Option<i64>,
-    #[serde(default)]
-    pub updated_before: Option<i64>,
-    #[serde(default)]
-    pub cursor: Option<String>,
-    #[serde(default)]
-    pub limit: Option<i32>,
-}
-
-#[derive(Debug, Clone, Serialize, ToSchema)]
-pub struct AdminMessageWriteLedgerHttpResponse {
-    pub entries: Vec<AdminMessageWriteLedgerEntryHttp>,
-    pub has_more: bool,
-    pub next_cursor: Option<String>,
-    pub limit: i32,
-    pub total_size: i64,
-}
-
-#[derive(Debug, Clone, Serialize, ToSchema)]
-pub struct AdminMessageWriteLedgerEntryHttp {
-    pub app_id: String,
-    pub server_id: String,
-    pub conversation_id: String,
-    pub seq: i64,
-    pub write_state: String,
-    #[serde(skip_serializing_if = "Option::is_none")]
-    pub archive_persisted_at: Option<i64>,
-    #[serde(skip_serializing_if = "Option::is_none")]
-    pub storage_persisted_at: Option<i64>,
-    #[serde(skip_serializing_if = "Option::is_none")]
-    pub wal_cleaned_at: Option<i64>,
-    #[serde(skip_serializing_if = "Option::is_none")]
-    pub ack_published_at: Option<i64>,
-    #[serde(skip_serializing_if = "Option::is_none")]
-    pub failed_at: Option<i64>,
-    #[serde(skip_serializing_if = "Option::is_none")]
-    pub last_error: Option<String>,
-    pub created_at: i64,
-    pub updated_at: i64,
-}
-
-#[derive(Debug, Clone, Serialize, ToSchema)]
-pub struct AdminMessageEventHttp {
-    pub event_id: String,
-    pub conversation_id: String,
-    pub conversation_seq: u64,
-    pub event_type: i32,
-    pub created_at: i64,
-    #[serde(skip_serializing_if = "Option::is_none")]
-    pub request_id: Option<String>,
-    pub payload_kind: String,
-}
-
-#[derive(Debug, Clone, Serialize, ToSchema)]
-pub struct AdminMessageExportHttpResponse {
-    pub export_task_id: String,
-}
-
-#[derive(Debug, Clone, Serialize, ToSchema)]
-pub struct AdminMessageHttp {
-    pub server_id: String,
-    pub conversation_id: String,
-    pub client_msg_id: String,
-    pub sender_id: String,
-    pub source: i32,
-    pub conversation_seq: u64,
-    #[serde(skip_serializing_if = "Option::is_none")]
-    pub message_seq: Option<u64>,
-    pub created_at: i64,
-    pub conversation_type: i32,
-    pub message_type: i32,
-    pub status: i32,
-    pub channel_id: String,
-    #[serde(skip_serializing_if = "Option::is_none")]
-    pub sender_name: Option<String>,
-    #[serde(skip_serializing_if = "Option::is_none")]
-    pub sender_avatar: Option<String>,
-    pub content_kind: String,
-    pub content_state: String,
-    pub content: Option<AdminMessageBodyHttp>,
-    pub attributes: HashMap<String, String>,
-    pub extension_keys: Vec<String>,
-}
+use flare_grpc_proto::storage::{AdminMessageQueryRequest, AdminMessagePage, AdminMessageEventsRequest, AdminMessageExportRequest, AdminMessageDetail, AdminMessageEventsPage, AdminMessageWriteLedgerRequest, AdminMessageWriteLedgerPage, AdminMessageWriteLedgerEntry, AdminMessageEvent, AdminMessage};
 
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct AdminMessageQueryError {
@@ -229,9 +24,9 @@ pub struct AdminMessageQueryError {
 }
 
 pub fn build_storage_search_request(
-    query: &AdminMessageQueryHttpRequest,
+    query: &AdminMessageQueryRequest,
 ) -> Result<SearchMessagesRequest, AdminMessageQueryError> {
-    let filters = build_filters(query);
+    let filters = build_filters(query)?;
     if filters.is_empty() && query.start_time.is_none() && query.end_time.is_none() {
         return Err(AdminMessageQueryError {
             code: "ADMIN_MESSAGE_QUERY_FILTER_REQUIRED",
@@ -273,7 +68,7 @@ pub fn build_storage_get_message_request(
 pub fn admin_message_query_response(
     response: SearchMessagesResponse,
     requested_limit: i32,
-) -> AdminMessageQueryHttpResponse {
+) -> AdminMessagePage {
     let pagination = response.pagination;
     let has_more = pagination.as_ref().is_some_and(|value| value.has_more);
     let next_cursor = pagination
@@ -285,13 +80,13 @@ pub fn admin_message_query_response(
         .map(|value| value.total_size)
         .unwrap_or_default();
 
-    AdminMessageQueryHttpResponse {
+    AdminMessagePage {
         messages: response
             .messages
             .into_iter()
             .map(|message| {
                 let content = body(&message, true);
-                let mut row = AdminMessageHttp::from(message);
+                let mut row = project_message(message);
                 row.content = content;
                 row
             })
@@ -305,18 +100,17 @@ pub fn admin_message_query_response(
 
 pub fn admin_message_detail_response(
     response: GetMessageResponse,
-) -> Option<AdminMessageDetailHttpResponse> {
+) -> Option<AdminMessageDetail> {
     response
         .message
-        .map(|message| AdminMessageDetailHttpResponse {
-            message: AdminMessageHttp::from(message),
-            attachment: None,
+        .map(|message| AdminMessageDetail {
+            message: Some(project_message(message)),
         })
 }
 
 pub fn build_storage_message_events_request(
     message_id: &str,
-    query: &AdminMessageEventsQueryHttpRequest,
+    query: &AdminMessageEventsRequest,
 ) -> Result<QueryMessageEventsRequest, AdminMessageQueryError> {
     let limit = query_limit(query.limit);
     Ok(QueryMessageEventsRequest {
@@ -339,7 +133,7 @@ pub fn build_storage_message_events_request(
 pub fn admin_message_events_response(
     response: QueryMessageEventsResponse,
     requested_limit: i32,
-) -> AdminMessageEventsHttpResponse {
+) -> AdminMessageEventsPage {
     let pagination = response.pagination;
     let has_more = pagination.as_ref().is_some_and(|value| value.has_more);
     let next_cursor = pagination
@@ -351,11 +145,11 @@ pub fn admin_message_events_response(
         .map(|value| value.total_size)
         .unwrap_or_default();
 
-    AdminMessageEventsHttpResponse {
+    AdminMessageEventsPage {
         events: response
             .events
             .into_iter()
-            .map(AdminMessageEventHttp::from)
+            .map(project_event)
             .collect(),
         has_more,
         next_cursor,
@@ -365,7 +159,7 @@ pub fn admin_message_events_response(
 }
 
 pub fn build_storage_write_ledger_request(
-    query: &AdminMessageWriteLedgerQueryHttpRequest,
+    query: &AdminMessageWriteLedgerRequest,
 ) -> Result<QueryMessageWriteLedgerRequest, AdminMessageQueryError> {
     let failed_only = query.failed_only.unwrap_or(false);
     if trimmed_optional(query.server_id.as_deref()).is_none()
@@ -412,7 +206,7 @@ pub fn build_storage_write_ledger_request(
 pub fn admin_message_write_ledger_response(
     response: QueryMessageWriteLedgerResponse,
     requested_limit: i32,
-) -> AdminMessageWriteLedgerHttpResponse {
+) -> AdminMessageWriteLedgerPage {
     let pagination = response.pagination;
     let has_more = pagination.as_ref().is_some_and(|value| value.has_more);
     let next_cursor = pagination
@@ -424,11 +218,11 @@ pub fn admin_message_write_ledger_response(
         .map(|value| value.total_size)
         .unwrap_or_default();
 
-    AdminMessageWriteLedgerHttpResponse {
+    AdminMessageWriteLedgerPage {
         entries: response
             .entries
             .into_iter()
-            .map(AdminMessageWriteLedgerEntryHttp::from)
+            .map(project_ledger_entry)
             .collect(),
         has_more,
         next_cursor,
@@ -438,7 +232,7 @@ pub fn admin_message_write_ledger_response(
 }
 
 pub fn build_storage_message_export_request(
-    query: &AdminMessageExportHttpRequest,
+    query: &AdminMessageExportRequest,
 ) -> Result<ExportMessagesRequest, AdminMessageQueryError> {
     let conversation_id = required_trimmed_value(
         &query.conversation_id,
@@ -466,19 +260,11 @@ pub fn build_storage_message_export_request(
             start_time: Some(start_time),
             end_time: Some(end_time),
         }),
-        filters: build_export_filters(query),
+        filters: build_export_filters(query)?,
     })
 }
 
-pub fn admin_message_export_response(
-    response: ExportMessagesResponse,
-) -> AdminMessageExportHttpResponse {
-    AdminMessageExportHttpResponse {
-        export_task_id: response.export_task_id,
-    }
-}
-
-fn build_filters(query: &AdminMessageQueryHttpRequest) -> Vec<FilterExpression> {
+fn build_filters(query: &AdminMessageQueryRequest) -> Result<Vec<FilterExpression>, AdminMessageQueryError> {
     let mut filters = Vec::new();
     push_string_filter(
         &mut filters,
@@ -498,12 +284,12 @@ fn build_filters(query: &AdminMessageQueryHttpRequest) -> Vec<FilterExpression> 
     push_i32_filter(&mut filters, "source", query.source);
     push_i32_filter(&mut filters, "status", query.status);
     push_bool_filter(&mut filters, "is_recalled", query.is_recalled);
-    push_i64_filter(&mut filters, "after_seq", query.after_seq);
-    push_i64_filter(&mut filters, "before_seq", query.before_seq);
-    filters
+    push_sequence_filter(&mut filters, "after_seq", query.after_seq.as_deref())?;
+    push_sequence_filter(&mut filters, "before_seq", query.before_seq.as_deref())?;
+    Ok(filters)
 }
 
-fn build_export_filters(query: &AdminMessageExportHttpRequest) -> Vec<FilterExpression> {
+fn build_export_filters(query: &AdminMessageExportRequest) -> Result<Vec<FilterExpression>, AdminMessageQueryError> {
     let mut filters = Vec::new();
     push_string_filter(&mut filters, "sender_id", query.sender_id.as_deref());
     push_string_filter(&mut filters, "message_id", query.message_id.as_deref());
@@ -517,9 +303,9 @@ fn build_export_filters(query: &AdminMessageExportHttpRequest) -> Vec<FilterExpr
     push_i32_filter(&mut filters, "source", query.source);
     push_i32_filter(&mut filters, "status", query.status);
     push_bool_filter(&mut filters, "is_recalled", query.is_recalled);
-    push_i64_filter(&mut filters, "after_seq", query.after_seq);
-    push_i64_filter(&mut filters, "before_seq", query.before_seq);
-    filters
+    push_sequence_filter(&mut filters, "after_seq", query.after_seq.as_deref())?;
+    push_sequence_filter(&mut filters, "before_seq", query.before_seq.as_deref())?;
+    Ok(filters)
 }
 
 fn push_string_filter(filters: &mut Vec<FilterExpression>, field: &str, value: Option<&str>) {
@@ -535,10 +321,19 @@ fn push_i32_filter(filters: &mut Vec<FilterExpression>, field: &str, value: Opti
     }
 }
 
-fn push_i64_filter(filters: &mut Vec<FilterExpression>, field: &str, value: Option<i64>) {
+fn push_sequence_filter(
+    filters: &mut Vec<FilterExpression>,
+    field: &str,
+    value: Option<&str>,
+) -> Result<(), AdminMessageQueryError> {
     if let Some(value) = value {
-        filters.push(eq_filter(field, value.to_string()));
+        let sequence = value.parse::<i64>().ok().filter(|seq| *seq >= 0).ok_or_else(|| AdminMessageQueryError {
+            code: "ADMIN_MESSAGE_SEQUENCE_INVALID",
+            message: format!("{field} must be a non-negative decimal sequence"),
+        })?;
+        filters.push(eq_filter(field, sequence.to_string()));
     }
+    Ok(())
 }
 
 fn push_bool_filter(filters: &mut Vec<FilterExpression>, field: &str, value: Option<bool>) {
@@ -596,7 +391,7 @@ fn parse_event_types(value: Option<&str>) -> Result<Vec<i32>, AdminMessageQueryE
         .map(|item| {
             let parsed = item.parse::<i32>().map_err(|_| AdminMessageQueryError {
                 code: "ADMIN_MESSAGE_EVENT_TYPE_INVALID",
-                message: format!("event type `{item}` is not a valid integer"),
+                message: "event type must be an integer".into(),
             })?;
             if parsed <= 0 {
                 return Err(AdminMessageQueryError {
@@ -609,66 +404,60 @@ fn parse_event_types(value: Option<&str>) -> Result<Vec<i32>, AdminMessageQueryE
         .collect()
 }
 
-impl From<Message> for AdminMessageHttp {
-    fn from(message: Message) -> Self {
-        let extension_keys = message.extensions.keys().cloned().collect();
-        let state = content_state(&message).to_owned();
-        let content = body(&message, false);
-        Self {
-            server_id: message.server_id,
-            conversation_id: message.conversation_id,
-            client_msg_id: message.client_msg_id,
-            sender_id: message.sender_id,
-            source: message.source,
-            conversation_seq: message.conversation_seq,
-            message_seq: message.message_seq,
-            created_at: message.created_at,
-            conversation_type: message.conversation_type,
-            message_type: message.message_type,
-            status: message.status,
-            channel_id: message.channel_id,
-            sender_name: optional_string(message.sender_name),
-            sender_avatar: optional_string(message.sender_avatar),
-            content_kind: content_kind(message.content.as_ref()),
-            content_state: state,
-            content,
-            attributes: message.attributes,
-            extension_keys,
-        }
+fn project_message(message: Message) -> AdminMessage {
+    let extension_keys = message.extensions.keys().cloned().collect();
+    let state = content_state(&message).to_owned();
+    let content = body(&message, false);
+    AdminMessage {
+        server_id: message.server_id,
+        conversation_id: message.conversation_id,
+        client_msg_id: message.client_msg_id,
+        sender_id: message.sender_id,
+        source: message.source,
+        conversation_seq: message.conversation_seq.to_string(),
+        message_seq: message.message_seq.map(|seq| seq.to_string()),
+        created_at: message.created_at,
+        conversation_type: message.conversation_type,
+        message_type: message.message_type,
+        status: message.status,
+        channel_id: message.channel_id,
+        sender_name: optional_string(message.sender_name),
+        sender_avatar: optional_string(message.sender_avatar),
+        content_kind: content_kind(message.content.as_ref()),
+        content_state: state,
+        content,
+        attributes: message.attributes,
+        extension_keys,
     }
 }
 
-impl From<Event> for AdminMessageEventHttp {
-    fn from(event: Event) -> Self {
-        Self {
-            event_id: event.event_id,
-            conversation_id: event.conversation_id,
-            conversation_seq: event.conversation_seq,
-            event_type: event.r#type,
-            created_at: event.created_at,
-            request_id: event.request_id,
-            payload_kind: event_type_kind(event.r#type),
-        }
+fn project_event(event: Event) -> AdminMessageEvent {
+    AdminMessageEvent {
+        event_id: event.event_id,
+        conversation_id: event.conversation_id,
+        conversation_seq: event.conversation_seq.to_string(),
+        event_type: event.r#type,
+        created_at: event.created_at,
+        request_id: event.request_id,
+        payload_kind: event_type_kind(event.r#type),
     }
 }
 
-impl From<ProtoMessageWriteLedgerEntry> for AdminMessageWriteLedgerEntryHttp {
-    fn from(entry: ProtoMessageWriteLedgerEntry) -> Self {
-        Self {
-            app_id: entry.app_id,
-            server_id: entry.server_id,
-            conversation_id: entry.conversation_id,
-            seq: entry.seq,
-            write_state: entry.write_state,
-            archive_persisted_at: entry.archive_persisted_at.map(|ts| ts.seconds),
-            storage_persisted_at: entry.storage_persisted_at.map(|ts| ts.seconds),
-            wal_cleaned_at: entry.wal_cleaned_at.map(|ts| ts.seconds),
-            ack_published_at: entry.ack_published_at.map(|ts| ts.seconds),
-            failed_at: entry.failed_at.map(|ts| ts.seconds),
-            last_error: optional_string(entry.last_error),
-            created_at: entry.created_at.map(|ts| ts.seconds).unwrap_or_default(),
-            updated_at: entry.updated_at.map(|ts| ts.seconds).unwrap_or_default(),
-        }
+fn project_ledger_entry(entry: ProtoMessageWriteLedgerEntry) -> AdminMessageWriteLedgerEntry {
+    AdminMessageWriteLedgerEntry {
+        app_id: entry.app_id,
+        server_id: entry.server_id,
+        conversation_id: entry.conversation_id,
+        seq: entry.seq.to_string(),
+        write_state: entry.write_state,
+        archive_persisted_at: entry.archive_persisted_at.map(|ts| ts.seconds),
+        storage_persisted_at: entry.storage_persisted_at.map(|ts| ts.seconds),
+        wal_cleaned_at: entry.wal_cleaned_at.map(|ts| ts.seconds),
+        ack_published_at: entry.ack_published_at.map(|ts| ts.seconds),
+        failed_at: entry.failed_at.map(|ts| ts.seconds),
+        last_error: optional_string(entry.last_error),
+        created_at: entry.created_at.map(|ts| ts.seconds).unwrap_or_default(),
+        updated_at: entry.updated_at.map(|ts| ts.seconds).unwrap_or_default(),
     }
 }
 
@@ -735,6 +524,7 @@ fn content_kind(content: Option<&flare_proto::common::MessageContent>) -> String
 #[cfg(test)]
 mod tests {
     use super::*;
+    use std::collections::HashMap;
     use flare_grpc_proto::storage::{
         GetMessageResponse, MessageWriteLedgerEntry, QueryMessageEventsResponse,
         QueryMessageWriteLedgerResponse,
@@ -743,12 +533,12 @@ mod tests {
 
     #[test]
     fn admin_message_query_builds_supported_filters_and_caps_limit() {
-        let query = AdminMessageQueryHttpRequest {
+        let query = AdminMessageQueryRequest {
             conversation_id: Some("conv-a".to_string()),
             message_id: Some("msg-a".to_string()),
             sender_id: Some("user-a".to_string()),
             status: Some(2),
-            after_seq: Some(10),
+            after_seq: Some("10".into()),
             limit: Some(5_000),
             ..Default::default()
         };
@@ -778,7 +568,7 @@ mod tests {
 
     #[test]
     fn admin_message_query_rejects_unbounded_scan() {
-        let query = AdminMessageQueryHttpRequest::default();
+        let query = AdminMessageQueryRequest::default();
 
         let error = build_storage_search_request(&query).expect_err("unbounded scan");
 
@@ -792,14 +582,17 @@ mod tests {
         })
         .expect("message detail");
 
-        assert_eq!(response.message.server_id, "msg-a");
-        assert_eq!(response.message.content_kind, "unknown");
-        assert_eq!(response.message.extension_keys, ["payload_hash"]);
+        let message = response.message.unwrap();
+        assert_eq!(message.server_id, "msg-a");
+        assert_eq!(message.conversation_seq, "7");
+        assert_eq!(message.content_kind, "unknown");
+        assert_eq!(message.extension_keys, ["payload_hash"]);
     }
 
     #[test]
     fn admin_message_events_request_caps_limit_and_parses_event_types() {
-        let query = AdminMessageEventsQueryHttpRequest {
+        let query = AdminMessageEventsRequest {
+            message_id: "msg-a".into(),
             event_types: Some("1,2, 8".to_string()),
             cursor: Some("40".to_string()),
             limit: Some(5_000),
@@ -856,7 +649,7 @@ mod tests {
     #[test]
     fn admin_message_write_ledger_request_rejects_unbounded_scan() {
         let error =
-            build_storage_write_ledger_request(&AdminMessageWriteLedgerQueryHttpRequest::default())
+            build_storage_write_ledger_request(&AdminMessageWriteLedgerRequest::default())
                 .expect_err("bounded ledger query is required");
 
         assert_eq!(error.code, "ADMIN_MESSAGE_WRITE_LEDGER_FILTER_REQUIRED");
@@ -865,7 +658,7 @@ mod tests {
     #[test]
     fn admin_message_write_ledger_request_caps_limit_and_preserves_filters() {
         let request =
-            build_storage_write_ledger_request(&AdminMessageWriteLedgerQueryHttpRequest {
+            build_storage_write_ledger_request(&AdminMessageWriteLedgerRequest {
                 conversation_id: Some(" conv-a ".to_string()),
                 write_state: Some("ack_publish_failed".to_string()),
                 failed_only: Some(true),
@@ -920,11 +713,11 @@ mod tests {
 
     #[test]
     fn admin_message_export_requires_conversation_and_time_range() {
-        let error = build_storage_message_export_request(&AdminMessageExportHttpRequest::default())
+        let error = build_storage_message_export_request(&AdminMessageExportRequest::default())
             .expect_err("bounded export is required");
         assert_eq!(error.code, "ADMIN_MESSAGE_EXPORT_CONVERSATION_REQUIRED");
 
-        let request = build_storage_message_export_request(&AdminMessageExportHttpRequest {
+        let request = build_storage_message_export_request(&AdminMessageExportRequest {
             conversation_id: "conv-a".to_string(),
             start_time: Some(1_700_000_000),
             end_time: Some(1_700_060_000),

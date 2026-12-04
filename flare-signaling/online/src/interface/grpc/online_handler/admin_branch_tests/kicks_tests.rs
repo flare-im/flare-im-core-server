@@ -10,13 +10,17 @@ pub(super) fn kick_device_req(user: &str, device: &str) -> KickDeviceRequest {
     }
 }
 
+pub(super) fn admin_kick_device_req(user_id: &str, device_id: &str) -> AdminKickDeviceRequest {
+    AdminKickDeviceRequest { user_id: user_id.into(), device_id: device_id.into() }
+}
+
 #[tokio::test]
 pub(super) async fn kick_device_accepts_the_staff_kick_permission_within_the_signed_app() {
     let repo = seeded();
     let online = handler(repo.clone(), true);
     assert_eq!(
         online
-            .handle_kick_device(Request::new(kick_device_req("u1", "a1")))
+            .handle_admin_kick_device(Request::new(admin_kick_device_req("u1", "a1")))
             .await
             .unwrap_err()
             .code(),
@@ -26,8 +30,8 @@ pub(super) async fn kick_device_accepts_the_staff_kick_permission_within_the_sig
     for subject in [SCHEDULER_SUBJECT, "employee-1"] {
         assert_eq!(
             online
-                .handle_kick_device(signed(
-                    kick_device_req("u1", "a1"),
+                .handle_admin_kick_device(signed(
+                    admin_kick_device_req("u1", "a1"),
                     subject,
                     "app-a",
                     "control",
@@ -43,7 +47,7 @@ pub(super) async fn kick_device_accepts_the_staff_kick_permission_within_the_sig
     // 只读码不能踢。
     assert_eq!(
         online
-            .handle_kick_device(staff(kick_device_req("u1", "a1"), "app-a", USERS_READ))
+            .handle_admin_kick_device(staff(admin_kick_device_req("u1", "a1"), "app-a", USERS_READ))
             .await
             .unwrap_err()
             .code(),
@@ -53,7 +57,7 @@ pub(super) async fn kick_device_accepts_the_staff_kick_permission_within_the_sig
     // 跨应用：b9 只在 app-b，app-a 的员工踢不到，会话原样保留。
     assert!(
         online
-            .handle_kick_device(staff(kick_device_req("u9", "b9"), "app-a", USERS_KICK))
+            .handle_admin_kick_device(staff(admin_kick_device_req("u9", "b9"), "app-a", USERS_KICK))
             .await
             .is_err()
     );
@@ -61,11 +65,11 @@ pub(super) async fn kick_device_accepts_the_staff_kick_permission_within_the_sig
 
     assert!(
         online
-            .handle_kick_device(staff(kick_device_req("u1", "a1"), "app-a", USERS_KICK))
+            .handle_admin_kick_device(staff(admin_kick_device_req("u1", "a1"), "app-a", USERS_KICK))
             .await
             .unwrap()
             .into_inner()
-            .success
+            .kicked
     );
     assert!(repo.devices("app-a", "u1").is_empty());
     assert_eq!(repo.devices("app-b", "u1"), vec!["b1", "b2"]);
@@ -80,7 +84,7 @@ pub(super) fn kick_app_req(app: &str) -> KickAppRequest {
 }
 
 #[tokio::test]
-pub(super) async fn kick_app_takes_the_staff_kick_code_or_the_scheduler_assertion() {
+pub(super) async fn kick_app_separates_employee_and_scheduler_requests() {
     let repo = seeded();
     let online = handler(repo.clone(), true);
     assert_eq!(
@@ -128,27 +132,18 @@ pub(super) async fn kick_app_takes_the_staff_kick_code_or_the_scheduler_assertio
             .code(),
         Code::PermissionDenied
     );
-    // Staff 分支：踢设备的码不够；签名应用与请求应用不一致也拒绝。
     assert_eq!(
-        online
-            .handle_kick_app(staff(kick_app_req("app-a"), "app-a", USERS_KICK))
-            .await
-            .unwrap_err()
-            .code(),
+        online.handle_admin_kick_app(staff(AdminKickAppRequest {}, "app-a", USERS_KICK)).await.unwrap_err().code(),
         Code::PermissionDenied
     );
     assert_eq!(
-        online
-            .handle_kick_app(staff(kick_app_req("app-b"), "app-a", APP_KICK))
-            .await
-            .unwrap_err()
-            .code(),
-        Code::PermissionDenied
+        online.handle_kick_app(staff(kick_app_req("app-b"), "app-a", APP_KICK)).await.unwrap_err().code(),
+        Code::Unauthenticated
     );
     assert_eq!(repo.devices("app-b", "u1"), vec!["b1", "b2"]);
 
     let kicked = online
-        .handle_kick_app(staff(kick_app_req("app-a"), "app-a", APP_KICK))
+        .handle_admin_kick_app(staff(AdminKickAppRequest {}, "app-a", APP_KICK))
         .await
         .unwrap()
         .into_inner()

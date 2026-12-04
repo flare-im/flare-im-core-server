@@ -1,34 +1,33 @@
-//! `CapabilityService.Administer` — Hook 治理命令在控制面的统一入口（与 ExtensionPlugin 执行面分离）。
-//!
-//! 调用方是 admin-gateway 转发的 Staff `x-flare-ctx`：`service.rs` 先按 operation 复核权限码
-//! （读 `core:hooks:read`；写 `core:hooks:write` 或 `core:hooks:platform:write`），再把已验证的员工
-//! 交到这里；范围只取自签名，按 hook_id 的操作先核对该配置的范围。进程内的治理服务收到的上下文只由
-//! 验过的声明重建，不看 `GenericRequest.metadata` 或载荷。
-//!
-//! 两个范围：应用（`app_id` 为应用，签名里是同一个应用）和平台（`app_id` 空，签名里是
-//! [`PLATFORM_SCOPE_APP`] 且是平台员工）。写平台必须是 `core:hooks:platform:write`，写应用必须是
-//! `core:hooks:write`，一个码开不了另一个范围。
+//! Verified scope for managing Hook configuration and execution evidence.
 
+#[cfg(test)]
 use flare_grpc_proto::capability::{
     CreateHookConfigRequest, DeleteHookConfigRequest, GenericRequest, GenericResponse,
-    GetHookConfigRequest, GetHookStatisticsRequest, ListHookConfigsRequest,
+    GetHookStatisticsRequest, ListHookConfigsRequest,
     QueryHookExecutionsRequest, SetHookStatusRequest, TestHookConfigRequest,
     UpdateHookConfigRequest,
 };
+use flare_grpc_proto::capability::GetHookConfigRequest;
+#[cfg(test)]
 use flare_im_core_service_kit::audit_effects::durable::StaffAudit;
 use flare_im_core_service_kit::staff_context::VerifiedStaff;
-use flare_im_server_runtime::auth::core_admin::PLATFORM_SCOPE_APP;
-use flare_im_server_runtime::auth::core_admin::permission::{HOOKS_PLATFORM_WRITE, HOOKS_WRITE};
+use flare_im_server_runtime::auth::management::DEPLOYMENT_SCOPE_APP;
+use flare_im_server_runtime::auth::management::permission::{HOOKS_DEPLOYMENT_WRITE, HOOKS_WRITE};
+#[cfg(test)]
 use prost::Message;
 use tonic::{Request, Status};
 
 use crate::interface::grpc::hooks::HookServiceServer;
 
+#[cfg(test)]
 const HOOK_POINT_LIST: &str = "flare.extension.v1.hook_point.list";
+#[cfg(test)]
 const HOOK_PROFILE_LIST: &str = "flare.extension.v1.hook_profile.list";
+#[cfg(test)]
 const HOOK_CONFIG_TEST: &str = "flare.extension.v1.hook_config.test";
 
 /// `Administer` 的 operation 名，按读写分组；`service.rs` 据此选权限码。
+#[cfg(test)]
 pub const READ_OPERATIONS: [&str; 6] = [
     "flare.extension.v1.hook_config.get",
     "flare.extension.v1.hook_config.list",
@@ -37,6 +36,7 @@ pub const READ_OPERATIONS: [&str; 6] = [
     HOOK_POINT_LIST,
     HOOK_PROFILE_LIST,
 ];
+#[cfg(test)]
 pub const WRITE_OPERATIONS: [&str; 4] = [
     "flare.extension.v1.hook_config.create",
     "flare.extension.v1.hook_config.update",
@@ -44,11 +44,12 @@ pub const WRITE_OPERATIONS: [&str; 4] = [
     "flare.extension.v1.hook_config.set_status",
 ];
 /// 只有平台写码能调：测试调用会向外发请求。
+#[cfg(test)]
 pub const PLATFORM_WRITE_OPERATIONS: [&str; 1] = [HOOK_CONFIG_TEST];
 
 /// 这次操作动的是配置还是只读。
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
-enum Access {
+pub(super) enum Access {
     Read,
     Write,
 }
@@ -72,7 +73,7 @@ impl HookAdministrator {
     }
 
     fn platform_scope(&self) -> bool {
-        self.staff.app_id == PLATFORM_SCOPE_APP && self.staff.is_platform_staff()
+        self.staff.app_id == DEPLOYMENT_SCOPE_APP && self.staff.is_deployment_staff()
     }
 
     fn signed_write_code(&self, code: &str) -> Result<(), Status> {
@@ -92,12 +93,12 @@ impl HookAdministrator {
         }
         match access {
             Access::Read => Ok(()),
-            Access::Write => self.signed_write_code(HOOKS_PLATFORM_WRITE),
+            Access::Write => self.signed_write_code(HOOKS_DEPLOYMENT_WRITE),
         }
     }
 
     /// 范围是 `app_id`：空是平台，否则是这个应用。
-    fn require_scope(&self, app_id: &str, access: Access) -> Result<(), Status> {
+    pub(super) fn require_scope(&self, app_id: &str, access: Access) -> Result<(), Status> {
         if app_id.is_empty() {
             return self.require_platform(access);
         }
@@ -109,6 +110,7 @@ impl HookAdministrator {
     }
 }
 
+#[cfg(test)]
 fn pack_ok(
     request_id: String,
     response_type_url: &str,
@@ -128,6 +130,7 @@ fn pack_ok(
 }
 
 /// 将 `flare.extension.v1.hook_config.*` 治理操作映射到 `HookServiceServer` 应用服务。
+#[cfg(test)]
 pub async fn dispatch_hook_administer(
     governance: &HookServiceServer,
     outer: GenericRequest,
@@ -138,6 +141,7 @@ pub async fn dispatch_hook_administer(
         .await
 }
 
+#[cfg(test)]
 async fn dispatch_verified(
     governance: &HookServiceServer,
     outer: GenericRequest,
@@ -165,6 +169,7 @@ async fn dispatch_verified(
 }
 
 /// Hook 配置的增删改查与启停。
+#[cfg(test)]
 async fn dispatch_hook_config(
     governance: &HookServiceServer,
     operation: &str,
@@ -266,6 +271,7 @@ async fn dispatch_hook_config(
 }
 
 /// Hook 证据查询、Hook 点与部署目录、试跑。
+#[cfg(test)]
 async fn dispatch_hook_tooling(
     governance: &HookServiceServer,
     operation: &str,
@@ -343,7 +349,7 @@ async fn dispatch_hook_tooling(
     Ok(None)
 }
 
-fn trusted_request<T>(payload: T, actor: &HookAdministrator, _request_id: &str) -> Request<T> {
+pub(super) fn trusted_request<T>(payload: T, actor: &HookAdministrator, _request_id: &str) -> Request<T> {
     // Preserve the verified token/claims; never rebuild an unsigned Staff from payload IDs.
     let mut request = Request::new(payload);
     request.extensions_mut().insert(actor.staff.ctx.clone());
@@ -351,7 +357,7 @@ fn trusted_request<T>(payload: T, actor: &HookAdministrator, _request_id: &str) 
 }
 
 /// 统计与执行记录：平台范围的调用方也能查部署 Hook，它们没有配置行，由治理服务按名字核对。
-async fn require_evidence_scope(
+pub(super) async fn require_evidence_scope(
     governance: &HookServiceServer,
     hook_id: &str,
     actor: &HookAdministrator,
@@ -363,7 +369,7 @@ async fn require_evidence_scope(
     require_hook_scope(governance, hook_id, actor, request_id, Access::Read).await
 }
 
-async fn require_hook_scope(
+pub(super) async fn require_hook_scope(
     governance: &HookServiceServer,
     hook_id: &str,
     actor: &HookAdministrator,
@@ -400,9 +406,9 @@ pub(super) fn test_employee(actor: &str, app: &str, request_id: &str) -> HookAdm
 pub(super) fn test_platform_employee(actor: &str, request_id: &str) -> HookAdministrator {
     test_staff(
         actor,
-        PLATFORM_SCOPE_APP,
+        DEPLOYMENT_SCOPE_APP,
         request_id,
-        HOOKS_PLATFORM_WRITE,
+        HOOKS_DEPLOYMENT_WRITE,
         None,
     )
 }
@@ -502,7 +508,7 @@ mod tests {
     /// 平台范围要平台员工、平台应用；写还要平台写码。应用的写码开不了平台，平台的写码开不了应用。
     #[test]
     fn each_write_code_opens_only_its_own_scope() {
-        let platform = staff_with(PLATFORM_SCOPE_APP, HOOKS_PLATFORM_WRITE, None);
+        let platform = staff_with(DEPLOYMENT_SCOPE_APP, HOOKS_DEPLOYMENT_WRITE, None);
         assert!(platform.require_scope("", Access::Write).is_ok());
         assert!(platform.require_scope("", Access::Read).is_ok());
         assert_eq!(
@@ -523,18 +529,18 @@ mod tests {
         }
 
         // 平台范围的写码配上应用，或租户员工，都不算平台。
-        let misplaced = staff_with("acme", HOOKS_PLATFORM_WRITE, None);
+        let misplaced = staff_with("acme", HOOKS_DEPLOYMENT_WRITE, None);
         assert!(misplaced.require_scope("", Access::Write).is_err());
         assert!(misplaced.require_scope("acme", Access::Write).is_err());
-        let tenant = staff_with(PLATFORM_SCOPE_APP, HOOKS_PLATFORM_WRITE, Some("tenant-1"));
+        let tenant = staff_with(DEPLOYMENT_SCOPE_APP, HOOKS_DEPLOYMENT_WRITE, Some("tenant-1"));
         assert!(tenant.require_scope("", Access::Read).is_err());
 
         // 叫 platform 的应用用应用写码，写不了平台行。
-        let named_platform = staff_with(PLATFORM_SCOPE_APP, HOOKS_WRITE, None);
+        let named_platform = staff_with(DEPLOYMENT_SCOPE_APP, HOOKS_WRITE, None);
         assert!(named_platform.require_scope("", Access::Write).is_err());
         assert!(
             named_platform
-                .require_scope(PLATFORM_SCOPE_APP, Access::Write)
+                .require_scope(DEPLOYMENT_SCOPE_APP, Access::Write)
                 .is_ok()
         );
     }

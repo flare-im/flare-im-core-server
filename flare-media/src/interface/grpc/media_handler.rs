@@ -6,22 +6,20 @@ use flare_grpc_proto::media::media_service_server::MediaServiceServer;
 use flare_grpc_proto::media::upload_file_request;
 use flare_grpc_proto::media::{
     AbortDirectUploadRequest, AbortMultipartUploadRequest, AbortMultipartUploadResponse,
-    CleanupOrphanedAssetsRequest, CleanupOrphanedAssetsResponse, CommitDirectUploadPartsRequest,
+    CommitDirectUploadPartsRequest,
     CommitDirectUploadPartsResponse, CompleteDirectUploadRequest, CompleteMultipartUploadRequest,
     CreateReferenceRequest, CreateReferenceResponse, DeleteFileRequest, DeleteFileResponse,
-    DeleteReferenceRequest, DeleteReferenceResponse, DescribeBucketRequest, DescribeBucketResponse,
+    DeleteReferenceRequest, DeleteReferenceResponse,
     DownloadFileChunk, DownloadFileRequest, GenerateUploadUrlRequest, GenerateUploadUrlResponse,
     GetDirectUploadStatusRequest, GetDirectUploadStatusResponse, GetFileInfoRequest,
     GetFileInfoResponse, GetFileUrlRequest, GetFileUrlResponse, InitiateDirectUploadRequest,
     InitiateDirectUploadResponse, InitiateMultipartUploadRequest, InitiateMultipartUploadResponse,
-    ListObjectsRequest, ListObjectsResponse, ListReferencesRequest, ListReferencesResponse,
+    ListReferencesRequest, ListReferencesResponse,
     PresignDirectUploadPartsRequest, PresignDirectUploadPartsResponse, PresignedUploadPart,
     ProcessImageRequest, ProcessImageResponse, ProcessVideoRequest, ProcessVideoResponse,
-    SetObjectAclRequest, UploadFileRequest, UploadFileResponse, UploadMultipartChunkRequest,
+    UploadFileRequest, UploadFileResponse, UploadMultipartChunkRequest,
     UploadMultipartChunkResponse,
 };
-use flare_im_core_service_kit::audit_effects::durable::StaffAudit;
-use flare_im_server_runtime::auth::core_admin::permission::{MEDIAS_READ, MEDIAS_WRITE};
 use flare_im_server_runtime::context::Ctx;
 use flare_im_server_runtime::error::grpc::IntoGrpc;
 use flare_im_server_runtime::{
@@ -31,15 +29,15 @@ use tokio_stream::StreamExt;
 use tonic::{Request, Response, Status};
 use tracing::instrument;
 
-use super::convert::{acl_read_users, inventory_page, stored_file_url, uploaded_parts};
+use super::convert::{stored_file_url, uploaded_parts};
 use super::file_info_mapping::{to_proto_file_info, to_proto_reference, to_proto_timestamp};
 use crate::application::handlers::{MediaCommandHandler, MediaQueryHandler};
 use crate::domain::{MediaReferenceScope, MultipartChunkPayload};
 
 #[derive(Clone)]
 pub struct MediaGrpcHandler {
-    command_handler: Arc<MediaCommandHandler>,
-    query_handler: Arc<MediaQueryHandler>,
+    pub(super) command_handler: Arc<MediaCommandHandler>,
+    pub(super) query_handler: Arc<MediaQueryHandler>,
 }
 
 impl MediaGrpcHandler {
@@ -56,50 +54,6 @@ impl MediaGrpcHandler {
 
 #[tonic::async_trait]
 impl MediaService for MediaGrpcHandler {
-    async fn get_admin_upload_policy(
-        &self,
-        request: Request<flare_grpc_proto::media::AdminUploadPolicyRequest>,
-    ) -> Result<Response<flare_grpc_proto::media::AdminUploadPolicyResponse>, Status> {
-        let ctx = verified_ctx(&request)?;
-        let purpose = application_purpose(request.into_inner().purpose)?;
-        let policy = self
-            .query_handler
-            .handle_admin_upload_policy(&ctx, purpose)
-            .into_grpc()?;
-        Ok(Response::new(
-            flare_grpc_proto::media::AdminUploadPolicyResponse {
-                app_id: upload_app(&ctx)?,
-                purpose: purpose as i32,
-                max_bytes: policy.max_bytes,
-                max_pixels: policy.max_pixels,
-                max_dimension: policy.max_dimension,
-                allowed_mime_types: policy.allowed_mime_types,
-            },
-        ))
-    }
-
-    async fn admin_initiate_direct_upload(
-        &self,
-        request: Request<flare_grpc_proto::media::AdminInitiateDirectUploadRequest>,
-    ) -> Result<Response<InitiateDirectUploadResponse>, Status> {
-        let ctx = verified_ctx(&request)?;
-        require_media_admin(&ctx, MEDIAS_WRITE)?;
-        let req = request.into_inner();
-        let purpose = application_purpose(req.purpose)?;
-        let session = self
-            .command_handler
-            .handle_admin_initiate_direct_upload(
-                &ctx,
-                purpose,
-                &req.file_name,
-                &req.mime_type,
-                req.file_size,
-            )
-            .await
-            .into_grpc()?;
-        Ok(Response::new(to_initiate_direct_upload_response(session)))
-    }
-
     async fn validate_application_media(
         &self,
         request: Request<flare_grpc_proto::media::ValidateApplicationMediaRequest>,
@@ -408,7 +362,6 @@ impl MediaService for MediaGrpcHandler {
         let metadata = self
             .command_handler
             .handle_complete_direct_upload(&ctx, &req.upload_id)
-            .staff_audit(&ctx, "flare-media")
             .await
             .into_grpc()?;
         if metadata.owner_kind == crate::domain::MediaOwnerKind::Application {
@@ -563,36 +516,6 @@ impl MediaService for MediaGrpcHandler {
     }
 
     #[instrument(skip(self, request))]
-    async fn cleanup_orphaned_assets(
-        &self,
-        request: Request<CleanupOrphanedAssetsRequest>,
-    ) -> Result<Response<CleanupOrphanedAssetsResponse>, Status> {
-        let ctx = verified_ctx(&request)?;
-        require_media_admin(&ctx, MEDIAS_WRITE)?;
-        let req = request.into_inner();
-        if req.dry_run {
-            return Err(Status::invalid_argument(
-                "media cleanup dry run is not supported",
-            ));
-        }
-
-        let cleaned = self
-            .command_handler
-            .handle_cleanup_orphaned_assets(&ctx, req.limit)
-            .staff_audit(&ctx, "flare-media")
-            .await
-            .into_grpc()?;
-
-        let scanned = cleaned.len() as u32;
-        Ok(Response::new(CleanupOrphanedAssetsResponse {
-            file_ids: cleaned,
-            success: true,
-            error_message: String::new(),
-            scanned,
-        }))
-    }
-
-    #[instrument(skip(self, request))]
     async fn get_file_url(
         &self,
         request: Request<GetFileUrlRequest>,
@@ -711,46 +634,6 @@ impl MediaService for MediaGrpcHandler {
         }))
     }
 
-    async fn set_object_acl(
-        &self,
-        request: Request<SetObjectAclRequest>,
-    ) -> Result<Response<()>, Status> {
-        let ctx = verified_ctx(&request)?;
-        require_media_admin(&ctx, MEDIAS_WRITE)?;
-        let req = request.into_inner();
-        let users = acl_read_users(req.entries).into_grpc()?;
-        self.command_handler
-            .handle_set_object_acl(&ctx, &req.file_id, users)
-            .staff_audit(&ctx, "flare-media")
-            .await
-            .into_grpc()?;
-        Ok(Response::new(()))
-    }
-
-    async fn list_objects(
-        &self,
-        request: Request<ListObjectsRequest>,
-    ) -> Result<Response<ListObjectsResponse>, Status> {
-        let ctx = verified_ctx(&request)?;
-        require_media_admin(&ctx, MEDIAS_READ)?;
-        let req = request.into_inner();
-        let (cursor, limit) = inventory_page(&req).into_grpc()?;
-        let page = self
-            .query_handler
-            .handle_list_objects(&ctx, &req.bucket, &req.prefix, &cursor, limit)
-            .await
-            .into_grpc()?;
-        Ok(Response::new(ListObjectsResponse {
-            files: page.files.iter().map(to_proto_file_info).collect(),
-            pagination: Some(flare_grpc_proto::Pagination {
-                cursor: page.cursor,
-                limit: page.limit,
-                has_more: page.has_more,
-                ..Default::default()
-            }),
-        }))
-    }
-
     async fn generate_upload_url(
         &self,
         request: Request<GenerateUploadUrlRequest>,
@@ -768,26 +651,6 @@ impl MediaService for MediaGrpcHandler {
         }))
     }
 
-    async fn describe_bucket(
-        &self,
-        request: Request<DescribeBucketRequest>,
-    ) -> Result<Response<DescribeBucketResponse>, Status> {
-        let ctx = verified_ctx(&request)?;
-        require_media_admin(&ctx, MEDIAS_READ)?;
-        let req = request.into_inner();
-        let bucket = self
-            .query_handler
-            .handle_describe_bucket(&ctx, &req.bucket)
-            .await
-            .into_grpc()?;
-        Ok(Response::new(DescribeBucketResponse {
-            bucket: bucket.bucket,
-            region: bucket.region,
-            storage_class: bucket.storage_class,
-            versioning_enabled: bucket.versioning_enabled,
-            metadata: bucket.metadata,
-        }))
-    }
 }
 
 /// Media gRPC 服务端组合：只有持 Cell 签名内部上下文（`x-flare-ctx`）的调用方
@@ -797,16 +660,13 @@ pub fn authenticated_media_service(
     handler: MediaGrpcHandler,
     verifier: SignedContextVerifier,
 ) -> SignedContextService<MediaServiceServer<MediaGrpcHandler>> {
-    SignedContextLayer::new(
-        verifier.require_staff_kid([flare_im_server_runtime::auth::kid::GATEWAY]),
-    )
-    .layer(MediaServiceServer::new(handler))
+    SignedContextLayer::new(verifier).layer(MediaServiceServer::new(handler))
 }
 
 /// 身份只来自签名层注入的已验上下文。即便 handler 被错误地挂在没有签名层的
 /// Server 上，也不回落到调用方 metadata，而是拒绝。
 fn verified_ctx<T>(request: &Request<T>) -> Result<Ctx, Status> {
-    request
+    let ctx = request
         .extensions()
         .get::<Ctx>()
         .filter(|ctx| {
@@ -815,7 +675,13 @@ fn verified_ctx<T>(request: &Request<T>) -> Result<Ctx, Status> {
                 .is_some()
         })
         .cloned()
-        .ok_or_else(|| Status::unauthenticated("signed context required"))
+        .ok_or_else(|| Status::unauthenticated("signed context required"))?;
+    if ctx.get_data::<VerifiedContext>().and_then(VerifiedContext::claims)
+        .is_some_and(|claims| claims.actor_type == flare_im_server_runtime::SignedActorType::Staff)
+    {
+        return Err(Status::permission_denied("staff must use the media management service"));
+    }
+    Ok(ctx)
 }
 
 fn application_purpose(value: i32) -> Result<crate::domain::MediaPurpose, Status> {
@@ -834,12 +700,6 @@ fn upload_app(ctx: &Ctx) -> Result<String, Status> {
     crate::domain::aggregate::require_app(ctx)
         .map(str::to_string)
         .into_grpc()
-}
-
-/// 管理操作只接受具体应用的 Staff 与当前路由权限；有效 User/System/AppAdmin 也不能代用。
-fn require_media_admin(ctx: &Ctx, permission: &str) -> Result<(), Status> {
-    crate::domain::aggregate::require_app(ctx).into_grpc()?;
-    flare_im_server_runtime::require_staff_permission(ctx, permission).map(|_| ())
 }
 
 #[cfg(test)]

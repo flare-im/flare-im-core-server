@@ -1,82 +1,17 @@
-# Core management and control authentication
+# Core management credentials
 
-Two identities reach Core's management surfaces, and they are verified with two different keys.
+Core deployments register their own operators and workload identities. Staff HTTP requests and automated gRPC calls have separate credentials.
 
-| Identity | Who signs it | Where it is carried | Core verifies it with | Who accepts it |
-| --- | --- | --- | --- | --- |
-| Staff context | The IM Server gateway admin partition, with the Cell key registered as `kid=gateway` | `x-flare-ctx` (the cell-internal signed context, `actor_type=staff`) | The Cell key set: `FLARE_CORE_INTERNAL_CTX_PUBLIC_KEYS` layered over `FLARE_CORE_INTERNAL_CTX_PUBLIC_KEY`, with `Staff` pinned to `kid=gateway` | Admin Gateway and the admin RPCs of Conversation, Online, Capability and the Storage Reader |
-| Workload ticket | A configured Ed25519 issuer | `authorization: Bearer <token>` | `services.capability.control_issuers` or `services.signaling_online.control_issuers` | The operations and applications listed in its grant |
+| Credential | Issuer | Receiver |
+|---|---|---|
+| Staff HTTP assertion | A signer in `services.admin_gateway.issuers` | Core Admin Gateway |
+| Internal staff RPC context | Core Admin Gateway's dedicated `admin-gateway` key | The service named by the management route descriptor |
+| Control workload ticket | A registered control-plane issuer | The targeted control gRPC service |
 
-There is no platform-issued employee assertion any more. The former `token_use=admin` / audience `flare-core-admin` token, the console public-key variable and the kit's console verifier are gone; a bearer with an employee subject is `UNAUTHENTICATED` everywhere in Core. Rollback is a redeploy of the previous image set of Core, platform, gateway and console together; there is no compatibility flag that keeps both schemes alive.
+The Staff HTTP assertion is Ed25519, with audience `flare-core-management` and purpose `staff_http_context`. Use `SignedContextSigner::sign_http` with the method and the path the Core gateway will receive, including its `/api/v1/admin` prefix. The signed claims include the operator, application, permission, request ID and an expiry of at most 60 seconds. For deployment scope, the application and tenant are absent. The gateway also checks that the issuer's registration permits the route's permission and application or deployment scope. Its generated OpenAPI document lists the required permissions, reason and idempotency headers.
 
-## The staff context
+The Core gateway signs a separate RPC context from the verified request. The receiving service independently verifies the dedicated `admin-gateway` key, permission and application or deployment scope. It verifies resource ownership before reading or mutating state. Staff write evidence uses the verified operator and request ID, and the service records durable effects with its own writes.
 
-The gateway admin partition authenticates the employee (staff session or personal access token), resolves the request against the shared Core admin route table `flare_im_server_runtime_infra::auth::core_admin::ROUTES` (the same table Admin Gateway resolves `/api/v1/admin/<path>` with, so the two cannot drift), checks the employee's role bundle, and signs:
+Control-plane workers call gRPC directly with a workload ticket from a registered issuer. Ticket verification checks the intended audience, permitted operation and application scope. A worker that applies a projected change uses the established version and result checks of the receiving service. The Online workload's application disconnect verifies the target application and the projected application version. Plugin package registration additionally verifies the staged digest and package size.
 
-| Claim | Value |
-| --- | --- |
-| `actor_type` | `staff` |
-| `actor_id` | the employee id (the acting user of every downstream operation) |
-| `app_id` | the application being administered: one concrete IM app, never empty, never `*` |
-| `permission` | the route's code from `core_admin::ROUTES` (`core:conversations:read`, `core:messages:read`, `core:messages:export`, `core:users:read`, `core:users:kick`, `core:app:read`, `core:app:kick`, `core:capabilities:read`, `core:capabilities:write`, `core:plugins:read`, `core:plugins:write`, `core:hooks:read`, `core:hooks:write`, `core:medias:read`, `core:medias:write`, `core:gateway:read`) |
-| `tenant_id` | the staff member's tenant; absent for platform staff |
-| `roles`, `credential_id`, `perm_version` | the grant description |
-| `request_id`, `trace_id` | correlation; the downstream services log them and the Storage Reader keys export tasks by the request id |
-| JWT header `kid` | `gateway` |
-
-The token has the usual cell-internal shape (`iss`/`aud` `flare-internal`, `token_use=internal_context`, EdDSA, lifetime at most 60 seconds) and verifies with `SignedContextVerifier::from_env().require_staff_kid([kid::GATEWAY])`. The pin reads the JWT header: a Staff token without a `kid` is `legacy` and is refused even on a deployment that holds a single Cell key, so the admin partition sets `kid=gateway` on every deployment. On a single-key deployment a token naming `kid=gateway` resolves to that one key (`KeySet` fallback, removed in R6-4 once per-component keys exist); a Staff token signed with any other component key (`hook`, `bridge`, `ingest`, `admin-gateway`) is refused by kid.
-
-`flare_im_core_service_kit::staff_context` is the shared gate: `admin_staff_verifier_from_env(service)` builds the pinned verifier (a configuration error naming both key variables when neither is set), `require_staff(request, verifier, code)` verifies exactly one `x-flare-ctx`, requires a `Staff` actor whose signed `permission` is `code` (`flare_im_server_runtime::require_staff_permission`), and refuses an empty or wildcard application. Missing, duplicate or invalid tokens (including a wrong kid) are `UNAUTHENTICATED`; a verified non-staff actor, another code, or no application is `PERMISSION_DENIED`. `staff_context_request` / `staff_traced_request` forward the verified token unchanged as `x-flare-ctx` to the next admin service, with nothing else.
-
-### Admin Gateway
-
-`admin_auth_middleware` on `/api/v1/admin/**`, in order: exactly one `x-flare-ctx` (401 `UNAUTHORIZED` when missing, 401 `ADMIN_STAFF_CONTEXT_INVALID` when duplicated, malformed, expired, non-staff or signed with a kid the verifier does not accept for staff); the route exists in `core_admin::ROUTES` with a valid parameter (otherwise 404 `NOT_FOUND`; percent-encoded, over-long or non-identifier parameters are not admin routes); the signed `permission` equals the route's code (403 `ADMIN_PERMISSION_DENIED`); a `platform_only` route is called by platform staff, that is without `tenant_id` (403 `ADMIN_SCOPE_DENIED`); the signed application is one concrete app (403 `ADMIN_IDENTITY_REQUIRED`); a write route carries `x-audit-reason` and `x-request-id` or `idempotency-key` (403 `FORBIDDEN`). Before the route checks, on reads too, the audit headers must be within their limits (400 `ADMIN_AUDIT_HEADER_TOO_LONG`) and `x-audit-reason` must be one header of percent-encoded UTF-8 (400 `ADMIN_AUDIT_REASON_INVALID`); the gateway logs it decoded. `x-app-id` and `x-actor-id` are neither required nor read; every identity header is stripped before the handlers run. The gateway forwards the same token, byte for byte, to Conversation, Online, Capability and the Storage Reader; for Media it re-signs the verified staff as `app_admin` with `FLARE_CORE_INTERNAL_CTX_PRIVATE_KEY` under `kid=admin-gateway`. See [admin-api.md](admin-api.md).
-
-### Downstream admin RPCs
-
-Each service re-verifies the forwarded token with its own copy of the Cell key set (Staff pinned to `gateway`) and compares the signed code with the operation it serves. The app is always the signed application; requests carry no app of their own, or must name the signed one.
-
-| Service and RPCs | Code |
-| --- | --- |
-| Conversation `ConversationAdminService.{AdminListConversations, AdminGetConversation, AdminListParticipants}` | `core:conversations:read` |
-| Online `OnlineAdminService.AdminListUserDevices` | `core:users:read`, or `core:users:kick` (the whole-user kick lists the devices with its kick context first) |
-| Online `OnlineAdminService.AdminGetUserPresence` | `core:users:read` |
-| Online `OnlineService.KickDevice` | `core:users:kick` (the session must belong to the signed application) |
-| Online `OnlineService.KickApp` | `core:app:kick` with the signed application equal to the request app; or the scheduler's platform assertion (see below). A call with `x-flare-ctx` takes the staff branch, one without takes the scheduler branch; each fails closed on its own key |
-| Capability `CapabilityAdminService.GetAppRuntime` | `core:app:read` |
-| Capability `CapabilityAdminService.ListAppCapabilitySwitches`, `CapabilityService.ListCapabilities` | `core:capabilities:read` |
-| Capability `CapabilityService.SetAppCapabilitySwitch` | `core:capabilities:write` |
-| Capability `CapabilityService.ListRegisteredPlugins` | `core:plugins:read` |
-| Capability `CapabilityService.Administer` | `core:hooks:read` for `flare.extension.v1.hook_config.{get, list, get_statistics, query_executions}`, `hook_point.list` and `hook_profile.list`; `core:hooks:write` (application scope) or `core:hooks:platform:write` (platform scope) for `{create, update, delete, set_status}`; `core:hooks:platform:write` for `hook_config.test`; the code is checked before the payload is decoded, and hook-id operations first resolve the stored configuration's app. The in-process governance call gets a context rebuilt from the verified claims (actor type `Staff`, `user_id` = the employee), never from `GenericRequest.metadata` |
-| Storage Reader `StorageReaderService.{SearchMessages, GetMessage, QueryMessageEvents, QueryMessageWriteLedger}` | `core:messages:read` |
-| Storage Reader `StorageReaderService.ExportMessages` | `core:messages:export` |
-
-The Storage Reader's five admin RPCs stay exempt from its signed-first read boundary (whose verifier admits only User, AppAdmin and Service actors) and verify the staff context in the handler; request and trace ids come from the claims first and from `x-request-id` / `x-trace-id` only as a fallback.
-
-## Workload tickets
-
-The control recipient selects its registered issuer by `iss`, verifies the
-EdDSA signature, and checks the subject, `token_use=control`, the signed
-audience, expiry of at most 60 seconds, application and exact operation grant.
-A grant can authorize individual applications or deployment-wide calls. An
-unregistered identity is rejected. A registered workload cannot call outside
-its grants.
-
-- `AppProjectionService.UpsertApp` and the other application projection writes
-  require the signed application to equal the canonical request application.
-- `AppProjectionService.GetVersions` requires deployment scope for a full or
-  multi-application request.
-- A scheduler's grant names `OnlineService.KickApp` and the applications it
-  manages. The request still must name its signed application.
-- Build counts use the distinct `flare-core-build-stats` audience and require
-  one concrete application.
-
-Configure the registries independently. Only Capability and Online need
-control issuer public keys. [Configuration examples](../config/README.md) show
-the grant format.
-
-## Keys and launch
-
-Every signed-context verifier (Online, Route, Capability, Conversation, Message Ingest, Storage Reader, Sync Orchestrator, Push Server/Proxy/Worker, Media, the signaling gateway, Admin Gateway) inherits `FLARE_CORE_INTERNAL_CTX_PUBLIC_KEY` and the optional `FLARE_CORE_INTERNAL_CTX_PUBLIC_KEYS`. Conversation, the Storage Reader and Admin Gateway started without a key answer every admin RPC with `UNAUTHENTICATED` (Admin Gateway refuses to start, since the key set is its only identity source); the manifest requires the single key for all of them. Admin Gateway is started only when `FLARE_CORE_ADMIN_GATEWAY_ENABLED` is set, needs `FLARE_CORE_INTERNAL_CTX_PRIVATE_KEY` for its Media calls, and publishes `flare.audit.effect.v1` to `FLARE_CORE_AUDIT_NATS_URL` when that is set.
-
-TLS/private listener protection remains required; a valid short-lived token is not a substitute for network isolation. Retries of writes also need stable idempotency keys; a token alone does not deduplicate a replay inside its validity window. A control issuer signs workload tickets only for the corresponding workload, and the gateway must sign a staff context only after its own IAM authorization: Core verifies signatures and codes, it cannot look up the employee directory. Rotate Cell and control issuer keys through coordinated public-key rollouts; do not reuse one for the other.
+See [the management API](admin-api.md) for route options and [the gateway configuration](../config/services/flare-admin-gateway.toml) for issuer and downstream key settings.

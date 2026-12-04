@@ -9,9 +9,8 @@ use flare_grpc_proto::conversation::{
     AdminGetConversationRequest, AdminGetConversationResponse, AdminListConversationsRequest,
     AdminListConversationsResponse, AdminListParticipantsRequest, AdminListParticipantsResponse,
 };
-use flare_im_core_service_kit::staff_context::{VerifiedStaff, require_staff};
-use flare_im_server_runtime::SignedContextVerifier;
-use flare_im_server_runtime::auth::core_admin::permission::CONVERSATIONS_READ;
+use flare_im_core_service_kit::staff_context::management_app_staff;
+use flare_im_server_runtime::auth::management::permission::CONVERSATIONS_READ;
 use flare_im_server_runtime::error::grpc::IntoGrpc;
 use flare_proto::common::ConversationDetail;
 use tonic::{Request, Response, Status};
@@ -23,27 +22,11 @@ use crate::domain::read_repo::ConversationAdminRepository;
 
 pub struct ConversationAdminGrpcHandler<R: ConversationAdminRepository + 'static> {
     queries: Arc<ConversationAdminQueryHandler<R>>,
-    /// Staff 必须由 Core 管理网关的专用密钥签发。
-    staff_verifier: Option<SignedContextVerifier>,
 }
 
 impl<R: ConversationAdminRepository + 'static> ConversationAdminGrpcHandler<R> {
-    pub fn new(
-        queries: Arc<ConversationAdminQueryHandler<R>>,
-        staff_verifier: Option<SignedContextVerifier>,
-    ) -> Self {
-        Self {
-            queries,
-            staff_verifier,
-        }
-    }
-
-    fn staff<T>(&self, request: &Request<T>) -> Result<VerifiedStaff, Status> {
-        let verifier = self
-            .staff_verifier
-            .as_ref()
-            .ok_or_else(|| Status::unauthenticated("staff context verifier not configured"))?;
-        require_staff(request, verifier, CONVERSATIONS_READ)
+    pub fn new(queries: Arc<ConversationAdminQueryHandler<R>>) -> Self {
+        Self { queries }
     }
 }
 
@@ -51,7 +34,6 @@ impl<R: ConversationAdminRepository + 'static> Clone for ConversationAdminGrpcHa
     fn clone(&self) -> Self {
         Self {
             queries: Arc::clone(&self.queries),
-            staff_verifier: self.staff_verifier.clone(),
         }
     }
 }
@@ -80,7 +62,7 @@ impl<R: ConversationAdminRepository + 'static> ConversationAdminService
         &self,
         request: Request<AdminListConversationsRequest>,
     ) -> Result<Response<AdminListConversationsResponse>, Status> {
-        let staff = self.staff(&request)?;
+        let staff = management_app_staff(&request, CONVERSATIONS_READ)?;
         let req = request.into_inner();
         if req.limit < 0 {
             return Err(Status::invalid_argument("negative conversation page size"));
@@ -109,7 +91,7 @@ impl<R: ConversationAdminRepository + 'static> ConversationAdminService
         &self,
         request: Request<AdminGetConversationRequest>,
     ) -> Result<Response<AdminGetConversationResponse>, Status> {
-        let staff = self.staff(&request)?;
+        let staff = management_app_staff(&request, CONVERSATIONS_READ)?;
         let req = request.into_inner();
         tracing::info!(actor_id = %staff.actor_id, app_id = %staff.app_id, request_id = %staff.request_id, conversation_id = %req.conversation_id, "admin get_conversation");
         let conversation = self
@@ -126,7 +108,7 @@ impl<R: ConversationAdminRepository + 'static> ConversationAdminService
         &self,
         request: Request<AdminListParticipantsRequest>,
     ) -> Result<Response<AdminListParticipantsResponse>, Status> {
-        let staff = self.staff(&request)?;
+        let staff = management_app_staff(&request, CONVERSATIONS_READ)?;
         let req = request.into_inner();
         if req.limit < 0 {
             return Err(Status::invalid_argument("negative participant page size"));
@@ -182,7 +164,7 @@ mod tests {
     use flare_im_core_service_kit::control_auth::{CORE_PROJECTION_AUDIENCE, fixtures::ISSUER as TEST_ISSUER};
     use flare_im_server_runtime::auth::{KeySet, kid};
     use flare_im_server_runtime::error::Result as FlareResult;
-    use flare_im_server_runtime::{SignedActorType, SignedContextIdentity, SignedContextSigner};
+    use flare_im_server_runtime::{SignedActorType, SignedContextIdentity, SignedContextSigner, SignedContextVerifier};
     use tonic::Code;
 
     use super::*;
@@ -318,7 +300,6 @@ mod tests {
     }
 
     fn handler(
-        with_key: bool,
     ) -> (
         Arc<MemoryAdminRepo>,
         ConversationAdminGrpcHandler<MemoryAdminRepo>,
@@ -328,18 +309,9 @@ mod tests {
                 .with("app-a", "g-a", &["alice", "bob"])
                 .with("app-b", "g-b", &["mallory"]),
         );
-        let verifier = with_key.then(|| {
-            let mut keys = KeySet::empty();
-            keys.insert(kid::ADMIN_GATEWAY, &pem(ADMIN_GATEWAY_KEY).1).unwrap();
-            keys.insert(kid::HOOK, &pem(HOOK_KEY).1).unwrap();
-            SignedContextVerifier::from_key_set(keys).require_staff_kid([kid::ADMIN_GATEWAY])
-        });
         (
             Arc::clone(&repo),
-            ConversationAdminGrpcHandler::new(
-                Arc::new(ConversationAdminQueryHandler::new(repo)),
-                verifier,
-            ),
+            ConversationAdminGrpcHandler::new(Arc::new(ConversationAdminQueryHandler::new(repo))),
         )
     }
 
@@ -357,9 +329,15 @@ mod tests {
 
     fn with_ctx<T>(payload: T, token: &str) -> Request<T> {
         let mut request = Request::new(payload);
-        request
-            .metadata_mut()
-            .insert("x-flare-ctx", token.parse().unwrap());
+        let mut keys = KeySet::empty();
+        keys.insert(kid::ADMIN_GATEWAY, &pem(ADMIN_GATEWAY_KEY).1).unwrap();
+        keys.insert(kid::HOOK, &pem(HOOK_KEY).1).unwrap();
+        let verifier = SignedContextVerifier::from_key_set(keys).require_staff_kid([kid::ADMIN_GATEWAY]);
+        let mut metadata = tonic::metadata::MetadataMap::new();
+        metadata.insert("x-flare-ctx", token.parse().unwrap());
+        if let Ok(ctx) = flare_im_server_runtime::grpc::middleware::signed_context::verify_signed_context_metadata(&metadata, &verifier) {
+            request.extensions_mut().insert(ctx);
+        }
         request
     }
 
@@ -390,7 +368,7 @@ mod tests {
 
     #[tokio::test]
     async fn admin_reads_require_the_forwarded_staff_context() {
-        let (repo, conversations) = handler(true);
+        let (repo, conversations) = handler();
         assert_eq!(
             code(
                 conversations
@@ -462,14 +440,13 @@ mod tests {
             code(conversations.admin_get_conversation(bearer).await),
             Code::Unauthenticated
         );
-        // 没配 Cell 公钥集时 fail closed。
-        let (_, unkeyed) = handler(false);
+        let mut unverified = Request::new(get("g-a"));
+        let token = signer(ADMIN_GATEWAY_KEY, kid::ADMIN_GATEWAY)
+            .sign(&staff_identity("app-a", CONVERSATIONS_READ))
+            .unwrap();
+        unverified.metadata_mut().insert("x-flare-ctx", token.parse().unwrap());
         assert_eq!(
-            code(
-                unkeyed
-                    .admin_get_conversation(admin(get("g-a"), "app-a"))
-                    .await
-            ),
+            code(conversations.admin_get_conversation(unverified).await),
             Code::Unauthenticated
         );
         assert!(repo.apps_seen.lock().unwrap().is_empty());
@@ -477,7 +454,7 @@ mod tests {
 
     #[tokio::test]
     async fn admin_reads_reject_wrong_kid_permission_and_non_staff_contexts() {
-        let (repo, conversations) = handler(true);
+        let (repo, conversations) = handler();
         // hook 钥签的 Staff 上下文：签名有效，但 Staff 只信 admin-gateway。
         let forged = signer(HOOK_KEY, kid::HOOK)
             .sign(&staff_identity("app-a", CONVERSATIONS_READ))
@@ -546,7 +523,7 @@ mod tests {
 
     #[tokio::test]
     async fn admin_reads_are_scoped_to_the_signed_app() {
-        let (repo, conversations) = handler(true);
+        let (repo, conversations) = handler();
         let page = conversations
             .admin_list_conversations(admin(AdminListConversationsRequest::default(), "app-a"))
             .await

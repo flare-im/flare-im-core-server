@@ -75,6 +75,7 @@ impl MediaService {
             created_at: now,
             updated_at: now,
             completion: None,
+            staff_commits: Default::default(),
         };
 
         self.ensure_session_dir(&upload_id).await?;

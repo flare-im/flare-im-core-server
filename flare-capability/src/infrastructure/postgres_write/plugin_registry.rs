@@ -2,6 +2,7 @@
 //! `plugin_version_assets`, `plugin_deployments`, `plugin_app_states`,
 //! `plugin_registry_revisions`).
 mod package_registration;
+mod staff_commands;
 
 use std::sync::Arc;
 
@@ -12,7 +13,7 @@ use flare_im_core_capability_core::plugin::runtime::{
     ManifestCache, PluginDeployment, PluginProjection,
 };
 use sqlx::postgres::PgRow;
-use sqlx::{PgConnection, PgPool, Postgres, Row, Transaction};
+use sqlx::{PgConnection, PgPool, Row};
 
 use crate::domain::aggregate::plugin::{
     AppPluginState, DeploymentFilter, DeploymentRegistration, DesiredAppState, DevRegistered,
@@ -22,7 +23,7 @@ use crate::domain::aggregate::plugin::{
     WebBundleAttachment, WebBundleFilter, WebBundleRef, namespace_conflict,
 };
 use crate::domain::ports::plugin_package::{PackageReference, RegistrationEvidence};
-use crate::domain::write_repo::plugin_registry::{PluginRegistryRepository, ReconcileCursor};
+use crate::domain::write_repo::plugin_registry::{PluginRegistryRepository, ReconcileCursor, RegistryStaffEvidence, RegistryStaffWrite, RegistryStaffOutcome};
 use crate::infrastructure::adapters::plugin_config_cipher_aes::PluginConfigCipher;
 
 const VERSION_COLUMNS: &str = "plugin_id,plugin_version,display_name,publisher_id,manifest_digest,kind,published,revoked,suspended,created_at,updated_at";
@@ -57,6 +58,18 @@ fn configuration_write(
 fn unavailable(error: sqlx::Error) -> PluginRegistryError {
     tracing::warn!(%error, "plugin registry storage failed");
     PluginRegistryError::Unavailable
+}
+
+async fn manifest_in(tx: &mut PgConnection, digest: &str) -> RegistryResult<PluginManifest> {
+    let raw: String = sqlx::query_scalar(
+        "SELECT manifest_json FROM plugin_versions WHERE manifest_digest=$1",
+    )
+    .bind(digest)
+    .fetch_optional(tx)
+    .await
+    .map_err(unavailable)?
+    .ok_or(PluginRegistryError::NotFound)?;
+    PluginManifest::from_json(raw.as_bytes()).map_err(|_| PluginRegistryError::Unavailable)
 }
 
 fn version_row(row: &PgRow) -> Result<PluginVersion, sqlx::Error> {
@@ -144,13 +157,13 @@ pub(in crate::infrastructure) fn state_row(row: &PgRow) -> Result<AppPluginState
     })
 }
 
-async fn raise_revision(tx: &mut Transaction<'_, Postgres>, scope: &str) -> RegistryResult<()> {
+async fn raise_revision(tx: &mut PgConnection, scope: &str) -> RegistryResult<()> {
     sqlx::query(
         "INSERT INTO plugin_registry_revisions(scope,revision) VALUES($1,1) \
          ON CONFLICT(scope) DO UPDATE SET revision=plugin_registry_revisions.revision+1",
     )
     .bind(scope)
-    .execute(&mut **tx)
+    .execute(&mut *tx)
     .await
     .map_err(unavailable)?;
     Ok(())
@@ -166,7 +179,7 @@ async fn registry_lock(tx: &mut PgConnection) -> RegistryResult<()> {
 
 /// Stores a state whose secrets are already sealed.
 async fn store_state(
-    tx: &mut Transaction<'_, Postgres>,
+    tx: &mut PgConnection,
     state: &AppPluginState,
     configuration: ConfigurationWrite,
 ) -> RegistryResult<PgRow> {
@@ -227,7 +240,7 @@ async fn store_state(
     .bind(json(serde_json::to_value(&state.features))?)
     .bind(state.projected_revision)
     .bind(matches!(configuration,ConfigurationWrite::Preserve))
-    .fetch_one(&mut **tx)
+    .fetch_one(&mut *tx)
     .await
     .map_err(|error| match &error {
         // The release or the deployment does not exist in the registry.
@@ -244,7 +257,7 @@ async fn store_state(
 /// columns change, so sealed configurations stay as they are. A binding Core holds no row for is
 /// left alone: its `plugin_config.put` has not arrived, and the next projection carries it again.
 pub(in crate::infrastructure) async fn apply_projected_bindings(
-    tx: &mut Transaction<'_, Postgres>,
+    tx: &mut PgConnection,
     projection: &PluginProjection,
 ) -> RegistryResult<()> {
     if projection.bindings.is_empty() {
@@ -254,7 +267,7 @@ pub(in crate::infrastructure) async fn apply_projected_bindings(
         "SELECT {STATE_COLUMNS} FROM plugin_app_states WHERE app_id=$1 FOR UPDATE"
     ))
     .bind(&projection.app_id)
-    .fetch_all(&mut **tx)
+    .fetch_all(&mut *tx)
     .await
     .map_err(unavailable)?;
     let mut states: std::collections::HashMap<String, AppPluginState> = rows
@@ -301,7 +314,7 @@ pub(in crate::infrastructure) async fn apply_projected_bindings(
         .bind(serde_json::to_value(&state.approved).map_err(|_| PluginRegistryError::Unavailable)?)
         .bind(serde_json::to_value(&state.features).map_err(|_| PluginRegistryError::Unavailable)?)
         .bind(state.projected_revision)
-        .execute(&mut **tx)
+        .execute(&mut *tx)
         .await
         .map_err(unavailable)?;
     }
@@ -313,7 +326,7 @@ pub(in crate::infrastructure) async fn apply_projected_bindings(
 
 /// Removes the development deployments and versions of `plugin_id` no binding holds any more.
 async fn prune_development(
-    tx: &mut Transaction<'_, Postgres>,
+    tx: &mut PgConnection,
     plugin_id: &str,
 ) -> RegistryResult<()> {
     sqlx::query(
@@ -322,7 +335,7 @@ async fn prune_development(
          AND NOT EXISTS(SELECT 1 FROM plugin_app_states a WHERE a.deployment_id=d.deployment_id)",
     )
     .bind(plugin_id)
-    .execute(&mut **tx)
+    .execute(&mut *tx)
     .await
     .map_err(unavailable)?;
     sqlx::query(
@@ -331,7 +344,7 @@ async fn prune_development(
          AND NOT EXISTS(SELECT 1 FROM plugin_deployments d WHERE d.manifest_digest=v.manifest_digest)",
     )
     .bind(plugin_id)
-    .execute(&mut **tx)
+    .execute(&mut *tx)
     .await
     .map_err(unavailable)?;
     Ok(())
@@ -340,7 +353,7 @@ async fn prune_development(
 /// What a development release may not take: a production plugin's identity or namespace, a
 /// production version, or what another binding is using.
 async fn check_development_release(
-    tx: &mut Transaction<'_, Postgres>,
+    tx: &mut PgConnection,
     release: &DevRelease,
 ) -> RegistryResult<()> {
     let version = &release.version;
@@ -348,7 +361,7 @@ async fn check_development_release(
         "SELECT publisher_id FROM plugin_versions WHERE plugin_id=$1 AND NOT development LIMIT 1",
     )
     .bind(&version.plugin_id)
-    .fetch_optional(&mut **tx)
+    .fetch_optional(&mut *tx)
     .await
     .map_err(unavailable)?;
     if owner.is_some_and(|owner| owner != version.publisher_id) {
@@ -358,7 +371,7 @@ async fn check_development_release(
     }
     let owners: Vec<(String, String)> =
         sqlx::query_as("SELECT plugin_id,namespace FROM plugin_namespaces")
-            .fetch_all(&mut **tx)
+            .fetch_all(&mut *tx)
             .await
             .map_err(unavailable)?;
     if version.namespaces.iter().any(|namespace| {
@@ -376,7 +389,7 @@ async fn check_development_release(
     )
     .bind(&version.plugin_id)
     .bind(&version.plugin_version)
-    .fetch_one(&mut **tx)
+    .fetch_one(&mut *tx)
     .await
     .map_err(unavailable)?;
     if registered {
@@ -394,7 +407,7 @@ async fn check_development_release(
     .bind(&version.manifest_digest)
     .bind(&release.app_id)
     .bind(&release.binding_id)
-    .fetch_one(&mut **tx)
+    .fetch_one(&mut *tx)
     .await
     .map_err(unavailable)?;
     if edited_elsewhere {
@@ -413,7 +426,7 @@ async fn check_development_release(
     .bind(&release.deployment.deployment_id)
     .bind(&release.app_id)
     .bind(&release.binding_id)
-    .fetch_one(&mut **tx)
+    .fetch_one(&mut *tx)
     .await
     .map_err(unavailable)?;
     if deployment_taken {
@@ -497,11 +510,11 @@ impl PostgresPluginRegistry {
     /// Seals what the manifest marks secret and stores the state; answers it in the clear.
     async fn write_state(
         &self,
-        tx: &mut Transaction<'_, Postgres>,
+        tx: &mut PgConnection,
         state: &AppPluginState,
         configuration: ConfigurationWrite,
     ) -> RegistryResult<AppPluginState> {
-        let manifest = self.cached_manifest(&state.manifest_digest).await?;
+        let manifest = manifest_in(tx, &state.manifest_digest).await?;
         let mut sealed = state.clone();
         self.cipher
             .seal_state(&mut sealed, &manifest.secret_configuration_paths())?;
@@ -515,11 +528,11 @@ impl PostgresPluginRegistry {
     /// of Core never holds a secret, so an unchanged one arrives as the marker.
     async fn with_stored_secrets(
         &self,
-        tx: &mut Transaction<'_, Postgres>,
+        tx: &mut PgConnection,
         desired: &DesiredAppState,
         current: &Option<AppPluginState>,
     ) -> RegistryResult<DesiredAppState> {
-        let manifest = self.cached_manifest(&desired.manifest_digest).await?;
+        let manifest = manifest_in(tx, &desired.manifest_digest).await?;
         let source = match &desired.secrets_from {
             Some(binding) if *binding != desired.binding_id => {
                 let source = self
@@ -550,7 +563,7 @@ impl PostgresPluginRegistry {
 
     async fn locked_state(
         &self,
-        tx: &mut Transaction<'_, Postgres>,
+        tx: &mut PgConnection,
         app_id: &str,
         binding_id: &str,
     ) -> RegistryResult<Option<AppPluginState>> {
@@ -560,7 +573,7 @@ impl PostgresPluginRegistry {
         ))
         .bind(app_id)
         .bind(binding_id)
-        .fetch_optional(&mut **tx)
+        .fetch_optional(&mut *tx)
         .await
         .map_err(unavailable)?;
         let Some(row) = row else {
@@ -644,6 +657,14 @@ impl PostgresPluginRegistry {
 
 #[async_trait::async_trait]
 impl PluginRegistryRepository for PostgresPluginRegistry {
+    async fn staff_write(
+        &self,
+        command: RegistryStaffWrite,
+        evidence: RegistryStaffEvidence,
+    ) -> RegistryResult<RegistryStaffOutcome> {
+        self.execute_staff_write(command, evidence).await
+    }
+
     async fn register_version(
         &self,
         version: &NewPluginVersion,
@@ -668,40 +689,9 @@ impl PluginRegistryRepository for PostgresPluginRegistry {
         change: &VersionStateChange,
     ) -> RegistryResult<PluginVersion> {
         let mut tx = self.pool.begin().await.map_err(unavailable)?;
-        let row = sqlx::query(&format!(
-            "SELECT {VERSION_COLUMNS} FROM plugin_versions \
-             WHERE plugin_id=$1 AND plugin_version=$2 AND NOT development FOR UPDATE"
-        ))
-        .bind(plugin_id)
-        .bind(plugin_version)
-        .fetch_optional(&mut *tx)
-        .await
-        .map_err(unavailable)?
-        .ok_or(PluginRegistryError::NotFound)?;
-        let current = version_row(&row).map_err(unavailable)?;
-        let (published, revoked, suspended) = change.applied_to(&current)?;
-        if (published, revoked, suspended)
-            == (current.published, current.revoked, current.suspended)
-        {
-            return Ok(current);
-        }
-        let row = sqlx::query(&format!(
-            "UPDATE plugin_versions SET published=$3,revoked=$4,suspended=$5,\
-             updated_at=GREATEST(updated_at+1,{NOW_MS}) \
-             WHERE plugin_id=$1 AND plugin_version=$2 RETURNING {VERSION_COLUMNS}"
-        ))
-        .bind(plugin_id)
-        .bind(plugin_version)
-        .bind(published)
-        .bind(revoked)
-        .bind(suspended)
-        .fetch_one(&mut *tx)
-        .await
-        .map_err(unavailable)?;
-        // Revocation and suspension reach the next read of every application.
-        raise_revision(&mut tx, GLOBAL_SCOPE).await?;
+        let result = self.set_version_state_in(&mut tx, plugin_id, plugin_version, change).await?;
         tx.commit().await.map_err(unavailable)?;
-        version_row(&row).map_err(unavailable)
+        Ok(result)
     }
 
     async fn list_versions(&self, filter: &VersionFilter) -> RegistryResult<Vec<PluginVersion>> {
@@ -758,74 +748,10 @@ impl PluginRegistryRepository for PostgresPluginRegistry {
         &self,
         registration: &DeploymentRegistration,
     ) -> RegistryResult<PluginDeploymentRecord> {
-        if !registration.valid_id() {
-            return Err(PluginRegistryError::Invalid("invalid deployment id".into()));
-        }
-        let (raw, digest): (String, String) = sqlx::query_as(
-            "SELECT manifest_json,manifest_digest FROM plugin_versions \
-             WHERE plugin_id=$1 AND plugin_version=$2 AND NOT revoked AND NOT development",
-        )
-        .bind(&registration.plugin_id)
-        .bind(&registration.plugin_version)
-        .fetch_optional(self.pool.as_ref())
-        .await
-        .map_err(unavailable)?
-        .ok_or(PluginRegistryError::NotFound)?;
-        let manifest = PluginManifest::from_json(raw.as_bytes())
-            .map_err(|_| PluginRegistryError::Unavailable)?;
-        let deployment = PluginDeployment {
-            deployment_id: registration.deployment_id.clone(),
-            plugin_id: registration.plugin_id.clone(),
-            plugin_version: registration.plugin_version.clone(),
-            manifest_digest: digest,
-            artifact_digest: manifest
-                .artifact
-                .as_ref()
-                .map(|artifact| artifact.digest.clone())
-                .unwrap_or_default(),
-            grpc_authority: registration.grpc_authority.clone(),
-        };
-        deployment
-            .validate(&manifest, &deployment.manifest_digest)
-            .map_err(|_| {
-                PluginRegistryError::Invalid("deployment does not match signed artifact".into())
-            })?;
-        let inserted = sqlx::query(&format!(
-            "INSERT INTO plugin_deployments(deployment_id,plugin_id,plugin_version,manifest_digest,\
-             artifact_digest,grpc_authority) VALUES($1,$2,$3,$4,$5,$6) \
-             ON CONFLICT(deployment_id) DO NOTHING RETURNING {DEPLOYMENT_COLUMNS}"
-        ))
-        .bind(&deployment.deployment_id)
-        .bind(&deployment.plugin_id)
-        .bind(&deployment.plugin_version)
-        .bind(&deployment.manifest_digest)
-        .bind(&deployment.artifact_digest)
-        .bind(&deployment.grpc_authority)
-        .fetch_optional(self.pool.as_ref())
-        .await
-        .map_err(unavailable)?;
-        if let Some(row) = inserted {
-            return deployment_row(&row).map_err(unavailable);
-        }
-        let row = sqlx::query(&format!(
-            "SELECT {DEPLOYMENT_COLUMNS} FROM plugin_deployments WHERE deployment_id=$1"
-        ))
-        .bind(&deployment.deployment_id)
-        .fetch_one(self.pool.as_ref())
-        .await
-        .map_err(unavailable)?;
-        let existing = deployment_row(&row).map_err(unavailable)?;
-        if existing.plugin_id != deployment.plugin_id
-            || existing.plugin_version != deployment.plugin_version
-            || existing.manifest_digest != deployment.manifest_digest
-            || existing.artifact_digest != deployment.artifact_digest
-            || existing.grpc_authority != deployment.grpc_authority
-        {
-            return Err(PluginRegistryError::Conflict(
-                "plugin deployment is immutable".into(),
-            ));
-        }
-        Ok(existing)
+        let mut tx = self.pool.begin().await.map_err(unavailable)?;
+        let result = self.register_deployment_in(&mut tx, registration).await?;
+        tx.commit().await.map_err(unavailable)?;
+        Ok(result)
     }
 
     async fn list_deployments(
@@ -881,32 +807,10 @@ impl PluginRegistryRepository for PostgresPluginRegistry {
         desired: &DesiredAppState,
         runtime: Option<RuntimePatch>,
     ) -> RegistryResult<AppPluginState> {
-        desired.validate()?;
         let mut tx = self.pool.begin().await.map_err(unavailable)?;
-        let development: bool = sqlx::query_scalar(
-            "SELECT EXISTS(SELECT 1 FROM plugin_versions WHERE manifest_digest=$1 AND development)",
-        )
-        .bind(&desired.manifest_digest)
-        .fetch_one(&mut *tx)
-        .await
-        .map_err(unavailable)?;
-        if development {
-            return Err(PluginRegistryError::Denied(
-                "a development version binds through plugin_dev.register".into(),
-            ));
-        }
-        let current = self
-            .locked_state(&mut tx, &desired.app_id, &desired.binding_id)
-            .await?;
-        let desired = self.with_stored_secrets(&mut tx, desired, &current).await?;
-        let configuration = configuration_write(&current, &desired.configuration);
-        let mut state = desired.applied_to(current)?;
-        if let Some(patch) = runtime {
-            patch.apply(&mut state);
-        }
-        let written = self.write_state(&mut tx, &state, configuration).await?;
+        let result = self.put_config_in(&mut tx, desired, runtime).await?;
         tx.commit().await.map_err(unavailable)?;
-        Ok(written)
+        Ok(result)
     }
 
     async fn app_states(
@@ -1151,147 +1055,16 @@ impl PluginRegistryRepository for PostgresPluginRegistry {
     }
 
     async fn register_development(&self, release: &DevRelease) -> RegistryResult<DevRegistered> {
-        let version = &release.version;
-        let deployment = &release.deployment;
         let mut tx = self.pool.begin().await.map_err(unavailable)?;
-        registry_lock(&mut tx).await?;
-        let flagged: bool =
-            sqlx::query_scalar("SELECT EXISTS(SELECT 1 FROM plugin_dev_apps WHERE app_id=$1)")
-                .bind(&release.app_id)
-                .fetch_one(&mut *tx)
-                .await
-                .map_err(unavailable)?;
-        if !flagged {
-            return Err(PluginRegistryError::Denied(
-                "this application is not flagged for development".into(),
-            ));
-        }
-        check_development_release(&mut tx, release).await?;
-        let current = self
-            .locked_state(&mut tx, &release.app_id, &release.binding_id)
-            .await?;
-        let authority: Option<String> = sqlx::query_scalar(
-            "SELECT grpc_authority FROM plugin_deployments WHERE deployment_id=$1",
-        )
-        .bind(&deployment.deployment_id)
-        .fetch_optional(&mut *tx)
-        .await
-        .map_err(unavailable)?;
-        let registered = |revision, changed| DevRegistered {
-            binding_id: release.binding_id.clone(),
-            deployment_id: deployment.deployment_id.clone(),
-            plugin_id: version.plugin_id.clone(),
-            plugin_version: version.plugin_version.clone(),
-            manifest_digest: version.manifest_digest.clone(),
-            revision,
-            changed,
-        };
-        if let Some(state) = &current
-            && state.manifest_digest == version.manifest_digest
-            && state.deployment_id.as_deref() == Some(deployment.deployment_id.as_str())
-            && state.configuration == release.configuration
-            && authority.as_deref() == Some(deployment.grpc_authority.as_str())
-        {
-            return Ok(registered(state.revision, false));
-        }
-        // The rows are immutable to everything else and reference each other: an edit replaces
-        // them, children first.
-        sqlx::query("DELETE FROM plugin_app_states WHERE app_id=$1 AND binding_id=$2")
-            .bind(&release.app_id)
-            .bind(&release.binding_id)
-            .execute(&mut *tx)
-            .await
-            .map_err(unavailable)?;
-        prune_development(&mut tx, &version.plugin_id).await?;
-        sqlx::query(
-            "INSERT INTO plugin_versions(plugin_id,plugin_version,display_name,publisher_id,\
-             manifest_json,manifest_digest,key_id,signature,kind,development) \
-             VALUES($1,$2,$3,$4,$5,$6,$7,$8,$9,true) \
-             ON CONFLICT(plugin_id,plugin_version) DO NOTHING",
-        )
-        .bind(&version.plugin_id)
-        .bind(&version.plugin_version)
-        .bind(&version.display_name)
-        .bind(&version.publisher_id)
-        .bind(&version.manifest_json)
-        .bind(&version.manifest_digest)
-        .bind(&version.key_id)
-        .bind(&version.signature)
-        .bind(version.kind)
-        .execute(&mut *tx)
-        .await
-        .map_err(unavailable)?;
-        sqlx::query(
-            "INSERT INTO plugin_deployments(deployment_id,plugin_id,plugin_version,manifest_digest,\
-             artifact_digest,grpc_authority) VALUES($1,$2,$3,$4,$5,$6)",
-        )
-        .bind(&deployment.deployment_id)
-        .bind(&deployment.plugin_id)
-        .bind(&deployment.plugin_version)
-        .bind(&deployment.manifest_digest)
-        .bind(&deployment.artifact_digest)
-        .bind(&deployment.grpc_authority)
-        .execute(&mut *tx)
-        .await
-        .map_err(unavailable)?;
-        let revision = current.map_or(1, |state| state.revision + 1);
-        let mut state = DesiredAppState {
-            app_id: release.app_id.clone(),
-            binding_id: release.binding_id.clone(),
-            plugin_id: version.plugin_id.clone(),
-            plugin_version: version.plugin_version.clone(),
-            manifest_digest: version.manifest_digest.clone(),
-            revision,
-            enabled: true,
-            configured: true,
-            configuration: release.configuration.clone(),
-            secrets_from: None,
-        }
-        .applied_to(None)?;
-        state.deployment_id = Some(deployment.deployment_id.clone());
-        let manifest = PluginManifest::from_json(version.manifest_json.as_bytes())
-            .map_err(|_| PluginRegistryError::Invalid("invalid manifest".into()))?;
-        crate::domain::aggregate::plugin::development::ready_to_converge(&mut state, &manifest);
-        self.write_state(&mut tx, &state, ConfigurationWrite::Replace)
-            .await?;
+        let result = self.register_development_in(&mut tx, release).await?;
         tx.commit().await.map_err(unavailable)?;
-        Ok(registered(revision, true))
+        Ok(result)
     }
 
     async fn set_development_app(&self, app_id: &str, development: bool) -> RegistryResult<()> {
         let mut tx = self.pool.begin().await.map_err(unavailable)?;
-        registry_lock(&mut tx).await?;
-        if development {
-            sqlx::query("INSERT INTO plugin_dev_apps(app_id) VALUES($1) ON CONFLICT DO NOTHING")
-                .bind(app_id)
-                .execute(&mut *tx)
-                .await
-                .map_err(|error| match &error {
-                    sqlx::Error::Database(db) if db.is_check_violation() => {
-                        PluginRegistryError::Invalid("invalid application id".into())
-                    }
-                    _ => unavailable(error),
-                })?;
-        } else {
-            let plugins: Vec<String> = sqlx::query_scalar(
-                "DELETE FROM plugin_app_states a USING plugin_versions v \
-                 WHERE a.app_id=$1 AND v.manifest_digest=a.manifest_digest AND v.development \
-                 RETURNING a.plugin_id",
-            )
-            .bind(app_id)
-            .fetch_all(&mut *tx)
-            .await
-            .map_err(unavailable)?;
-            sqlx::query("DELETE FROM plugin_dev_apps WHERE app_id=$1")
-                .bind(app_id)
-                .execute(&mut *tx)
-                .await
-                .map_err(unavailable)?;
-            for plugin_id in &plugins {
-                prune_development(&mut tx, plugin_id).await?;
-            }
-        }
-        raise_revision(&mut tx, app_id).await?;
-        tx.commit().await.map_err(unavailable)
+        let result = self.set_development_app_in(&mut tx, app_id, development).await?;
+        tx.commit().await.map_err(unavailable)?;
+        Ok(result)
     }
 }

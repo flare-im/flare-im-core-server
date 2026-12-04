@@ -32,7 +32,6 @@ fn server(h: &Harness, verifier: SignedContextVerifier) -> CapabilityGrpcServer 
         None,
         None,
         Arc::new(CapabilityInvocationMetrics::default()),
-        None,
         h.routes.clone(),
         None,
         Some(verifier),

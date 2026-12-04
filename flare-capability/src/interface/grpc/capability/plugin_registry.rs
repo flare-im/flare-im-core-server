@@ -1,14 +1,4 @@
-//! `CapabilityService.Administer` for the plugin registry (`flare.extension.v1.plugin_version.*`,
-//! `plugin_web_bundle.*`, `plugin_deployment.*`, `plugin_config.*`, `plugin_app_status.*`, `plugin_data.*`, `plugin_dev.*`).
-//!
-//! Two callers. admin-gateway forwards a Staff context signed for `core:plugins:*`, in the same two
-//! scopes as hooks. The platform worker presents its assertion (`authorization: Bearer`), the
-//! credential of the app projection: the platform's own routes are signed with platform codes,
-//! and its background work has no staff member. A platform-scope operation needs the token for `*`;
-//! an application one, that application or `*`. Operations marked machine take only the assertion.
-//!
-//! Runtime facts have no write here: Core's reconciler is the only one who learns them
-//! ([`crate::application::handlers::command::plugin_reconcile`]), and `plugin_app_status.get` reads them.
+//! Workload access to the plugin registry via operation-bound control tickets.
 use std::sync::Arc;
 
 use base64::{Engine, engine::general_purpose::STANDARD};
@@ -18,11 +8,7 @@ use flare_im_core_capability_core::plugin::signature::PublisherTrustStore;
 use flare_im_core_service_kit::control_auth::{
     ControlTicketVerifier, CORE_PROJECTION_AUDIENCE, require_control_ticket,
 };
-use flare_im_core_service_kit::staff_context::{VerifiedStaff, require_staff_any};
-use flare_im_server_runtime::auth::core_admin::PLATFORM_SCOPE_APP;
-use flare_im_server_runtime::auth::core_admin::permission::{
-    PLUGINS_PLATFORM_WRITE, PLUGINS_READ, PLUGINS_WRITE,
-};
+use flare_im_server_runtime::auth::management::DEPLOYMENT_SCOPE_APP;
 use serde::de::DeserializeOwned;
 use serde::{Deserialize, Serialize};
 use serde_json::{Value, json};
@@ -60,7 +46,7 @@ const DATA_CALL: &str = "flare.extension.v1.plugin_data.call";
 const DEV_REGISTER: &str = "flare.extension.v1.plugin_dev.register";
 const DEV_FLAG_APP: &str = "flare.extension.v1.plugin_dev.flag_app";
 
-/// Token app of a platform-scope assertion.
+/// Token app of a deployment-scope assertion.
 const ANY_APP: &str = "*";
 const DEFAULT_VERSION_PAGE: i64 = 200;
 
@@ -72,7 +58,7 @@ enum Access {
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 enum Scope {
-    Platform,
+    Deployment,
     Application,
 }
 
@@ -89,10 +75,10 @@ pub(super) fn spec_of(operation: &str) -> Option<OperationSpec> {
     let (access, scope, machine_only) = match operation {
         VERSION_SET_STATE | DEPLOYMENT_REGISTER
         | DEV_FLAG_APP | WEB_BUNDLE_ATTACH | WEB_BUNDLE_WITHDRAW => {
-            (Access::Write, Scope::Platform, false)
+            (Access::Write, Scope::Deployment, false)
         }
         VERSION_LIST | VERSION_GET | VERSION_ASSET | DEPLOYMENT_LIST | WEB_BUNDLE_LIST => {
-            (Access::Read, Scope::Platform, false)
+            (Access::Read, Scope::Deployment, false)
         }
         CONFIG_PUT | DEV_REGISTER => (Access::Write, Scope::Application, false),
         CONFIG_GET | STATUS_GET => (Access::Read, Scope::Application, false),
@@ -110,47 +96,46 @@ pub(super) fn spec_of(operation: &str) -> Option<OperationSpec> {
 /// What `Administer` serves the registry with.
 pub(crate) struct PluginRegistryApi {
     pub(super) commands: PluginRegistryCommands,
-    queries: PluginRegistryQueries,
-    development: bool,
+    pub(super) queries: PluginRegistryQueries,
+    pub(super) development: bool,
     /// Absent without a plugin call signing key: nothing converges.
     reconciler: Option<Arc<PluginReconciler>>,
 }
 
 enum Caller {
-    Staff(VerifiedStaff),
     Worker { subject: String, app: String },
 }
 
 impl Caller {
     fn actor(&self) -> &str {
         match self {
-            Self::Staff(staff) => &staff.actor_id,
             Self::Worker { subject, .. } => subject,
         }
     }
 
-    fn require_platform(&self) -> Result<(), Status> {
-        let platform = match self {
-            Self::Staff(staff) => staff.app_id == PLATFORM_SCOPE_APP && staff.is_platform_staff(),
+    fn require_deployment(&self) -> Result<(), Status> {
+        let deployment = match self {
             Self::Worker { app, .. } => app == ANY_APP,
         };
-        platform
+        deployment
             .then_some(())
-            .ok_or_else(|| Status::permission_denied("the plugin registry is for the platform"))
+            .ok_or_else(|| Status::permission_denied("deployment workload required"))
     }
 
     fn require_application(&self, app_id: &str) -> Result<(), Status> {
         match self {
-            Self::Staff(staff) => staff.require_app(app_id),
             Self::Worker { app, .. } if app == ANY_APP || app == app_id => Ok(()),
             Self::Worker { .. } => Err(Status::permission_denied("control app mismatch")),
         }
     }
 }
 
-fn into_status(error: PluginRegistryError) -> Status {
+pub(super) fn into_status(error: PluginRegistryError) -> Status {
     match &error {
         PluginRegistryError::Invalid(reason) => Status::invalid_argument(reason.clone()),
+        PluginRegistryError::IdempotencyConflict => flare_im_server_runtime_gateway::errors::GatewayError::rpc_status(
+            tonic::Code::AlreadyExists, "IDEMPOTENCY_CONFLICT", "idempotency key already used",
+        ),
         PluginRegistryError::NotFound => Status::not_found(error.to_string()),
         PluginRegistryError::Conflict(reason) => Status::failed_precondition(reason.clone()),
         PluginRegistryError::Denied(reason) => Status::permission_denied(reason.clone()),
@@ -274,34 +259,11 @@ impl CapabilityGrpcServer {
             .and_then(|registry| registry.reconciler.clone())
     }
 
-    fn registry_caller(
-        &self,
-        request: &Request<GenericRequest>,
-        spec: OperationSpec,
-    ) -> Result<Caller, Status> {
-        if request.metadata().contains_key("authorization") {
-            let actor = require_control_ticket(request, self.control_verifier.as_ref(), CORE_PROJECTION_AUDIENCE, &request.get_ref().operation)?;
-
-            return Ok(Caller::Worker {
-                subject: actor.subject,
-                app: actor.app_id,
-            });
-        }
-        if spec.machine_only {
-            return Err(Status::permission_denied(
-                "this operation is the platform worker's",
-            ));
-        }
-        let verifier = self
-            .staff_verifier
-            .as_ref()
-            .ok_or_else(|| Status::unauthenticated("staff context verifier not configured"))?;
-        let code = match (spec.access, spec.scope) {
-            (Access::Read, _) => PLUGINS_READ,
-            (Access::Write, Scope::Application) => PLUGINS_WRITE,
-            (Access::Write, Scope::Platform) => PLUGINS_PLATFORM_WRITE,
-        };
-        require_staff_any(request, verifier, &[code]).map(Caller::Staff)
+    fn registry_caller(&self, request: &Request<GenericRequest>) -> Result<Caller, Status> {
+        let actor = require_control_ticket(
+            request, self.control_verifier.as_ref(), CORE_PROJECTION_AUDIENCE, &request.get_ref().operation,
+        )?;
+        Ok(Caller::Worker { subject: actor.subject, app: actor.app_id })
     }
 
     /// `spec` was found for this request's operation. A write leaves an execution record: the
@@ -312,7 +274,7 @@ impl CapabilityGrpcServer {
         request: Request<GenericRequest>,
         spec: OperationSpec,
     ) -> Result<Response<GenericResponse>, Status> {
-        let caller = self.registry_caller(&request, spec)?;
+        let caller = self.registry_caller(&request)?;
         let registry = self
             .plugin_registry
             .clone()
@@ -322,8 +284,8 @@ impl CapabilityGrpcServer {
                 "plugin development mode is not enabled",
             ));
         }
-        if spec.scope == Scope::Platform {
-            caller.require_platform()?;
+        if spec.scope == Scope::Deployment {
+            caller.require_deployment()?;
         }
         let body = request.into_inner();
         let operation = body.operation.clone();
@@ -339,10 +301,6 @@ impl CapabilityGrpcServer {
             && !spec.machine_only
             && let Some(audit) = &self.audit
         {
-            let reason = match &caller {
-                Caller::Staff(staff) => staff.reason.clone(),
-                Caller::Worker { .. } => stated_reason,
-            };
             audit
                 .record_policy_event(
                     "plugin_registry",
@@ -350,7 +308,7 @@ impl CapabilityGrpcServer {
                     Some(stated_actor.as_deref().unwrap_or(caller.actor())),
                     None,
                     Some(operation.as_str()),
-                    json!({"requestId": request_id, "reason": reason}),
+                    json!({"requestId": request_id, "reason": stated_reason}),
                     None,
                 )
                 .await;
@@ -382,7 +340,7 @@ async fn run_version(
     operation: &str,
     payload: Vec<u8>,
 ) -> Result<(String, Value), Status> {
-    let platform = PLATFORM_SCOPE_APP.to_owned();
+    let deployment = DEPLOYMENT_SCOPE_APP.to_owned();
     let value = |serialized: serde_json::Result<Value>| {
         serialized.map_err(|_| Status::internal("plugin registry answer"))
     };
@@ -394,7 +352,7 @@ async fn run_version(
                 .set_state(&input.plugin_id, &input.plugin_version, &input.change)
                 .await
                 .map_err(into_status)?;
-            Ok((platform, value(serde_json::to_value(row))?))
+            Ok((deployment, value(serde_json::to_value(row))?))
         }
         VERSION_LIST => {
             let input: ListVersions = parse(&payload)?;
@@ -409,7 +367,7 @@ async fn run_version(
                 })
                 .await
                 .map_err(into_status)?;
-            Ok((platform, json!({"items": items})))
+            Ok((deployment, json!({"items": items})))
         }
         VERSION_GET => {
             let input: GetVersion = parse(&payload)?;
@@ -422,7 +380,7 @@ async fn run_version(
                 _ => return Err(Status::invalid_argument("name a release or a digest")),
             };
             let detail = registry.queries.version(&key).await.map_err(into_status)?;
-            Ok((platform, value(serde_json::to_value(detail))?))
+            Ok((deployment, value(serde_json::to_value(detail))?))
         }
         VERSION_ASSET => {
             let input: GetAsset = parse(&payload)?;
@@ -432,7 +390,7 @@ async fn run_version(
                 .await
                 .map_err(into_status)?;
             Ok((
-                platform,
+                deployment,
                 json!({
                     "digest": asset.digest,
                     "mediaType": asset.media_type,
@@ -449,7 +407,7 @@ async fn run_distribution(
     operation: &str,
     payload: Vec<u8>,
 ) -> Result<(String, Value), Status> {
-    let platform = PLATFORM_SCOPE_APP.to_owned();
+    let deployment = DEPLOYMENT_SCOPE_APP.to_owned();
     let value = |serialized: serde_json::Result<Value>| {
         serialized.map_err(|_| Status::internal("plugin registry answer"))
     };
@@ -461,7 +419,7 @@ async fn run_distribution(
                 .attach_web_bundle(&input)
                 .await
                 .map_err(into_status)?;
-            Ok((platform, value(serde_json::to_value(row))?))
+            Ok((deployment, value(serde_json::to_value(row))?))
         }
         WEB_BUNDLE_WITHDRAW => {
             let input: WebBundleRef = parse(&payload)?;
@@ -470,7 +428,7 @@ async fn run_distribution(
                 .withdraw_web_bundle(&input)
                 .await
                 .map_err(into_status)?;
-            Ok((platform, value(serde_json::to_value(row))?))
+            Ok((deployment, value(serde_json::to_value(row))?))
         }
         WEB_BUNDLE_LIST => {
             let input: WebBundleFilter = parse(&payload)?;
@@ -479,7 +437,7 @@ async fn run_distribution(
                 .web_bundles(&input)
                 .await
                 .map_err(into_status)?;
-            Ok((platform, json!({"items": items})))
+            Ok((deployment, json!({"items": items})))
         }
         DEPLOYMENT_REGISTER => {
             let input: DeploymentRegistration = parse(&payload)?;
@@ -488,7 +446,7 @@ async fn run_distribution(
                 .register_deployment(&input)
                 .await
                 .map_err(into_status)?;
-            Ok((platform, value(serde_json::to_value(row))?))
+            Ok((deployment, value(serde_json::to_value(row))?))
         }
         DEPLOYMENT_LIST => {
             let input: DeploymentFilter = parse(&payload)?;
@@ -497,7 +455,7 @@ async fn run_distribution(
                 .deployments(&input)
                 .await
                 .map_err(into_status)?;
-            Ok((platform, json!({"items": items})))
+            Ok((deployment, json!({"items": items})))
         }
         DEV_FLAG_APP => {
             let input: DevAppFlag = parse(&payload)?;
@@ -506,7 +464,7 @@ async fn run_distribution(
                 .flag_development_app(&input)
                 .await
                 .map_err(into_status)?;
-            Ok((platform, json!({})))
+            Ok((deployment, json!({})))
         }
         _ => Err(Status::unimplemented("unknown plugin registry operation")),
     }
@@ -518,7 +476,7 @@ async fn run_application(
     operation: &str,
     payload: Vec<u8>,
 ) -> Result<(String, Value), Status> {
-    let platform = PLATFORM_SCOPE_APP.to_owned();
+    let deployment = DEPLOYMENT_SCOPE_APP.to_owned();
     let value = |serialized: serde_json::Result<Value>| {
         serialized.map_err(|_| Status::internal("plugin registry answer"))
     };
@@ -556,7 +514,7 @@ async fn run_application(
                     vec![app]
                 }
                 (None, Some(apps)) if matches!(caller, Caller::Worker { .. }) => {
-                    caller.require_platform()?;
+                    caller.require_deployment()?;
                     apps
                 }
                 _ => return Err(Status::invalid_argument("name one application")),
@@ -566,7 +524,7 @@ async fn run_application(
                 .states(&apps, input.binding_ids.as_deref())
                 .await
                 .map_err(into_status)?;
-            Ok((platform, json!({"items": items})))
+            Ok((deployment, json!({"items": items})))
         }
         RUNTIME_APPLY => {
             let input: ApplyRuntime = parse(&payload)?;
@@ -631,7 +589,7 @@ mod tests {
             DEPLOYMENT_LIST,
             DEV_FLAG_APP,
         ] {
-            assert_eq!(spec_of(operation).unwrap().scope, Scope::Platform);
+            assert_eq!(spec_of(operation).unwrap().scope, Scope::Deployment);
         }
         for operation in [
             CONFIG_PUT,

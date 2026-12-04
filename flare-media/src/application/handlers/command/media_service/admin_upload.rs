@@ -12,7 +12,7 @@ impl MediaService {
         require_app(ctx)?;
         staff_actor(
             ctx,
-            flare_im_server_runtime::auth::core_admin::permission::MEDIAS_WRITE,
+            flare_im_server_runtime::auth::management::permission::MEDIAS_WRITE,
         )?;
         if !purpose.is_application_image() {
             return Err(flare_im_server_runtime::flare_err!(
@@ -36,6 +36,13 @@ impl MediaService {
         file_name: &str,
         mime_type: &str,
         file_size: i64,
+    ) -> Result<DirectUploadSessionState> {
+        self.initiate_admin_image(ctx, purpose, file_name, mime_type, file_size, None).await
+    }
+
+    pub(super) async fn initiate_admin_image(
+        &self, ctx: &Context, purpose: MediaPurpose, file_name: &str, mime_type: &str,
+        file_size: i64, command: Option<&crate::domain::StaffMediaCommand>,
     ) -> Result<DirectUploadSessionState> {
         let policy = self.admin_upload_policy(ctx, purpose)?;
         if self.metadata_store.is_none() {
@@ -61,7 +68,7 @@ impl MediaService {
         }
         let actor_id = staff_actor(
             ctx,
-            flare_im_server_runtime::auth::core_admin::permission::MEDIAS_WRITE,
+            flare_im_server_runtime::auth::management::permission::MEDIAS_WRITE,
         )?;
         let metadata = UploadFileSpec {
             file_name: file_name.to_owned(),
@@ -82,6 +89,7 @@ impl MediaService {
             actor_id,
             UploadActorKind::Staff,
             purpose,
+            command,
         )
         .await
     }

@@ -19,7 +19,7 @@ pub mod reconcile;
 pub mod resolve;
 pub mod version;
 
-pub use app_state::{AppPluginState, ApprovedGrant, DesiredAppState, RuntimePatch, StateLifecycle};
+pub use app_state::{AppPluginState, ApprovedGrant, DesiredAppState, PresentedAppState, RuntimePatch, StateLifecycle};
 pub use deployment::{
     DeploymentFilter, DeploymentRegistration, PluginDeploymentRecord, valid_deployment_id,
 };
@@ -41,6 +41,7 @@ pub enum PluginRegistryError {
     Invalid(String),
     NotFound,
     Conflict(String),
+    IdempotencyConflict,
     /// The operation exists and this application or process may not use it.
     Denied(String),
     Unavailable,
@@ -52,6 +53,7 @@ impl std::fmt::Display for PluginRegistryError {
             Self::Invalid(reason) | Self::Conflict(reason) | Self::Denied(reason) => {
                 f.write_str(reason)
             }
+            Self::IdempotencyConflict => f.write_str("idempotency key already used"),
             Self::NotFound => f.write_str("plugin registry record not found"),
             Self::Unavailable => f.write_str("plugin registry unavailable"),
         }

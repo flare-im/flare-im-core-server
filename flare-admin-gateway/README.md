@@ -4,7 +4,7 @@ English · [中文](README.zh-CN.md)
 
 `flare-admin-gateway` is the internal management API entry point of Flare IM Core. It only provides a secure API boundary, a typed HTTP facade, audit-context validation, and read-only operational snapshots. It does not provide an admin console UI, business administrators, role approvals, or a menu system.
 
-Code layout: the crate follows the shared server skeleton (`interface/`, `bootstrap/`). It is a pure gateway that only forwards to Core services, so `domain/`, `application/` and `infrastructure/` are omitted; the HTTP contracts and their mapping to the Core wire messages live in `interface/http/convert/`, and its private section `services.admin_gateway` is loaded in `bootstrap/config.rs`, embedding the shared gateway settings from `flare-im-core-service-kit`.
+The gateway mounts its management routes from the shared protobuf descriptors. Services implement the owning RPCs, and `bootstrap/config.rs` loads the deployment's signer registry.
 
 ## Boundary
 
@@ -25,22 +25,6 @@ For production deployment, it is recommended to place `flare-admin-gateway` behi
 The gateway publishes its OpenAPI document at `/api-doc/openapi.json`. The six inspection operations are declared by `flare.gateway.v1.GatewayInspectService`. `GET /api/v1/admin/gateway/routes` returns the descriptor-backed routes and the descriptor digest.
 
 ```http
-POST /api/v1/admin/messages/query
-GET  /api/v1/admin/messages/{message_id}
-GET  /api/v1/admin/messages/{message_id}/events
-POST /api/v1/admin/messages/write-ledger/query
-POST /api/v1/admin/messages/export
-GET  /api/v1/admin/users/{user_id}/devices
-GET  /api/v1/admin/users/{user_id}/presence
-GET  /api/v1/admin/users/{user_id}/push-traces
-POST /api/v1/admin/users/{user_id}/kick
-POST /api/v1/admin/users/{user_id}/devices/{device_id}/kick
-POST /api/v1/admin/app/kick-all
-GET  /api/v1/admin/app/runtime
-GET  /api/v1/admin/capabilities/catalog
-GET  /api/v1/admin/capabilities/app
-PUT  /api/v1/admin/capabilities/app/{capability_id}
-GET  /api/v1/admin/plugins
 GET  /api/v1/admin/hooks
 POST /api/v1/admin/hooks
 GET  /api/v1/admin/hooks/{hook_id}
@@ -49,23 +33,23 @@ DELETE /api/v1/admin/hooks/{hook_id}
 PUT  /api/v1/admin/hooks/{hook_id}/status
 GET  /api/v1/admin/hooks/{hook_id}/statistics
 GET  /api/v1/admin/hooks/{hook_id}/executions
-GET  /api/v1/admin/platform/hooks
-POST /api/v1/admin/platform/hooks
-GET  /api/v1/admin/platform/hooks/points
-GET  /api/v1/admin/platform/hooks/profiles
-POST /api/v1/admin/platform/hooks/test
-GET  /api/v1/admin/platform/hooks/{hook_id}
-PUT  /api/v1/admin/platform/hooks/{hook_id}
-DELETE /api/v1/admin/platform/hooks/{hook_id}
-GET  /api/v1/admin/platform/hooks/{hook_id}/executions
-GET  /api/v1/admin/platform/hooks/{hook_id}/statistics
-PUT  /api/v1/admin/platform/hooks/{hook_id}/status
-GET  /api/v1/admin/platform/plugin-registry/deployments
-POST /api/v1/admin/platform/plugin-registry/deployments
-PUT  /api/v1/admin/platform/plugin-registry/dev-apps/{app_id}
-GET  /api/v1/admin/platform/plugin-registry/versions
-GET  /api/v1/admin/platform/plugin-registry/versions/{plugin_id}/{version}
-PUT  /api/v1/admin/platform/plugin-registry/versions/{plugin_id}/{version}/state
+GET  /api/v1/admin/deployment/hooks
+POST /api/v1/admin/deployment/hooks
+GET  /api/v1/admin/deployment/hooks/points
+GET  /api/v1/admin/deployment/hooks/profiles
+POST /api/v1/admin/deployment/hooks/test
+GET  /api/v1/admin/deployment/hooks/{hook_id}
+PUT  /api/v1/admin/deployment/hooks/{hook_id}
+DELETE /api/v1/admin/deployment/hooks/{hook_id}
+GET  /api/v1/admin/deployment/hooks/{hook_id}/executions
+GET  /api/v1/admin/deployment/hooks/{hook_id}/statistics
+PUT  /api/v1/admin/deployment/hooks/{hook_id}/status
+GET  /api/v1/admin/deployment/plugin-registry/deployments
+POST /api/v1/admin/deployment/plugin-registry/deployments
+PUT  /api/v1/admin/deployment/plugin-registry/dev-apps/{app_id}
+GET  /api/v1/admin/deployment/plugin-registry/versions
+GET  /api/v1/admin/deployment/plugin-registry/versions/{plugin_id}/{version}
+PUT  /api/v1/admin/deployment/plugin-registry/versions/{plugin_id}/{version}/state
 GET  /api/v1/admin/plugin-registry/bindings/{binding_id}/config
 PUT  /api/v1/admin/plugin-registry/bindings/{binding_id}/config
 POST /api/v1/admin/plugin-registry/dev
@@ -90,7 +74,6 @@ Locally it listens on `0.0.0.0:50051` by default, and its configuration file is 
 
 ## API docs
 
-`GET /swagger-ui` serves Swagger UI for `GET /api-doc/openapi.json`. The Swagger UI stylesheet and script are embedded in the binary and served from `/swagger-ui/swagger-ui.css` and `/swagger-ui/swagger-ui-bundle.js`, so the page loads no external resources and works on isolated networks. They are unmodified Swagger UI 5.3.1 `dist/` files under Apache-2.0; the license and NOTICE are kept in `assets/swagger-ui/`.
 
 ## Authentication boundary
 

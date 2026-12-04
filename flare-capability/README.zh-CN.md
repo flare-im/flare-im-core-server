@@ -32,7 +32,7 @@ Flare IM **能力服务**：**Hook 控制面**（配置、校验、统计和保�
 
 ### 插件部署
 
-部署由运维登记到 Core 的插件注册表（`/platform/plugin-registry/**`），进程不自己登记。`ListRegisteredPlugins` 读应用的授权快照，只用于诊断。
+部署由运维登记到 Core 的插件注册表（`/deployment/plugin-registry/**`），进程不自己登记。`ListRegisteredPlugins` 读应用的授权快照，只用于诊断。
 
 ### 插件服务调用（`plugin.service.dispatch`）
 
@@ -54,11 +54,11 @@ Flare IM **能力服务**：**Hook 控制面**（配置、校验、统计和保�
 Hook 在 Message Ingest 里运行：`flare-im-core-hooks` 是唯一的运行时，调用链、适配器、熔断、时限和执行记录
 都在那里。本服务是控制面，不执行 Hook，所以 Capability 故障不影响发送。
 
-配置在 `hook_configs` 表（结构见 `initial/schema.sql`）。`app_id` 有值的行属于这个应用，为空的行是平台
+配置在 `hook_configs` 表（结构见 `initial/schema.sql`）。`app_id` 有值的行属于这个应用，为空的行是部署级
 Hook。部署文件里的 Hook 不在这里，Message Ingest 把只读摘要写到 `hook_deployment_summary`。
 
-`CapabilityService.Administer` 提供 `flare.extension.v1.hook_config.*`：`create`、`get`、`list`、`update`、
-`delete`、`set_status`、`get_statistics`、`query_executions`。每次写入在同一事务里递增
+`HookManagementService` 提供配置、执行查询、统计、目录查询与探测。部署级操作要求
+`core:hooks:deployment:write`。每次配置写入在同一事务里递增
 `hook_config_versions` 里这个范围的版本，写入在咨询锁下串行，版本号按提交顺序递增；Message Ingest 约
 每秒查一次，只重载变了的范围。
 

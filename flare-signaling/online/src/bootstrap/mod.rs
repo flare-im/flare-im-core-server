@@ -61,6 +61,7 @@ impl ApplicationBootstrap {
         let grpc_metrics =
             flare_im_core_service_kit::metrics::GrpcMetricsLayer::new(service_name.clone());
         let online_handler = context.online_handler.clone();
+        let admin_context = context.admin_context.clone();
 
         info!(
             address = %address,
@@ -76,9 +77,9 @@ impl ApplicationBootstrap {
                 // 使用 ContextLayer 包裹 Service
                 use flare_im_server_runtime::middleware::ContextLayer;
 
-                let online_admin_service = ContextLayer::new()
-                    .allow_missing()
-                    .layer(OnlineAdminServiceServer::new(online_handler.clone()));
+                let online_admin_service = tower::Layer::layer(
+                    &admin_context, OnlineAdminServiceServer::new(online_handler.clone()),
+                );
                 let auth_revocation_service = ContextLayer::new().allow_missing().layer(
                     flare_grpc_proto::auth_revoke::auth_revocation_service_server::AuthRevocationServiceServer::new(online_handler.clone())
                 );

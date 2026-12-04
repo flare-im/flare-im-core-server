@@ -37,7 +37,7 @@ pub use discovery::view::RegistryConfig;
 pub use app_runtime::{
     AppAccessPolicy, AppLookup, AppRuntimeCache, AppRuntimeCacheOptions, AppRuntimeSource,
 };
-pub use clients::{AdminGrpcClients, GrpcClients};
+pub use clients::GrpcClients;
 pub use config::{
     ConfigTree, CoreProduct, JetStreamClusterConfig, KafkaClusterConfig, PRODUCT,
     PostgresInstanceConfig, RedisPoolConfig, ServiceMetrics,

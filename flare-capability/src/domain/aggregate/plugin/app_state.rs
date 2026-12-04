@@ -107,7 +107,33 @@ pub struct AppPluginState {
     pub updated_at: i64,
 }
 
+/// A state as it leaves Core. Carries the delivery digest and masks all configured secrets.
+#[derive(Debug, Clone, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct PresentedAppState {
+    #[serde(flatten)]
+    pub state: AppPluginState,
+    pub configuration_digest: Option<String>,
+}
+
 impl AppPluginState {
+    pub fn present(mut self, manifest: &flare_im_core_capability_core::plugin::PluginManifest) -> PresentedAppState {
+        use flare_im_core_capability_core::plugin::configuration::mask_secrets;
+
+        let delivered = manifest.effective_configuration(&self.configuration.value(), &self.features);
+        let configuration_digest = configuration_digest(&delivered).ok();
+        let paths = manifest.secret_configuration_paths();
+        let mut configuration = self.configuration.value();
+        mask_secrets(&mut configuration, &paths);
+        self.configuration = configuration.into();
+        if let Some(acknowledged) = &mut self.runtime_configuration {
+            let mut configuration = acknowledged.value();
+            mask_secrets(&mut configuration, &paths);
+            *acknowledged = configuration.into();
+        }
+        PresentedAppState { state: self, configuration_digest }
+    }
+
     /// Takes what the projection says of this binding; whether anything changed. An older
     /// projection, or one of another release, changes nothing: `plugin_config.put` may have run
     /// ahead of the outbox, and then its revision stays until the projection catches up.

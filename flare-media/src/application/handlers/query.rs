@@ -57,6 +57,15 @@ pub struct MediaQueryHandler {
 }
 
 impl MediaQueryHandler {
+    pub async fn handle_staff_message_attachment(
+        &self,
+        ctx: &Context,
+        message_id: &str,
+        file_id: &str,
+    ) -> Result<PresignedUrl> {
+        self.domain_service.resolve_staff_message_attachment(ctx, message_id, file_id).await
+    }
+
     pub fn handle_admin_upload_policy(
         &self,
         ctx: &Context,

@@ -11,49 +11,17 @@ use crate::clients::Ctx;
 use flare_grpc_proto::media::media_service_client::MediaServiceClient;
 use flare_grpc_proto::media::*;
 
-/// Users get a fresh Cell token per RPC. Staff forwards the original verified gateway
-/// assertion, including its permission and lifetime; admin-gateway never re-signs employees.
+/// The API gateway signs a fresh user context for each media RPC.
 #[derive(Clone)]
 pub struct MediaCaller {
     ctx: Ctx,
-    authority: MediaAuthority,
-}
-#[derive(Clone)]
-enum MediaAuthority {
-    User {
-        signer: SignedContextSigner,
-        identity: SignedContextIdentity,
-    },
-    Staff(crate::staff_context::VerifiedStaff),
+    signer: SignedContextSigner,
+    identity: SignedContextIdentity,
 }
 
 impl MediaCaller {
-    /// API Gateway 已验证令牌的终端用户；应用与用户只取自令牌主体。
     pub fn user(ctx: Ctx, signer: SignedContextSigner, app_id: &str, user_id: &str) -> Self {
         Self::new(ctx, signer, SignedActorType::User, app_id, user_id)
-    }
-
-    /// Requires an already verified Staff gateway assertion. No unsigned actor conversion.
-    pub fn staff(ctx: Ctx) -> Result<Self> {
-        let rejected = || {
-            FlareError::localized(
-                flare_im_server_runtime::error::ErrorCode::AuthenticationRequired,
-                "verified gateway staff required for Media",
-            )
-        };
-        let claims = crate::staff_context::staff_claims_of(&ctx).ok_or_else(rejected)?;
-        if claims.kid != flare_im_server_runtime::auth::kid::GATEWAY {
-            return Err(rejected());
-        }
-        let staff = crate::staff_context::VerifiedStaff::from_verified(claims, ctx.clone())
-            .map_err(|_| rejected())?;
-        if staff.token().is_empty() {
-            return Err(rejected());
-        }
-        Ok(Self {
-            ctx,
-            authority: MediaAuthority::Staff(staff),
-        })
     }
 
     fn new(
@@ -75,7 +43,8 @@ impl MediaCaller {
         let identity = SignedContextIdentity::new(actor_type, actor_id, app_id, request_id);
         Self {
             ctx,
-            authority: MediaAuthority::User { signer, identity },
+            signer,
+            identity,
         }
     }
 
@@ -84,25 +53,11 @@ impl MediaCaller {
     }
 
     pub fn actor_id(&self) -> &str {
-        match &self.authority {
-            MediaAuthority::User { identity, .. } => &identity.actor_id,
-            MediaAuthority::Staff(staff) => &staff.actor_id,
-        }
+        &self.identity.actor_id
     }
 
     fn request<T>(&self, payload: T) -> Result<tonic::Request<T>> {
-        let (signer, identity) = match &self.authority {
-            MediaAuthority::User { signer, identity } => (signer, identity),
-            MediaAuthority::Staff(staff) => {
-                return crate::staff_context::staff_traced_request(
-                    payload,
-                    staff.token(),
-                    &self.ctx,
-                );
-            }
-        };
-        let token = signer
-            .sign(identity)
+        let token = self.signer.sign(&self.identity)
             .map_err(|_| FlareError::system("media caller identity signing failed"))?;
         let mut request = flare_im_server_runtime::request_with_context(payload, &self.ctx);
         set_signed_context_token(&mut request, &token)?;
@@ -305,29 +260,7 @@ impl MediaServiceClientWrapper {
         Ok(response.into_inner())
     }
 
-    pub async fn get_admin_upload_policy(
-        &mut self,
-        caller: &MediaCaller,
-        request: AdminUploadPolicyRequest,
-    ) -> Result<AdminUploadPolicyResponse> {
-        Ok(self
-            .client()
-            .get_admin_upload_policy(caller.request(request)?)
-            .await?
-            .into_inner())
-    }
 
-    pub async fn admin_initiate_direct_upload(
-        &mut self,
-        caller: &MediaCaller,
-        request: AdminInitiateDirectUploadRequest,
-    ) -> Result<InitiateDirectUploadResponse> {
-        Ok(self
-            .client()
-            .admin_initiate_direct_upload(caller.request(request)?)
-            .await?
-            .into_inner())
-    }
 
     pub async fn get_direct_upload_status(
         &mut self,
@@ -496,15 +429,6 @@ impl MediaServiceClientWrapper {
         Ok(response.into_inner())
     }
 
-    /// 列出对象
-    pub async fn list_objects(
-        &mut self,
-        caller: &MediaCaller,
-        request: ListObjectsRequest,
-    ) -> Result<ListObjectsResponse> {
-        let response = self.client().list_objects(caller.request(request)?).await?;
-        Ok(response.into_inner())
-    }
 
     /// 图片处理
     pub async fn process_image(
@@ -532,43 +456,8 @@ impl MediaServiceClientWrapper {
         Ok(response.into_inner())
     }
 
-    /// 清理孤儿资源
-    pub async fn cleanup_orphaned_assets(
-        &mut self,
-        caller: &MediaCaller,
-        request: CleanupOrphanedAssetsRequest,
-    ) -> Result<CleanupOrphanedAssetsResponse> {
-        let response = self
-            .client()
-            .cleanup_orphaned_assets(caller.request(request)?)
-            .await?;
-        Ok(response.into_inner())
-    }
 
-    /// 设置对象 ACL
-    pub async fn set_object_acl(
-        &mut self,
-        caller: &MediaCaller,
-        request: SetObjectAclRequest,
-    ) -> Result<()> {
-        self.client()
-            .set_object_acl(caller.request(request)?)
-            .await?;
-        Ok(())
-    }
 
-    /// 描述桶
-    pub async fn describe_bucket(
-        &mut self,
-        caller: &MediaCaller,
-        request: DescribeBucketRequest,
-    ) -> Result<DescribeBucketResponse> {
-        let response = self
-            .client()
-            .describe_bucket(caller.request(request)?)
-            .await?;
-        Ok(response.into_inner())
-    }
 }
 
 #[cfg(test)]
@@ -630,49 +519,6 @@ mod tests {
         assert_eq!(claims.request_id, "req-1");
         assert_ne!(verifier.verify(&token(&second)).unwrap().jti, claims.jti);
 
-        assert!(
-            MediaCaller::staff(std::sync::Arc::new(Context::with_request_id("forged"))).is_err()
-        );
-    }
-
-    #[test]
-    fn staff_forwards_the_verified_assertion_without_minting_another_identity() {
-        let (signer, verifier) = keys();
-        let signer = signer.with_kid("gateway").unwrap();
-        let verifier = verifier.require_staff_kid(["gateway"]);
-        let token = signer
-            .sign(
-                &SignedContextIdentity::new(
-                    SignedActorType::Staff,
-                    "employee",
-                    "app-a",
-                    "staff-request",
-                )
-                .with_staff_grant(None, Some("core:medias:write".into()), 7),
-            )
-            .unwrap();
-        let mut carrier = tonic::Request::new(());
-        set_signed_context_token(&mut carrier, &token).unwrap();
-        let ctx =
-            flare_im_server_runtime::grpc::middleware::signed_context::verify_signed_context_metadata(
-                carrier.metadata(),
-                &verifier,
-            )
-            .unwrap();
-        let caller = MediaCaller::staff(ctx).unwrap();
-        for _ in 0..2 {
-            let request = caller.request(()).unwrap();
-            assert_eq!(
-                request
-                    .metadata()
-                    .get(SIGNED_CONTEXT_HEADER)
-                    .unwrap()
-                    .to_str()
-                    .unwrap(),
-                token
-            );
-        }
-        assert_eq!(caller.actor_id(), "employee");
     }
 
     #[test]

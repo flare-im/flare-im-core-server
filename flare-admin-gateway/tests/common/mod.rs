@@ -1,24 +1,7 @@
-//! Admin Gateway 契约测试的公共夹具：网关 admin 分区签的 Staff `x-flare-ctx`，以及只监听
-//! 127.0.0.1 的替身 tonic 服务（Conversation / Online / Capability 的管理员接口）。
-//!
-//! Push Proxy 的管理员接口（推送决策链）也在同一个替身上。
-//!
-//! 替身按输入给出固定回答，并记下每次调用收到的 `x-flare-ctx`、`authorization` 与所有 `x-*`
-//! 元数据，用来断言网关只原样转发已验过的 Staff 上下文、不带任何未签名的身份头。
-//!
-//! 替身也像真实服务一样把关：记下调用后，用网关同一份 Cell 公钥集（Staff 钉死 `kid=gateway`）
-//! 验转发来的上下文，并按真实服务每个 RPC 认的权限码集合复核（例如 Online 的
-//! `AdminListUserDevices` 认 `core:users:read` 与 `core:users:kick`，`AdminGetUserPresence` 只认
-//! `core:users:read`），码不对就 PERMISSION_DENIED；请求里带应用的，应用须等于签名应用。网关
-//! 转发的码与下游认的码对不上，契约测试就会失败。
-//!
-//! 媒资路由的替身 Media 与夹具在 [`media`]。
 #![allow(dead_code)]
 
-pub mod media;
-
 pub mod descriptor;
-use descriptor::{conversation_route, rpc_pair};
+use descriptor::{descriptor_permission, rpc_pair};
 
 use std::sync::{Arc, Mutex};
 use std::time::{Duration, UNIX_EPOCH};
@@ -28,29 +11,10 @@ use axum::body::{Body, to_bytes};
 use axum::http::{Request, StatusCode};
 use ed25519_dalek::SigningKey;
 use ed25519_dalek::pkcs8::{EncodePrivateKey, EncodePublicKey};
-use flare_admin_gateway::interface::http::{AdminCapabilityDownstream, create_admin_router};
 use flare_grpc_proto::capability::capability_admin_service_server::{
     CapabilityAdminService, CapabilityAdminServiceServer,
 };
-use flare_grpc_proto::capability::capability_service_server::{
-    CapabilityService, CapabilityServiceServer,
-};
-use flare_grpc_proto::capability::{
-    AppCapabilitySwitch, CapabilityDescriptor, CreateHookConfigRequest, CreateHookConfigResponse,
-    DeleteHookConfigRequest, DeleteHookConfigResponse, DeploymentHook, DispatchCapabilityRequest,
-    DispatchCapabilityResponse, GenericRequest, GenericResponse, GetAppRuntimeRequest,
-    GetAppRuntimeResponse, GetHookConfigRequest, GetHookConfigResponse, GetHookStatisticsRequest,
-    GetHookStatisticsResponse, HookConfig, HookExecution, HookPointEntry, HookProfile,
-    HookStatistics, HookTransport, ListAppCapabilitySwitchesRequest,
-    ListAppCapabilitySwitchesResponse, ListCapabilitiesRequest, ListCapabilitiesResponse,
-    ListHookConfigsRequest, ListHookConfigsResponse, ListHookPointsResponse,
-    ListHookProfilesResponse, ListRegisteredPluginsRequest, ListRegisteredPluginsResponse,
-    QueryHookExecutionsRequest, QueryHookExecutionsResponse, RegisteredPluginInstance,
-    SetAppCapabilitySwitchRequest, SetAppCapabilitySwitchResponse, SetHookStatusRequest,
-    SetHookStatusResponse, TestHookConfigRequest, TestHookConfigResponse, UpdateHookConfigRequest,
-    UpdateHookConfigResponse,
-};
-use flare_grpc_proto::control::{AppQuota, AppStatus, CoreQuota};
+use flare_grpc_proto::capability::*;
 use flare_grpc_proto::conversation::conversation_admin_service_server::{
     ConversationAdminService, ConversationAdminServiceServer,
 };
@@ -65,23 +29,13 @@ use flare_grpc_proto::push::{
 use flare_grpc_proto::signaling::online::online_admin_service_server::{
     OnlineAdminService, OnlineAdminServiceServer,
 };
-use flare_grpc_proto::signaling::online::online_service_server::{
-    OnlineService, OnlineServiceServer,
-};
 use flare_grpc_proto::signaling::online::*;
-use flare_im_core_service_kit::audit_effects::AuditEffects;
-use flare_im_core_service_kit::clients::{
-    AdminGrpcClients, CapabilityAdminClientWrapper, CapabilityDownstreamConfig,
-    MediaServiceClientWrapper, OnlineServiceClientWrapper,
-    PushAdminClientWrapper, StorageReaderServiceClientWrapper,
-};
 use flare_im_core_service_kit::staff_context::{
-    VerifiedStaff, admin_staff_verifier_from_sources, require_staff_any,
+    VerifiedStaff, require_staff_any, required_internal_context_verifier,
 };
-use flare_im_server_runtime::auth::core_admin;
-use flare_im_server_runtime::auth::core_admin::permission::{
+use flare_im_server_runtime::auth::management::permission::{
     APP_KICK, APP_READ, CAPABILITIES_READ, CAPABILITIES_WRITE, CONVERSATIONS_READ,
-    HOOKS_PLATFORM_WRITE, HOOKS_READ, HOOKS_WRITE, PLUGINS_READ, PLUGINS_WRITE, USERS_KICK,
+    PLUGINS_READ, PLUGINS_WRITE, USERS_KICK,
     USERS_READ,
 };
 use flare_im_server_runtime::auth::kid;
@@ -92,7 +46,6 @@ use flare_proto::common::{
     ConversationDetail, ConversationLifecycleState, ConversationParticipant,
     ConversationVisibility, DevicePriority,
 };
-use prost::Message;
 use tonic::transport::Channel;
 use tonic::{Request as GrpcRequest, Response as GrpcResponse, Status};
 use tower::ServiceExt;
@@ -189,7 +142,7 @@ impl Fakes {
         app_id: &str,
     ) -> Result<VerifiedStaff, Status> {
         let staff = self.gate_app(request, &[code], app_id)?;
-        if code == PLUGINS_WRITE && !staff.is_platform_staff() {
+        if code == PLUGINS_WRITE && !staff.is_deployment_staff() {
             return Err(Status::permission_denied(
                 "plugin registration is for platform staff only",
             ));
@@ -370,11 +323,16 @@ impl PushAdminService for Fakes {
         let summary = format!(
             "user_id={user_id} message_id={} limit={}",
             r.message_id.as_deref().unwrap_or("-"),
-            r.limit
+            r.limit.map_or_else(|| "-".to_owned(), |limit| limit.to_string())
         );
-        self.recorder
-            .record("AdminQueryPushTrace", &request, summary);
-        self.gate(&request, &[USERS_READ])?;
+        self.recorder.record("AdminQueryPushTrace", &request, summary);
+        let staff = require_staff_any(&request, &self.rpc_verifier, &[USERS_READ])?;
+        if r.limit == Some(0) {
+            return Err(Status::invalid_argument("limit must be at least 1"));
+        }
+        flare_im_core_service_kit::staff_context::audit_management_read(
+            &staff, "users.push_traces", &user_id,
+        );
         if let Some(status) = downstream_failure(&user_id) {
             return Err(status);
         }
@@ -409,162 +367,99 @@ impl PushAdminService for Fakes {
         } else {
             Vec::new()
         };
-        Ok(GrpcResponse::new(AdminQueryPushTraceResponse { traces }))
+        Ok(GrpcResponse::new(AdminQueryPushTraceResponse { user_id, traces }))
+    }
+}
+
+fn admin_device(device: DeviceInfo) -> AdminDevice {
+    AdminDevice {
+        device_id: device.device_id,
+        platform: device.platform,
+        model: device.model,
+        os_version: device.os_version,
+        priority: "high".into(),
+        token_version: device.token_version.to_string(),
+        last_active_at: device.last_active_time.map(|ts| ts.seconds * 1000 + i64::from(ts.nanos) / 1_000_000),
+        gateway_id: device.gateway_id,
+        server_id: device.server_id,
     }
 }
 
 #[tonic::async_trait]
 impl OnlineAdminService for Fakes {
     async fn admin_list_user_devices(
-        &self,
-        request: GrpcRequest<AdminListUserDevicesRequest>,
-    ) -> Result<GrpcResponse<ListUserDevicesResponse>, Status> {
+        &self, request: GrpcRequest<AdminListUserDevicesRequest>,
+    ) -> Result<GrpcResponse<AdminUserDevices>, Status> {
+        let staff = require_staff_any(&request, &self.rpc_verifier, &[USERS_READ])?;
         let user_id = request.get_ref().user_id.clone();
-        self.recorder.record(
-            "AdminListUserDevices",
-            &request,
-            format!("user_id={user_id}"),
-        );
-        // Online lists devices for the read route and as the first step of the whole-user kick.
-        self.gate(&request, &[USERS_READ, USERS_KICK])?;
+        self.recorder.record("AdminListUserDevices", &request, format!("user_id={user_id}"));
+        flare_im_core_service_kit::staff_context::audit_management_read(&staff, "users.devices", &user_id);
         if let Some(status) = downstream_failure(&user_id) {
             return Err(status);
         }
-        Ok(GrpcResponse::new(ListUserDevicesResponse {
-            devices: devices_of(&user_id),
+        Ok(GrpcResponse::new(AdminUserDevices {
+            devices: devices_of(&user_id).into_iter().map(admin_device).collect(),
+            user_id,
         }))
     }
 
     async fn admin_get_user_presence(
-        &self,
-        request: GrpcRequest<AdminGetUserPresenceRequest>,
-    ) -> Result<GrpcResponse<GetUserPresenceResponse>, Status> {
+        &self, request: GrpcRequest<AdminGetUserPresenceRequest>,
+    ) -> Result<GrpcResponse<AdminUserPresence>, Status> {
+        let staff = require_staff_any(&request, &self.rpc_verifier, &[USERS_READ])?;
         let user_id = request.get_ref().user_id.clone();
-        self.recorder.record(
-            "AdminGetUserPresence",
-            &request,
-            format!("user_id={user_id}"),
-        );
-        self.gate(&request, &[USERS_READ])?;
-        let presence = (user_id == "u1").then(|| UserPresence {
-            user_id: user_id.clone(),
-            is_online: true,
-            devices: vec![device("d1")],
-            last_seen: Some(at(1_700_000_000)),
-        });
-        Ok(GrpcResponse::new(GetUserPresenceResponse { presence }))
-    }
-}
-
-#[tonic::async_trait]
-impl OnlineService for Fakes {
-    type WatchPresenceStream = tonic::codegen::BoxStream<PresenceEvent>;
-    type SubscribeUserPresenceStream = tonic::codegen::BoxStream<UserPresenceEvent>;
-
-    async fn login(
-        &self,
-        _: GrpcRequest<LoginRequest>,
-    ) -> Result<GrpcResponse<LoginResponse>, Status> {
-        unimplemented()
-    }
-    async fn logout(
-        &self,
-        _: GrpcRequest<LogoutRequest>,
-    ) -> Result<GrpcResponse<LogoutResponse>, Status> {
-        unimplemented()
-    }
-    async fn heartbeat(
-        &self,
-        _: GrpcRequest<HeartbeatRequest>,
-    ) -> Result<GrpcResponse<HeartbeatResponse>, Status> {
-        unimplemented()
-    }
-    async fn report_device_state(
-        &self,
-        _: GrpcRequest<ReportDeviceStateRequest>,
-    ) -> Result<GrpcResponse<ReportDeviceStateResponse>, Status> {
-        unimplemented()
-    }
-    async fn get_online_status(
-        &self,
-        _: GrpcRequest<GetOnlineStatusRequest>,
-    ) -> Result<GrpcResponse<GetOnlineStatusResponse>, Status> {
-        unimplemented()
-    }
-    async fn watch_presence(
-        &self,
-        _: GrpcRequest<WatchPresenceRequest>,
-    ) -> Result<GrpcResponse<Self::WatchPresenceStream>, Status> {
-        unimplemented()
-    }
-    async fn get_user_presence(
-        &self,
-        _: GrpcRequest<GetUserPresenceRequest>,
-    ) -> Result<GrpcResponse<GetUserPresenceResponse>, Status> {
-        unimplemented()
-    }
-    async fn batch_get_user_presence(
-        &self,
-        _: GrpcRequest<BatchGetUserPresenceRequest>,
-    ) -> Result<GrpcResponse<BatchGetUserPresenceResponse>, Status> {
-        unimplemented()
-    }
-    async fn subscribe_user_presence(
-        &self,
-        _: GrpcRequest<SubscribeUserPresenceRequest>,
-    ) -> Result<GrpcResponse<Self::SubscribeUserPresenceStream>, Status> {
-        unimplemented()
-    }
-    async fn list_user_devices(
-        &self,
-        _: GrpcRequest<ListUserDevicesRequest>,
-    ) -> Result<GrpcResponse<ListUserDevicesResponse>, Status> {
-        unimplemented()
-    }
-
-    async fn kick_device(
-        &self,
-        request: GrpcRequest<KickDeviceRequest>,
-    ) -> Result<GrpcResponse<KickDeviceResponse>, Status> {
-        let r = request.get_ref().clone();
-        let summary = format!(
-            "user_id={} device_id={} reason={}",
-            r.user_id, r.device_id, r.reason
-        );
-        self.recorder.record("KickDevice", &request, summary);
-        self.gate(&request, &[USERS_KICK])?;
-        if let Some(status) = downstream_failure(&r.device_id) {
-            return Err(status);
-        }
-        Ok(GrpcResponse::new(KickDeviceResponse { success: true }))
-    }
-
-    async fn self_kick_device(
-        &self,
-        _: GrpcRequest<KickDeviceRequest>,
-    ) -> Result<GrpcResponse<KickDeviceResponse>, Status> {
-        unimplemented()
-    }
-
-    async fn kick_app(
-        &self,
-        request: GrpcRequest<KickAppRequest>,
-    ) -> Result<GrpcResponse<KickAppResponse>, Status> {
-        let r = request.get_ref().clone();
-        let summary = format!("app_id={} reason={}", r.app_id, r.reason);
-        self.recorder.record("KickApp", &request, summary);
-        self.gate_app(&request, &[APP_KICK], &r.app_id)?;
-        Ok(GrpcResponse::new(KickAppResponse {
-            kicked: 3,
-            superseded: false,
+        self.recorder.record("AdminGetUserPresence", &request, format!("user_id={user_id}"));
+        flare_im_core_service_kit::staff_context::audit_management_read(&staff, "users.presence", &user_id);
+        let online = user_id == "u1";
+        Ok(GrpcResponse::new(AdminUserPresence {
+            user_id,
+            online: Some(online),
+            devices: online.then(|| admin_device(device("d1"))).into_iter().collect(),
+            last_seen_at: online.then_some(1_700_000_000_000),
         }))
     }
 
-    async fn get_device(
-        &self,
-        _: GrpcRequest<GetDeviceRequest>,
-    ) -> Result<GrpcResponse<GetDeviceResponse>, Status> {
-        unimplemented()
+    async fn admin_kick_user(
+        &self, request: GrpcRequest<AdminKickUserRequest>,
+    ) -> Result<GrpcResponse<AdminUserKickResult>, Status> {
+        let staff = require_staff_any(&request, &self.rpc_verifier, &[USERS_KICK])?;
+        let user = &request.get_ref().user_id;
+        self.recorder.record("AdminKickUser", &request, format!("user_id={user} reason={}", staff.reason.as_deref().unwrap_or_default()));
+        if user == "u-foreign" {
+            return Err(Status::permission_denied("foreign test session"));
+        }
+        Ok(GrpcResponse::new(AdminUserKickResult {
+            user_id: user.clone(),
+            kicked: if user == "u1" { vec!["d1".into()] } else { Vec::new() },
+            already_offline: Vec::new(),
+        }))
+    }
+
+    async fn admin_kick_device(
+        &self, request: GrpcRequest<AdminKickDeviceRequest>,
+    ) -> Result<GrpcResponse<AdminDeviceKickResult>, Status> {
+        let staff = require_staff_any(&request, &self.rpc_verifier, &[USERS_KICK])?;
+        let r = request.get_ref();
+        let reason = staff.reason.as_deref().unwrap_or_default();
+        self.recorder.record("AdminKickDevice", &request, format!("user_id={} device_id={} reason={reason}", r.user_id, r.device_id));
+        tracing::info!(target: "admin_audit", access = "write", route = "devices.kick", actor_id = %staff.actor_id, app_id = %staff.app_id, request_id = %staff.request_id, target = %format!("{}/{}", r.user_id, r.device_id), audit_reason = %reason, idempotency_key = request.metadata().get("idempotency-key").unwrap().to_str().unwrap(), "test kick");
+        if let Some(status) = downstream_failure(&r.device_id) {
+            return Err(status);
+        }
+        Ok(GrpcResponse::new(AdminDeviceKickResult {
+            user_id: r.user_id.clone(),
+            device_id: r.device_id.clone(),
+            kicked: true,
+        }))
+    }
+
+    async fn admin_kick_app(
+        &self, request: GrpcRequest<AdminKickAppRequest>,
+    ) -> Result<GrpcResponse<AdminAppKickResult>, Status> {
+        let staff = require_staff_any(&request, &self.rpc_verifier, &[APP_KICK])?;
+        let app = staff.app_id;
+        self.recorder.record("AdminKickApp", &request, format!("app_id={app} reason={}", staff.reason.as_deref().unwrap_or_default()));
+        Ok(GrpcResponse::new(AdminAppKickResult { app_id: app, kicked: 3 }))
     }
 }
 
@@ -573,21 +468,21 @@ impl CapabilityAdminService for Fakes {
     async fn list_app_capability_switches(
         &self,
         request: GrpcRequest<ListAppCapabilitySwitchesRequest>,
-    ) -> Result<GrpcResponse<ListAppCapabilitySwitchesResponse>, Status> {
+    ) -> Result<GrpcResponse<AppCapabilityStates>, Status> {
         self.recorder
             .record("ListAppCapabilitySwitches", &request, String::new());
-        self.gate(&request, &[CAPABILITIES_READ])?;
-        Ok(GrpcResponse::new(ListAppCapabilitySwitchesResponse {
+        require_staff_any(&request, &self.rpc_verifier, &[CAPABILITIES_READ])?;
+        Ok(GrpcResponse::new(AppCapabilityStates {
             app_id: APP.to_string(),
             switches: vec![
-                AppCapabilitySwitch {
+                AppCapabilityState {
                     capability_id: "example.poll".to_string(),
-                    enabled: true,
-                    updated_at: Some(at(1_700_000_000)),
+                    enabled: Some(true),
+                    updated_at: Some(1_700_000_000_000),
                 },
-                AppCapabilitySwitch {
+                AppCapabilityState {
                     capability_id: "translate".to_string(),
-                    enabled: false,
+                    enabled: Some(false),
                     updated_at: None,
                 },
             ],
@@ -597,92 +492,38 @@ impl CapabilityAdminService for Fakes {
     async fn get_app_runtime(
         &self,
         request: GrpcRequest<GetAppRuntimeRequest>,
-    ) -> Result<GrpcResponse<GetAppRuntimeResponse>, Status> {
+    ) -> Result<GrpcResponse<AdminAppRuntime>, Status> {
         self.recorder
             .record("GetAppRuntime", &request, String::new());
-        self.gate(&request, &[APP_READ])?;
-        Ok(GrpcResponse::new(GetAppRuntimeResponse {
+        require_staff_any(&request, &self.rpc_verifier, &[APP_READ])?;
+        Ok(GrpcResponse::new(AdminAppRuntime {
             app_id: APP.to_string(),
-            projected: true,
+            projected: Some(true),
             name: "App A".to_string(),
-            status: AppStatus::Suspended as i32,
-            quota: Some(AppQuota {
+            status: "suspended".into(),
+            quota: Some(AdminAppQuota {
                 max_users: 100,
                 max_groups: 10,
                 max_group_members: 500,
-                core: Some(CoreQuota {
                     send_qps: 20,
                     sync_pull_qps: 40,
-                    max_online_devices_per_user: 3,
-                }),
+                max_online_devices_per_user: 3,
             }),
             settings_json: r#"{"locale":"zh-CN"}"#.to_string(),
-            version: 9,
-            projected_at: Some(at(1_700_000_000)),
-            updated_at: Some(at(1_700_000_001)),
+            version: "9".into(),
+            projected_at: Some(1_700_000_000_000),
+            updated_at: Some(1_700_000_001_000),
         }))
     }
-}
-
-/// 替身的 Hook 配置：`hook-missing` 不存在。
-fn hook_config(hook_id: &str, name: &str, enabled: bool) -> HookConfig {
-    HookConfig {
-        hook_id: hook_id.to_string(),
-        name: name.to_string(),
-        hook_type: "message_pre_send".to_string(),
-        app_id: APP.to_string(),
-        order: 10,
-        required: true,
-        enabled,
-        transport: Some(HookTransport {
-            r#type: "webhook".to_string(),
-            endpoint: "https://hooks.example/dlp".to_string(),
-            secret: "webhook-secret-id-secret-1".to_string(),
-            timeout_ms: 5000,
-            metadata: std::collections::HashMap::from([(
-                "signing_secret_configured".to_string(),
-                "true".to_string(),
-            )]),
-            ..Default::default()
-        }),
-        selector: None,
-        created_at: Some(at(1_700_000_000)),
-        updated_at: Some(at(1_700_000_001)),
-    }
-}
-
-fn pack(type_name: &str, message: &impl Message) -> GenericResponse {
-    GenericResponse {
-        ok: true,
-        request_id: String::new(),
-        payload: Some(prost_types::Any {
-            type_url: format!("type.googleapis.com/flare.capability.v1.{type_name}"),
-            value: message.encode_to_vec(),
-        }),
-        error_code: String::new(),
-        error_message: String::new(),
-    }
-}
-
-fn decode<M: Message + Default>(request: &GenericRequest) -> Result<M, Status> {
-    let payload = request
-        .payload
-        .as_ref()
-        .ok_or_else(|| Status::invalid_argument("payload required"))?;
-    M::decode(payload.value.as_slice()).map_err(|e| Status::invalid_argument(e.to_string()))
-}
-
-#[tonic::async_trait]
-impl CapabilityService for Fakes {
     async fn list_capabilities(
         &self,
         request: GrpcRequest<ListCapabilitiesRequest>,
     ) -> Result<GrpcResponse<ListCapabilitiesResponse>, Status> {
         self.recorder
             .record("ListCapabilities", &request, String::new());
-        self.gate(&request, &[CAPABILITIES_READ])?;
+        require_staff_any(&request, &self.rpc_verifier, &[CAPABILITIES_READ])?;
         Ok(GrpcResponse::new(ListCapabilitiesResponse {
-            capabilities: ["example.poll", "ai.summary"]
+            capabilities: ["ai.summary", "example.poll"]
                 .into_iter()
                 .map(|id| CapabilityDescriptor {
                     capability_id: id.to_string(),
@@ -698,334 +539,45 @@ impl CapabilityService for Fakes {
                 .collect(),
         }))
     }
-    async fn dispatch(
-        &self,
-        _: GrpcRequest<DispatchCapabilityRequest>,
-    ) -> Result<GrpcResponse<DispatchCapabilityResponse>, Status> {
-        unimplemented()
-    }
+
     async fn set_app_capability_switch(
-        &self,
-        request: GrpcRequest<SetAppCapabilitySwitchRequest>,
-    ) -> Result<GrpcResponse<SetAppCapabilitySwitchResponse>, Status> {
-        let r = request.get_ref().clone();
-        let summary = format!(
-            "app_id={} capability_id={} enabled={}",
-            r.app_id, r.capability_id, r.enabled
-        );
-        self.recorder
-            .record("SetAppCapabilitySwitch", &request, summary);
-        self.gate_app(&request, &[CAPABILITIES_WRITE], &r.app_id)?;
+        &self, request: GrpcRequest<AdminCapabilitySwitchRequest>,
+    ) -> Result<GrpcResponse<AdminCapabilitySwitchResult>, Status> {
+        let staff = require_staff_any(&request, &self.rpc_verifier, &[CAPABILITIES_WRITE])?;
+        let r = request.get_ref();
+        let enabled = r.enabled.ok_or_else(|| Status::invalid_argument("enabled required"))?;
+        let app = staff.app_id;
+        self.recorder.record("SetAppCapabilitySwitch", &request,
+            format!("app_id={app} capability_id={} enabled={enabled}", r.capability_id));
         if let Some(status) = downstream_failure(&r.capability_id) {
             return Err(status);
         }
-        Ok(GrpcResponse::new(SetAppCapabilitySwitchResponse {
-            message: "app capability switch updated".to_string(),
+        tracing::info!(target: "admin_audit", access = "write", route = "capabilities.app.switch", actor_id = %staff.actor_id, app_id = %app, request_id = %staff.request_id, target = %r.capability_id, audit_reason = %staff.reason.as_deref().unwrap_or_default(), "test switch");
+        Ok(GrpcResponse::new(AdminCapabilitySwitchResult {
+            app_id: app, capability_id: r.capability_id.clone(), enabled: Some(enabled),
+            message: "app capability switch updated".into(),
         }))
     }
 
     async fn list_registered_plugins(
-        &self,
-        request: GrpcRequest<ListRegisteredPluginsRequest>,
-    ) -> Result<GrpcResponse<ListRegisteredPluginsResponse>, Status> {
-        let r = request.get_ref().clone();
-        let summary = format!("app_id={} capability_id={}", r.app_id, r.capability_id);
-        self.recorder
-            .record("ListRegisteredPlugins", &request, summary);
-        self.gate_plugins(&request, PLUGINS_READ, &r.app_id)?;
-        let instances = ["plugin-b", "plugin-a"]
-            .into_iter()
-            .map(|plugin_id| RegisteredPluginInstance {
-                plugin_id: plugin_id.to_string(),
-                capability_id: "example.poll".to_string(),
-                grpc_authority: "discovery://flare-poll".to_string(),
-                plugin_version: "1.2.0".to_string(),
-                api_version: "v2".to_string(),
-                manifest_sha256: "ab".repeat(32),
-                declared_operations: vec!["example.poll".to_string()],
-                unverified: false,
-                ..Default::default()
-            })
-            .collect();
-        Ok(GrpcResponse::new(ListRegisteredPluginsResponse {
-            instances,
-        }))
-    }
-
-    /// Hook 治理替身：按 operation 解开载荷，记下摘要，回固定答复；`hook-missing` 回 NOT_FOUND，
-    /// `hook-foreign` 回 PERMISSION_DENIED（真实 Capability 核对配置应用后的答复）。
-    async fn administer(
-        &self,
-        request: GrpcRequest<GenericRequest>,
-    ) -> Result<GrpcResponse<GenericResponse>, Status> {
-        let outer = request.get_ref().clone();
-        // Capability decides the code from the operation before it dispatches anything; an
-        // unknown operation is gated with the read code and then refused.
-        let codes: &[&str] = if outer.operation == "flare.extension.v1.hook_config.test" {
-            &[HOOKS_PLATFORM_WRITE]
-        } else if HOOK_WRITE_OPERATIONS.contains(&outer.operation.as_str()) {
-            &[HOOKS_WRITE, HOOKS_PLATFORM_WRITE]
-        } else {
-            &[HOOKS_READ]
-        };
-        if let Err(status) = self.gate(&request, codes) {
-            self.recorder.record(
-                "Administer",
-                &request,
-                format!("refused {}", outer.operation),
-            );
-            return Err(status);
-        }
-        let hook_failure = |hook_id: &str| match hook_id {
-            "hook-missing" => Some(Status::not_found("hook config not found id-secret-1")),
-            "hook-foreign" => Some(Status::permission_denied("app id-secret-1")),
-            _ => None,
-        };
-        let (summary, response) = match outer.operation.as_str() {
-            "flare.extension.v1.hook_config.list" => {
-                let r: ListHookConfigsRequest = decode(&outer)?;
-                (
-                    format!(
-                        "list app_id={} hook_type={} enabled_only={} limit={}",
-                        r.app_id,
-                        r.hook_type,
-                        r.enabled_only,
-                        r.pagination.as_ref().map(|p| p.limit).unwrap_or_default()
-                    ),
-                    pack(
-                        "ListHookConfigsResponse",
-                        &ListHookConfigsResponse {
-                            configs: vec![
-                                hook_config("7", "dlp", true),
-                                hook_config("8", "archive", false),
-                            ],
-                            pagination: Some(flare_proto::common::Pagination {
-                                limit: r.pagination.map(|p| p.limit).unwrap_or_default(),
-                                has_more: false,
-                                total_size: 2,
-                                ..Default::default()
-                            }),
-                        },
-                    ),
-                )
-            }
-            "flare.extension.v1.hook_config.create" => {
-                let r: CreateHookConfigRequest = decode(&outer)?;
-                (
-                    format!(
-                        "create app_id={} name={} hook_type={} order={} required={} secret_set={}",
-                        r.app_id,
-                        r.name,
-                        r.hook_type,
-                        r.order,
-                        r.required,
-                        r.transport.as_ref().is_some_and(|t| !t.secret.is_empty())
-                    ),
-                    pack(
-                        "CreateHookConfigResponse",
-                        &CreateHookConfigResponse {
-                            config: Some(hook_config("9", &r.name, true)),
-                        },
-                    ),
-                )
-            }
-            "flare.extension.v1.hook_point.list" => (
-                "point_list".to_string(),
-                pack(
-                    "ListHookPointsResponse",
-                    &ListHookPointsResponse {
-                        points: vec![HookPointEntry {
-                            id: "message.pre_send".to_string(),
-                            hook_type: "pre_send".to_string(),
-                            summary: "before persistence".to_string(),
-                        }],
-                    },
-                ),
-            ),
-            "flare.extension.v1.hook_profile.list" => (
-                "profile_list".to_string(),
-                pack(
-                    "ListHookProfilesResponse",
-                    &ListHookProfilesResponse {
-                        profiles: vec![HookProfile {
-                            service: "message-ingest".to_string(),
-                            source: "config/hooks.toml".to_string(),
-                            instance_id: "ingest-1".to_string(),
-                            loaded_at: Some(at(1_700_000_000)),
-                            hooks: vec![DeploymentHook {
-                                name: "im".to_string(),
-                                hook_type: "pre_send".to_string(),
-                                enabled: true,
-                                required: true,
-                                timeout_ms: 500,
-                                target_type: "grpc".to_string(),
-                                target_endpoint: "http://flare-im:50210".to_string(),
-                                ..Default::default()
-                            }],
-                        }],
-                    },
-                ),
-            ),
-            "flare.extension.v1.hook_config.test" => {
-                let r: TestHookConfigRequest = decode(&outer)?;
-                (
-                    format!(
-                        "test hook_id={} endpoint={}",
-                        r.hook_id,
-                        r.transport.map(|t| t.endpoint).unwrap_or_default()
-                    ),
-                    pack(
-                        "TestHookConfigResponse",
-                        &TestHookConfigResponse {
-                            outcome: "allowed".to_string(),
-                            latency_ms: 12,
-                            code: String::new(),
-                        },
-                    ),
-                )
-            }
-            "flare.extension.v1.hook_config.get" => {
-                let r: GetHookConfigRequest = decode(&outer)?;
-                if let Some(status) = hook_failure(&r.hook_id) {
-                    return Err(status);
-                }
-                (
-                    format!("get hook_id={}", r.hook_id),
-                    pack(
-                        "GetHookConfigResponse",
-                        &GetHookConfigResponse {
-                            config: Some(hook_config(&r.hook_id, "dlp", true)),
-                        },
-                    ),
-                )
-            }
-            "flare.extension.v1.hook_config.update" => {
-                let r: UpdateHookConfigRequest = decode(&outer)?;
-                if let Some(status) = hook_failure(&r.hook_id) {
-                    return Err(status);
-                }
-                (
-                    format!(
-                        "update hook_id={} name={} order={:?} required={:?}",
-                        r.hook_id, r.name, r.order, r.required
-                    ),
-                    pack(
-                        "UpdateHookConfigResponse",
-                        &UpdateHookConfigResponse {
-                            config: Some(hook_config(&r.hook_id, &r.name, true)),
-                        },
-                    ),
-                )
-            }
-            "flare.extension.v1.hook_config.delete" => {
-                let r: DeleteHookConfigRequest = decode(&outer)?;
-                if let Some(status) = hook_failure(&r.hook_id) {
-                    return Err(status);
-                }
-                (
-                    format!("delete hook_id={}", r.hook_id),
-                    pack(
-                        "DeleteHookConfigResponse",
-                        &DeleteHookConfigResponse { success: true },
-                    ),
-                )
-            }
-            "flare.extension.v1.hook_config.set_status" => {
-                let r: SetHookStatusRequest = decode(&outer)?;
-                if let Some(status) = hook_failure(&r.hook_id) {
-                    return Err(status);
-                }
-                (
-                    format!("set_status hook_id={} enabled={}", r.hook_id, r.enabled),
-                    pack(
-                        "SetHookStatusResponse",
-                        &SetHookStatusResponse { success: true },
-                    ),
-                )
-            }
-            "flare.extension.v1.hook_config.get_statistics" => {
-                let r: GetHookStatisticsRequest = decode(&outer)?;
-                if let Some(status) = hook_failure(&r.hook_id) {
-                    return Err(status);
-                }
-                (
-                    format!(
-                        "get_statistics hook_id={} start={:?} end={:?}",
-                        r.hook_id,
-                        r.time_range.as_ref().and_then(|t| t.start_time),
-                        r.time_range.as_ref().and_then(|t| t.end_time)
-                    ),
-                    pack(
-                        "GetHookStatisticsResponse",
-                        &GetHookStatisticsResponse {
-                            statistics: Some(HookStatistics {
-                                hook_id: r.hook_id,
-                                total_executions: 10,
-                                success_count: 9,
-                                failure_count: 1,
-                                avg_latency_ms: 12.5,
-                                p99_latency_ms: 40.0,
-                                rate_limit_count: 0,
-                                circuit_break_count: 0,
-                                error_count_by_code: std::collections::HashMap::from([(
-                                    "timeout".to_string(),
-                                    1,
-                                )]),
-                            }),
-                        },
-                    ),
-                )
-            }
-            "flare.extension.v1.hook_config.query_executions" => {
-                let r: QueryHookExecutionsRequest = decode(&outer)?;
-                if let Some(status) = hook_failure(&r.hook_id) {
-                    return Err(status);
-                }
-                (
-                    format!(
-                        "query_executions hook_id={} message_id={} success_only={} limit={}",
-                        r.hook_id,
-                        r.message_id,
-                        r.success_only,
-                        r.pagination.as_ref().map(|p| p.limit).unwrap_or_default()
-                    ),
-                    pack(
-                        "QueryHookExecutionsResponse",
-                        &QueryHookExecutionsResponse {
-                            executions: vec![HookExecution {
-                                execution_id: "e1".to_string(),
-                                hook_id: r.hook_id,
-                                message_id: "m1".to_string(),
-                                success: true,
-                                latency_ms: 12,
-                                error_code: String::new(),
-                                error_message: String::new(),
-                                executed_at: Some(at(1_700_000_000)),
-                            }],
-                            pagination: Some(flare_proto::common::Pagination {
-                                has_more: false,
-                                ..Default::default()
-                            }),
-                        },
-                    ),
-                )
-            }
-            other => {
-                return Err(Status::unimplemented(format!(
-                    "unknown administer operation: {other}"
-                )));
-            }
-        };
-        self.recorder.record("Administer", &request, summary);
-        Ok(GrpcResponse::new(GenericResponse {
-            request_id: outer.request_id,
-            ..response
-        }))
+        &self, request: GrpcRequest<AdminPluginListRequest>,
+    ) -> Result<GrpcResponse<AdminPluginList>, Status> {
+        let staff = require_staff_any(&request, &self.rpc_verifier, &[PLUGINS_READ])?;
+        let app = staff.app_id;
+        self.recorder.record("ListRegisteredPlugins", &request,
+            format!("app_id={app} capability_id={}", request.get_ref().capability_id.as_deref().unwrap_or_default()));
+        let plugins = ["plugin-a", "plugin-b"].into_iter().map(|plugin_id| AdminPluginInstance {
+            plugin_id: plugin_id.into(), capability_id: "example.poll".into(),
+            grpc_authority: "discovery://flare-poll".into(),
+            plugin_version: "1.2.0".into(), api_version: "v2".into(),
+            manifest_sha256: "ab".repeat(32), declared_operations: vec!["example.poll".into()],
+            unverified: Some(false), labels: Default::default(),
+        }).collect();
+        Ok(GrpcResponse::new(AdminPluginList { app_id: app, plugins }))
     }
 }
 
-/// 起一个只绑 127.0.0.1 的 tonic 服务，同一端口挂六个替身服务。`verifier` 是下游持有的 Cell
-/// 公钥集（与网关同一份），替身用它验转发来的 Staff 上下文。
+/// 替身的 Hook 配置：`hook-missing` 不存在。
 pub async fn spawn_fakes(verifier: SignedContextVerifier) -> (std::net::SocketAddr, Recorder) {
     let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
     let address = listener.local_addr().unwrap();
@@ -1039,10 +591,8 @@ pub async fn spawn_fakes(verifier: SignedContextVerifier) -> (std::net::SocketAd
     tokio::spawn(
         tonic::transport::Server::builder()
             .add_service(ConversationAdminServiceServer::new(fakes.clone()))
-            .add_service(OnlineServiceServer::new(fakes.clone()))
             .add_service(OnlineAdminServiceServer::new(fakes.clone()))
             .add_service(PushAdminServiceServer::new(fakes.clone()))
-            .add_service(CapabilityServiceServer::new(fakes.clone()))
             .add_service(CapabilityAdminServiceServer::new(fakes))
             .serve_with_incoming(tonic::transport::server::TcpIncoming::from(listener)),
     );
@@ -1094,12 +644,13 @@ impl Gateway {
                 .with_kid(kid::HOOK)
                 .unwrap(),
             http: descriptor::DescriptorFixture::new(seed),
-            verifier: admin_staff_verifier_from_sources(
+            verifier: required_internal_context_verifier(
                 "admin-gateway",
                 Some(keys_spec.as_str()),
                 None,
             )
-            .unwrap(),
+            .unwrap()
+            .require_staff_kid([kid::GATEWAY]),
         }
     }
 
@@ -1121,7 +672,7 @@ impl Gateway {
     }
 
     /// A platform staff context (no tenant) for `app` carrying `permission`.
-    pub fn platform_staff_token(&self, subject: &str, app: &str, permission: &str) -> String {
+    pub fn deployment_staff_token(&self, subject: &str, app: &str, permission: &str) -> String {
         self.signer
             .sign(
                 &SignedContextIdentity::new(SignedActorType::Staff, subject, app, "req-staff-1")
@@ -1138,22 +689,9 @@ impl Gateway {
     }
 
     pub fn token_for_app(&self, method: &str, path: &str, app: &str) -> String {
-        if conversation_route(method, path) {
-            return self.conversation_token(method, path, app, CONVERSATIONS_READ);
-        }
-        let relative = path
-            .strip_prefix("/api/v1/admin")
-            .unwrap_or(path)
-            .split('?')
-            .next()
-            .unwrap();
-        let (route, permission) = core_admin::resolve_with_permission(method, relative)
-            .unwrap_or_else(|| panic!("{method} {relative} is not a Core admin route"));
-        if route.platform_only {
-            self.platform_staff_token(EMPLOYEE, app, &permission)
-        } else {
-            self.staff_token(EMPLOYEE, app, &permission)
-        }
+        let permission = descriptor_permission(method, path)
+            .unwrap_or_else(|| panic!("{method} {path} is not a Core management route"));
+        self.conversation_token(method, path, app, &permission)
     }
 
     pub fn conversation_token(&self, method: &str, path: &str, app: &str, permission: &str) -> String {
@@ -1205,51 +743,13 @@ pub struct Harness {
     pub downstream: std::net::SocketAddr,
 }
 
-/// `channel` 接 Conversation / Online / Push Proxy 替身，`media` 接 Media 替身，其余下游接 `unused`。
-pub fn clients(channel: Channel, media: Channel, unused: Channel) -> AdminGrpcClients {
-    AdminGrpcClients {
-        push: Arc::new(tokio::sync::Mutex::new(
-            PushAdminClientWrapper::from_channel(channel.clone()),
-        )),
-        media: Arc::new(tokio::sync::Mutex::new(
-            MediaServiceClientWrapper::from_channel(media, None),
-        )),
-        online: Arc::new(tokio::sync::Mutex::new(
-            OnlineServiceClientWrapper::from_channel(channel),
-        )),
-        storage_reader: Arc::new(tokio::sync::Mutex::new(
-            StorageReaderServiceClientWrapper::from_channel(unused),
-        )),
-        request_timeout: None,
-    }
-}
-
-/// `capability=false` 模拟 `FLARE_CORE_ADMIN_GATEWAY_GRPC_CAPABILITY_SERVICE_URL=""`。
 pub async fn harness(capability: bool) -> Harness {
     let gateway = Gateway::new();
     let (address, recorder) = spawn_fakes(gateway.verifier.clone()).await;
     let channel = Channel::from_shared(format!("http://{address}"))
         .unwrap()
         .connect_lazy();
-    // 与管理员路由无关的下游指向一个不会被调用的环回端口。
-    let unused = Channel::from_static("http://127.0.0.1:9").connect_lazy();
-    let capability = capability.then(|| AdminCapabilityDownstream {
-        config: CapabilityDownstreamConfig {
-            service_url: format!("http://{address}"),
-            static_fallback: String::new(),
-        },
-        client: CapabilityAdminClientWrapper::from_channel(channel.clone()),
-    });
-    let descriptor_router = gateway.http.router(channel.clone());
-    let router = create_admin_router(
-        Arc::new(clients(channel, unused.clone(), unused)),
-        capability,
-    )
-    .layer(axum::Extension(Arc::new(gateway.verifier.clone())))
-    .layer(axum::Extension(Arc::new(AuditEffects::disabled(
-        "admin-gateway",
-    ))))
-    .fallback_service(descriptor_router);
+    let router = gateway.http.router(channel, capability);
     Harness {
         router,
         recorder,
@@ -1275,59 +775,6 @@ pub const OPS_ROUTES: &[(&str, &str)] = &[
 ];
 
 /// R3-2 新增的 Capability 路由：目录、能力开关、插件登记与 Hook 治理（方法, 路径, JSON 请求体）。
-pub fn capability_routes() -> Vec<(&'static str, &'static str, Option<&'static str>)> {
-    vec![
-        ("GET", "/api/v1/admin/capabilities/catalog", None),
-        (
-            "PUT",
-            "/api/v1/admin/capabilities/app/example.poll",
-            Some(r#"{"enabled":false}"#),
-        ),
-        ("GET", "/api/v1/admin/hooks", None),
-        ("GET", "/api/v1/admin/hooks/7", None),
-        (
-            "PUT",
-            "/api/v1/admin/hooks/7",
-            Some(r#"{"name":"dlp-2","order":20}"#),
-        ),
-        ("DELETE", "/api/v1/admin/hooks/7", None),
-        (
-            "PUT",
-            "/api/v1/admin/hooks/7/status",
-            Some(r#"{"enabled":false}"#),
-        ),
-        ("GET", "/api/v1/admin/hooks/7/statistics", None),
-        ("GET", "/api/v1/admin/hooks/7/executions", None),
-        ("GET", "/api/v1/admin/platform/hooks", None),
-        (
-            "POST",
-            "/api/v1/admin/platform/hooks",
-            Some(r#"{"name":"dlp","hook_type":"pre_send","order":10}"#),
-        ),
-        ("GET", "/api/v1/admin/platform/hooks/points", None),
-        ("GET", "/api/v1/admin/platform/hooks/profiles", None),
-        (
-            "POST",
-            "/api/v1/admin/platform/hooks/test",
-            Some(r#"{"hook_id":"7"}"#),
-        ),
-        ("GET", "/api/v1/admin/platform/hooks/7", None),
-        (
-            "PUT",
-            "/api/v1/admin/platform/hooks/7",
-            Some(r#"{"name":"dlp-2","order":20}"#),
-        ),
-        ("DELETE", "/api/v1/admin/platform/hooks/7", None),
-        (
-            "PUT",
-            "/api/v1/admin/platform/hooks/7/status",
-            Some(r#"{"enabled":false}"#),
-        ),
-        ("GET", "/api/v1/admin/platform/hooks/7/statistics", None),
-        ("GET", "/api/v1/admin/platform/hooks/7/executions", None),
-    ]
-}
-
 pub const WRITE_HEADERS: &[(&str, &str)] = &[
     ("x-audit-reason", "incident-42 containment"),
     ("idempotency-key", "idem-1"),
@@ -1335,13 +782,7 @@ pub const WRITE_HEADERS: &[(&str, &str)] = &[
 
 /// 写方法（按共享路由表：GET 以外都是写，两个只读查询 POST 除外）。
 pub fn is_write(method: &str, path: &str) -> bool {
-    let relative = path
-        .strip_prefix("/api/v1/admin")
-        .unwrap_or(path)
-        .split('?')
-        .next()
-        .unwrap();
-    core_admin::resolve(method, relative).is_some_and(|route| route.write)
+    descriptor::descriptor_write(method, path)
 }
 
 /// 带 Staff 上下文的请求构造器；`extra` 追加其他头，`body` 为 JSON 请求体。
@@ -1471,12 +912,6 @@ pub fn assert_forwarded_only_the_staff_context(
 /// [`assert_forwarded_only_the_staff_context`] for the route the request went to: the
 /// forwarded permission is that route's code.
 pub fn assert_forwarded_for_route(call: &Call, gateway: &Gateway, method: &str, path: &str) {
-    let relative = path
-        .strip_prefix("/api/v1/admin")
-        .unwrap_or(path)
-        .split('?')
-        .next()
-        .unwrap();
-    let (_, permission) = core_admin::resolve_with_permission(method, relative).unwrap();
-    assert_forwarded_only_the_staff_context(call, gateway, APP, &permission);
+    let permission = descriptor_permission(method, path).expect("management permission");
+    descriptor::assert_descriptor_context(call, &gateway.token_for(method, path), &permission);
 }

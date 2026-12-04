@@ -106,7 +106,6 @@ use flare_im_server_runtime::http::HttpApiError;
             crate::interface::http::dto::DeleteReferenceHttpResponse,
             crate::interface::http::dto::MediaReferenceHttpResponse,
             crate::interface::http::dto::ListReferencesHttpResponse,
-            crate::interface::http::dto::ListObjectsHttpResponse,
             super::capability_handler::DispatchRequest,
             super::capability_handler::DispatchResponse,
             crate::interface::http::dto::SendMessageHttpRequest,
@@ -167,15 +166,14 @@ async fn openapi_json() -> Json<utoipa::openapi::OpenApi> {
 
 // Swagger UI 5.3.1 的静态资源随二进制内嵌，文档页不依赖公网 CDN：私有化/离线部署
 // 打开不会白屏，也不会把访问行为暴露给第三方。资源与 Apache-2.0 LICENSE/NOTICE 只在
-// flare-admin-gateway/assets/swagger-ui/ 保存一份（取自 swagger-ui 官方 dist/，未改动），
-// 两个网关共用同一份文件，升级时只改一处；该目录移动时这里会编译失败而不是静默漂移。
+// 保存在 assets/swagger-ui/，取自 swagger-ui 官方 dist/。
 const SWAGGER_UI_CSS: &[u8] = include_bytes!(concat!(
     env!("CARGO_MANIFEST_DIR"),
-    "/../flare-admin-gateway/assets/swagger-ui/swagger-ui.css"
+    "/assets/swagger-ui/swagger-ui.css"
 ));
 const SWAGGER_UI_BUNDLE_JS: &[u8] = include_bytes!(concat!(
     env!("CARGO_MANIFEST_DIR"),
-    "/../flare-admin-gateway/assets/swagger-ui/swagger-ui-bundle.js"
+    "/assets/swagger-ui/swagger-ui-bundle.js"
 ));
 
 async fn swagger_ui_html() -> Html<&'static str> {

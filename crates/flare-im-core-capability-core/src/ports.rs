@@ -8,6 +8,15 @@ use crate::error::{CapabilityError, Result as CapabilityResult};
 use crate::grant::AppCapabilitySwitch;
 use crate::recipient::{RecipientResolveRequest, RecipientResolveResult};
 
+pub struct StaffCapabilitySwitch<'a> {
+    pub app: &'a str,
+    pub employee: &'a str,
+    pub key: &'a str,
+    pub reason: &'a str,
+    pub capability: &'a str,
+    pub enabled: bool,
+}
+
 #[async_trait]
 pub trait RecipientResolver: Send + Sync {
     fn id(&self) -> &str;
@@ -55,6 +64,16 @@ pub trait CapabilityPolicyBackend: Send + Sync {
         capability_id: &str,
         enabled: bool,
     ) -> CapabilityResult<()>;
+
+    async fn set_staff_capability(
+        &self,
+        _command: StaffCapabilitySwitch<'_>,
+    ) -> flare_im_server_runtime_base::error::Result<bool> {
+        Err(flare_im_server_runtime_base::flare_err!(
+            flare_im_server_runtime_base::error::ErrorCode::ServiceUnavailable,
+            "capability command store unavailable"
+        ))
+    }
 
     /// 应用下已写入的全部能力开关，按 `capability_id` 升序；供管理员只读。
     ///

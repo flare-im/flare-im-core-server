@@ -173,7 +173,7 @@ fn package_status(error: PackageError) -> Status {
             "CORE_PLUGIN_PACKAGE_INVALID",
             "invalid plugin package or registration request",
         ),
-        PackageError::Registry(PluginRegistryError::Conflict(_)) => (
+        PackageError::Registry(PluginRegistryError::Conflict(_) | PluginRegistryError::IdempotencyConflict) => (
             Code::AlreadyExists,
             "CORE_PLUGIN_PACKAGE_REGISTRATION_CONFLICT",
             "conflicting plugin package registration",
@@ -197,7 +197,7 @@ fn package_status(error: PackageError) -> Status {
     GatewayError::rpc_status(code, reason, message)
 }
 
-fn version(detail: PluginVersionDetail) -> PluginPackageVersion {
+pub(super) fn version(detail: PluginVersionDetail) -> PluginPackageVersion {
     let row = detail.version;
     PluginPackageVersion {
         plugin_id: row.plugin_id,

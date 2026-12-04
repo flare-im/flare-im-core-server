@@ -143,6 +143,10 @@ async fn create_tables(pool: &PgPool) {
     let schema = include_str!("../../../../../../initial/schema.sql");
     for (start, end) in [
         (
+            "CREATE TABLE command_idempotency (",
+            "CREATE TABLE IF NOT EXISTS plugin_namespaces (",
+        ),
+        (
             "CREATE TABLE core_audit_outbox (",
             "CREATE TABLE media_read_grants (",
         ),
@@ -368,6 +372,33 @@ async fn check_commands(pool: Arc<PgPool>, client: Arc<redis::Client>, url: Stri
         serde_json::from_str::<Value>(&current).unwrap()["connection_id"],
         "physical-new"
     );
+
+    use crate::domain::write_repo::staff_kick::{KickTarget, StaffKick};
+    let mut command = StaffKick {
+        app: "app-a",
+        employee: "employee",
+        key: "retry-same-user",
+        reason: "incident review",
+        target: KickTarget::User { user: "user" },
+    };
+    let first = repo.plan_staff_kick(&command).staff_audit(&ctx, "signaling-online").await.unwrap();
+    assert_eq!(first.targets.len(), 1);
+    record.connection_id = "physical-newer".into();
+    let _: () = redis.hset(
+        RedisConversationRepository::connection_key("app-a", "user"),
+        "11111111-1111-4111-8111-111111111111",
+        serde_json::to_string(&record).unwrap(),
+    ).await.unwrap();
+    let replay = repo.plan_staff_kick(&command).staff_audit(&ctx, "signaling-online").await.unwrap();
+    assert_eq!(replay.targets[0].command_id, first.targets[0].command_id);
+    assert_eq!(replay.cutoff_ms, first.cutoff_ms);
+    command.reason = "a different command";
+    let conflict = repo.plan_staff_kick(&command).staff_audit(&ctx, "signaling-online").await.err().unwrap();
+    assert_eq!(conflict.code(), Some(flare_im_server_runtime::error::ErrorCode::HttpConflict));
+    let physical: String = sqlx::query_scalar(
+        "SELECT physical_id FROM online_kick_commands WHERE id=$1::uuid",
+    ).bind(&first.targets[0].command_id).fetch_one(&*pool).await.unwrap();
+    assert_eq!(physical, "physical-new");
 }
 
 async fn check_identity_commands(pool: Arc<PgPool>, client: Arc<redis::Client>, url: String) {

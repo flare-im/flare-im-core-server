@@ -3,6 +3,7 @@
 
 pub mod app_projection;
 pub mod capability_audit;
+pub(crate) mod capability_switch;
 pub mod client_policy;
 pub mod entity_lifecycle;
 pub mod hook_config;

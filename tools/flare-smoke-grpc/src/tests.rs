@@ -234,24 +234,10 @@ impl StorageReaderService for FakeReads {
         unused()
     }
 
-    async fn search_messages(
-        &self,
-        _: Request<SearchMessagesRequest>,
-    ) -> std::result::Result<Response<SearchMessagesResponse>, Status> {
-        unused()
-    }
-
     async fn get_message(
         &self,
         _: Request<GetMessageRequest>,
     ) -> std::result::Result<Response<GetMessageResponse>, Status> {
-        unused()
-    }
-
-    async fn query_message_events(
-        &self,
-        _: Request<QueryMessageEventsRequest>,
-    ) -> std::result::Result<Response<QueryMessageEventsResponse>, Status> {
         unused()
     }
 
@@ -287,20 +273,6 @@ impl StorageReaderService for FakeReads {
         &self,
         _: Request<ListMessageTagsRequest>,
     ) -> std::result::Result<Response<ListMessageTagsResponse>, Status> {
-        unused()
-    }
-
-    async fn export_messages(
-        &self,
-        _: Request<ExportMessagesRequest>,
-    ) -> std::result::Result<Response<ExportMessagesResponse>, Status> {
-        unused()
-    }
-
-    async fn query_message_write_ledger(
-        &self,
-        _: Request<QueryMessageWriteLedgerRequest>,
-    ) -> std::result::Result<Response<QueryMessageWriteLedgerResponse>, Status> {
         unused()
     }
 

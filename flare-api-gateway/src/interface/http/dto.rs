@@ -242,22 +242,7 @@ impl From<flare_grpc_proto::media::ListReferencesResponse> for ListReferencesHtt
     }
 }
 
-#[derive(Debug, Serialize, ToSchema)]
-pub struct ListObjectsHttpResponse {
-    pub files: Vec<FileInfoHttpResponse>,
-}
 
-impl From<flare_grpc_proto::media::ListObjectsResponse> for ListObjectsHttpResponse {
-    fn from(value: flare_grpc_proto::media::ListObjectsResponse) -> Self {
-        Self {
-            files: value
-                .files
-                .into_iter()
-                .map(FileInfoHttpResponse::from)
-                .collect(),
-        }
-    }
-}
 
 #[derive(Debug, Deserialize, Serialize, ToSchema)]
 pub struct UploadFileMetadataHttp {

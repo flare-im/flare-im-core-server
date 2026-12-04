@@ -1,8 +1,8 @@
 # Admin Gateway（内网管理 API 入口）私有段。不提供管理后台页面；生产部署在内网、VPN、mTLS 或
 # service mesh policy 后面，不向公网发布端口。
 #
-# 管理自检与插件路由按下方注册表验证签名中的 HTTP 方法、路径、应用和权限。
-# 下游（Media、Conversation、Online、Storage Reader、Push Proxy、可选的 Capability）一律按服务发现连接，
+# 管理路由按下方注册表验证签名中的 HTTP 方法、路径、应用和权限。
+# 下游（Media、Conversation、Online、Storage Reader、Push Proxy、Capability）一律按服务发现连接，
 # registry.mode = "static" 时与发现失败时取 base.toml 的地址簿 [registry.static.core]。
 
 [services.admin_gateway]
@@ -10,11 +10,8 @@
 listen = "0.0.0.0:50051"
 # Prometheus 出口（端口表见 deploy/prometheus.yml）。
 metrics = { listen = "0.0.0.0:19188" }
-# 单把 Cell 公钥；多把轮换时改用 ctx_public_keys（kid → 公钥 JSON 或 <kid>.pem 目录）。
-ctx_public_key = "env:FLARE_CORE_INTERNAL_CTX_PUBLIC_KEY"
-# 每次下游调用的超时（秒），缺省 5，超时回 504。
+# 可收紧所有路由的超时上限（秒）。未配置时使用各路由声明的超时。
 # grpc = { request_timeout_secs = 5 }
-# capability = false   # 关掉应用运行时、能力、插件、Hook 治理这条下游，这些路由回 503
 
 # Per deployment: configure trusted external HTTP signers and the separate downstream signing key.
 # rpc_signing_key = "env:FLARE_CORE_ADMIN_RPC_PRIVATE_KEY"

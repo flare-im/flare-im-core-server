@@ -26,7 +26,7 @@ use crate::infrastructure::postgres_write::client_policy::PostgresAppNoticeOutbo
 use crate::interface::grpc::service_directory::ServiceDirectory;
 use crate::interface::grpc::{
     AppProjectionGrpcServer, CapabilityAdminGrpcServer, CapabilityGrpcServer,
-    ExtensionPluginRouter, HookServiceServer,
+    ExtensionPluginRouter, HookManagementGrpcServer, HookServiceServer,
 };
 
 pub use capability_extension::init_capability_extension_stack;
@@ -42,7 +42,7 @@ mod capability_extension {
     use flare_im_server_runtime::error::Result;
     use sqlx::PgPool;
 
-    use super::internal_ctx::{admin_staff_verifier, internal_ctx_verifier};
+    use super::internal_ctx::internal_ctx_verifier;
     use crate::application::handlers::command::plugin_route_book::PluginRouteBook;
     use crate::bootstrap::config::CapabilityConfig;
     use crate::domain::ports::capability::CapabilityPolicyBackend;
@@ -50,7 +50,7 @@ mod capability_extension {
     use crate::infrastructure::adapters::capability_runtime_config::CapabilityRuntimeConfig;
     use crate::infrastructure::postgres_write::capability_audit::PostgresCapabilityAuditLog;
     use crate::interface::grpc::{
-        CapabilityGrpcServer, CapabilityInvocationMetrics, HookServiceServer,
+        CapabilityGrpcServer, CapabilityInvocationMetrics,
     };
 
     /// 初始化能力扩展栈：
@@ -62,7 +62,6 @@ mod capability_extension {
     pub async fn init_capability_extension_stack(
         config: &CapabilityConfig,
         db_pool: Option<Arc<PgPool>>,
-        hook_governance: Option<Arc<HookServiceServer>>,
         plugin_routes: Arc<PluginRouteBook>,
     ) -> Result<(
         crate::infrastructure::adapters::capability::CapabilityExtensionRegistry,
@@ -114,10 +113,12 @@ mod capability_extension {
             .register_recipient_resolver(Arc::new(DirectConversationRecipientResolver::new()))
             .await;
 
-        // Dispatch 与插件自注册验 Cell 公钥集里的任何组件钥；管理 RPC 的 Staff 上下文钉死 kid=gateway。
+        // 管理 RPC 只接受管理网关的专用公钥。
         let section = &config.service;
         let dispatch_verifier = internal_ctx_verifier(section, "Capability Dispatch")?;
-        let staff_verifier = admin_staff_verifier(section, "Capability management RPCs")?;
+        let staff_verifier = dispatch_verifier.as_ref().map(|verifier| {
+            flare_im_core_service_kit::staff_context::management_rpc_verifier(verifier.key_set().clone())
+        });
 
         let mut capability_grpc = CapabilityGrpcServer::new(
             registry.clone(),
@@ -126,7 +127,6 @@ mod capability_extension {
             audit,
             rate_limiter,
             capability_metrics,
-            hook_governance,
             Arc::clone(&plugin_routes),
             dispatch_verifier,
             staff_verifier,
@@ -339,20 +339,6 @@ mod internal_ctx {
         }
     }
 
-    /// 管理 RPC 的验签器：同一公钥集，Staff 钉死 `kid=gateway`。没有配置时告警并返回 `None`。
-    pub(crate) fn admin_staff_verifier(
-        section: &CapabilitySection,
-        consumer: &str,
-    ) -> Result<Option<SignedContextVerifier>> {
-        if internal_ctx_verifier(section, consumer)?.is_none() {
-            return Ok(None);
-        }
-        let (keys, single) = sources(section);
-        flare_im_core_service_kit::staff_context::admin_staff_verifier_from_sources(
-            consumer, keys, single,
-        )
-        .map(Some)
-    }
 }
 
 pub(crate) mod message_events {
@@ -1132,6 +1118,10 @@ pub struct ApplicationContext {
     pub realtime: crate::interface::grpc::realtime::RealtimeGrpcServer,
     /// 管理员只读（`CapabilityAdminService`）：应用开关与本地应用投影，只认转发的 Staff 上下文。
     pub capability_admin: CapabilityAdminGrpcServer<PostgresAppProjectionRepository>,
+    pub hook_management: HookManagementGrpcServer,
+    pub registry_management_context: flare_im_core_service_kit::staff_context::RpcContextLayer,
+    pub hook_management_context: flare_im_core_service_kit::staff_context::RpcContextLayer,
+    pub capability_admin_context: flare_im_core_service_kit::staff_context::RpcContextLayer,
     /// Hook 执行证据的保留期清理（有库且开启时）；随进程停机结束。
     pub(crate) hook_retention_background: Option<HookRetentionBackground>,
     /// 插件实体生命周期 outbox 的投递任务（有库且配置了插件调用签名器时）；随进程停机结束。
@@ -1168,7 +1158,6 @@ pub(crate) async fn initialize(
         init_capability_extension_stack(
             config,
             db_pool.clone(),
-            hook.hook_governance.clone(),
             Arc::clone(&plugin_routes),
         )
         .await?;
@@ -1198,12 +1187,29 @@ pub(crate) async fn initialize(
     let client_build_stats = connection_build_stats(config)?.map(|source| {
         crate::interface::grpc::ClientBuildStatsGrpcServer::new(source, control_verifier.clone())
     });
-    // 管理员只读与投影接收端读同一张 `apps` 表；开关读同一个策略后端。只认 admin-gateway
-    // 转发的 Staff 上下文（Cell 公钥集，Staff 钉死 kid=gateway）。
+    use flare_im_core_service_kit::staff_context::{management_rpc_layer, management_rpc_verifier};
+    let management_keys = internal_ctx::internal_ctx_verifier(section, "Capability management")?
+        .map(|verifier| verifier.key_set().clone())
+        .unwrap_or_else(flare_im_server_runtime::KeySet::empty);
+    let registry_management_context = management_rpc_layer(
+        "flare.capability.v1.PluginRegistryAdminService", management_rpc_verifier(management_keys.clone()),
+    )?;
+    let hook_management_context = management_rpc_layer(
+        "flare.capability.v1.HookManagementService", management_rpc_verifier(management_keys.clone()),
+    )?;
+    let hook_management = HookManagementGrpcServer::new(hook.hook_governance.clone(), hook_config_repository.clone());
+    let capability_admin_context = management_rpc_layer(
+        "flare.capability.v1.CapabilityAdminService", management_rpc_verifier(management_keys),
+    )?;
     let capability_admin = CapabilityAdminGrpcServer::new(
         Arc::clone(&capability_policy),
         app_projection_repository,
-        internal_ctx::admin_staff_verifier(section, "Capability admin RPCs")?,
+        Arc::clone(&plugin_routes),
+    ).with_switch_observation(
+        capability_grpc.management_metrics(),
+        db_pool.as_ref().map(|pool| Arc::new(
+            crate::infrastructure::postgres_write::capability_audit::PostgresCapabilityAuditLog::new(Arc::clone(pool)),
+        )),
     );
 
     let app_notice = app_notice_service(config, notices.clone())?;
@@ -1248,6 +1254,10 @@ pub(crate) async fn initialize(
         app_notice,
         realtime,
         capability_admin,
+        capability_admin_context,
+        hook_management,
+        hook_management_context,
+        registry_management_context,
         hook_retention_background: hook.retention,
         entity_lifecycle_worker,
         app_notice_relay,

@@ -13,6 +13,8 @@ use crate::infrastructure::postgres_read::PgMessageStorage;
 use crate::infrastructure::postgres_read::base::PostgresBaseStorage;
 use crate::interface::grpc::StorageReaderGrpcHandler;
 use flare_im_core_service_kit::redis_connection::SharedRedisConnection;
+use flare_im_core_service_kit::staff_context::{management_rpc_layer, management_rpc_verifier};
+use flare_im_server_runtime_gateway::context::RpcContextLayer;
 
 // 类型别名，简化泛型参数
 pub type MessageStorageType = PgMessageStorage;
@@ -25,6 +27,7 @@ where
     M: MessageStorage + Send + Sync + Clone + 'static,
 {
     pub handler: StorageReaderGrpcHandler<M>,
+    pub admin_context: RpcContextLayer,
     pub audit_delivery: (
         Arc<sqlx::PgPool>,
         flare_im_core_service_kit::audit_effects::AuditEffects,
@@ -104,8 +107,7 @@ pub async fn initialize(
     // 4. 构建查询处理器（直接使用存储层）
     let query_handler: Arc<QueryHandlerType> = Arc::new(QueryHandlerType::new(storage));
 
-    // 5. 构建 gRPC 处理器。管理检索只认 admin-gateway 转发的 Staff `x-flare-ctx`，用 Cell 公钥集
-    //    验签（Staff 钉死 kid=gateway）。公钥是本服务私有段的必填密钥。
+    // 管理检索只信管理网关的专用签名密钥。
     let keys_spec = config.internal_ctx_public_keys.as_ref().map(|k| k.expose());
     let single_key = Some(config.internal_ctx_public_key.expose());
     let cell_keys = flare_im_server_runtime::auth::KeySet::from_sources(keys_spec, single_key)
@@ -114,18 +116,13 @@ pub async fn initialize(
                 "invalid Cell public key set for storage reader: {error}"
             ))
         })?;
-    let head_verifier = cell_keys.map(flare_im_server_runtime::SignedContextVerifier::from_key_set);
-    let staff_verifier = Some(
-        flare_im_core_service_kit::staff_context::admin_staff_verifier_from_sources(
-            "storage-reader",
-            keys_spec,
-            single_key,
-        )?,
-    );
+    let head_verifier = cell_keys.clone().map(flare_im_server_runtime::SignedContextVerifier::from_key_set);
+    let staff_verifier = management_rpc_verifier(cell_keys.unwrap_or_else(flare_im_server_runtime::auth::KeySet::empty));
+    let admin_context = management_rpc_layer("flare.storage.v1.StorageAdminService", staff_verifier.clone())?;
     // 会话头读（seq floor、同步、业务集成受理时读 max_seq）只认验过签的上下文。
     let grpc_handler: GrpcHandlerType = GrpcHandlerType::new(
         query_handler.clone(),
-        staff_verifier,
+        Some(staff_verifier),
         // 进程级 gRPC 通道解析器。
         Arc::new(flare_im_core_service_kit::discovery::GrpcChannelResolver::new(consul.clone(), &config.registry)),
     )
@@ -139,6 +136,7 @@ pub async fn initialize(
     .with_roster_policy_endpoint(config.roster_policy_endpoint.clone());
     Ok(ApplicationContext {
         handler: grpc_handler,
+        admin_context,
         audit_delivery,
     })
 }

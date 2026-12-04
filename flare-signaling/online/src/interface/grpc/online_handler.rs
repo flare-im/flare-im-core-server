@@ -11,8 +11,8 @@ use tonic::{Request, Response, Status};
 use flare_im_core_service_kit::control_auth::{
     ControlTicketVerifier, CORE_PROJECTION_AUDIENCE, KICK_APP_OPERATION, require_control_ticket,
 };
-use flare_im_core_service_kit::staff_context::{VerifiedStaff, require_staff, require_staff_any};
-use flare_im_server_runtime::auth::core_admin::permission::{APP_KICK, USERS_KICK, USERS_READ};
+use flare_im_core_service_kit::staff_context::VerifiedStaff;
+use flare_im_server_runtime::auth::management::permission::{APP_KICK, USERS_KICK, USERS_READ};
 use flare_im_server_runtime::auth::{SignedActorType, SignedContextClaims, SignedContextVerifier};
 use flare_im_server_runtime::context::Ctx;
 use flare_im_server_runtime::error::grpc::IntoGrpc;
@@ -29,6 +29,8 @@ use crate::application::queries::GetOnlineStatusQuery;
 use crate::infrastructure::adapters::presence_conversion::timestamp;
 use crate::interface::grpc::convert::online::{devices, online_statuses};
 use flare_im_core_service_kit::audit_effects::durable::StaffAudit;
+
+mod admin;
 use flare_im_core_service_kit::trusted_integration::TrustedIntegrationPrincipals;
 
 use crate::application::handlers::command::{
@@ -53,8 +55,6 @@ where
     control_verifier: Option<ControlTicketVerifier>,
     /// Cell 公钥集：用户态 RPC 的签名上下文。
     identity_verifier: Option<SignedContextVerifier>,
-    /// Cell 公钥集，Staff 钉死 `kid=gateway`：admin-gateway 转发的员工上下文。
-    staff_verifier: Option<SignedContextVerifier>,
     app_kick_fence: Option<flare_im_core_service_kit::app_kick_fence::AppKickFence>,
     /// 部署信任的业务集成服务身份：只有它们能吊销身份会话。
     trusted_integrations: TrustedIntegrationPrincipals,
@@ -75,7 +75,6 @@ where
             presence_watcher_handler: self.presence_watcher_handler.clone(),
             control_verifier: self.control_verifier.clone(),
             identity_verifier: self.identity_verifier.clone(),
-            staff_verifier: self.staff_verifier.clone(),
             app_kick_fence: self.app_kick_fence.clone(),
             trusted_integrations: self.trusted_integrations.clone(),
         }
@@ -102,7 +101,6 @@ where
             presence_watcher_handler,
             control_verifier: None,
             identity_verifier: None,
-            staff_verifier: None,
             app_kick_fence: None,
             trusted_integrations: TrustedIntegrationPrincipals::default(),
         }
@@ -123,11 +121,6 @@ where
 
     pub fn with_identity_verifier(mut self, verifier: Option<SignedContextVerifier>) -> Self {
         self.identity_verifier = verifier;
-        self
-    }
-
-    pub fn with_staff_verifier(mut self, verifier: Option<SignedContextVerifier>) -> Self {
-        self.staff_verifier = verifier;
         self
     }
 
@@ -423,82 +416,11 @@ where
 
     /// 管理员分支：只认 admin-gateway 原样转发的 Staff `x-flare-ctx`（网关 admin 分区签，
     /// `kid=gateway`），按 RPC 族复核签名里的权限码；应用取自签名。
-    fn staff<T>(&self, request: &Request<T>, permission: &str) -> Result<VerifiedStaff, Status> {
-        let verifier = self
-            .staff_verifier
-            .as_ref()
-            .ok_or_else(|| Status::unauthenticated("staff context verifier not configured"))?;
-        require_staff(request, verifier, permission)
-    }
-
-    /// [`Self::staff`] admitting any of `codes`.
-    fn staff_any<T>(&self, request: &Request<T>, codes: &[&str]) -> Result<VerifiedStaff, Status> {
-        let verifier = self
-            .staff_verifier
-            .as_ref()
-            .ok_or_else(|| Status::unauthenticated("staff context verifier not configured"))?;
-        require_staff_any(request, verifier, codes)
-    }
-
     fn require_admin_user_id(user_id: &str) -> Result<(), Status> {
         if user_id.trim().is_empty() || user_id.trim() != user_id {
             return Err(Status::invalid_argument("user_id required"));
         }
         Ok(())
-    }
-
-    pub async fn handle_admin_list_user_devices(
-        &self,
-        request: Request<AdminListUserDevicesRequest>,
-    ) -> Result<Response<ListUserDevicesResponse>, Status> {
-        // 设备列表既是只读查询（`core:users:read`），也是整用户踢线（`core:users:kick`）的
-        // 第一步：admin-gateway 先列设备再逐台 KickDevice，转发的是同一个 kick 上下文。
-        let staff = self.staff_any(&request, &[USERS_READ, USERS_KICK])?;
-        let user_id = request.into_inner().user_id;
-        Self::require_admin_user_id(&user_id)?;
-        tracing::info!(actor_id = %staff.actor_id, app_id = %staff.app_id, request_id = %staff.request_id, "admin list_user_devices");
-        let sessions = self
-            .user_handler
-            .list_user_devices(&staff.app_id, user_id)
-            .await
-            .into_grpc()?;
-        Ok(Response::new(ListUserDevicesResponse {
-            devices: devices(&sessions),
-        }))
-    }
-
-    pub async fn handle_admin_get_user_presence(
-        &self,
-        request: Request<AdminGetUserPresenceRequest>,
-    ) -> Result<Response<GetUserPresenceResponse>, Status> {
-        let staff = self.staff(&request, USERS_READ)?;
-        let user_id = request.into_inner().user_id;
-        Self::require_admin_user_id(&user_id)?;
-        tracing::info!(actor_id = %staff.actor_id, app_id = %staff.app_id, request_id = %staff.request_id, "admin get_user_presence");
-        let presence = self
-            .user_handler
-            .get_user_presence(&staff.app_id, &user_id)
-            .await
-            .into_grpc()?;
-        Ok(Response::new(GetUserPresenceResponse {
-            presence: Some(presence.into()),
-        }))
-    }
-
-    pub async fn handle_kick_device(
-        &self,
-        request: Request<KickDeviceRequest>,
-    ) -> Result<Response<KickDeviceResponse>, Status> {
-        // admin-gateway 转发的 Staff 上下文（`core:users:kick`）；应用取自签名，会话须属于它。
-        let staff = self.staff(&request, USERS_KICK)?;
-        tracing::info!(actor_id = %staff.actor_id, app_id = %staff.app_id, request_id = %staff.request_id, "staff kick_device authorized");
-        let success = self
-            .user_handler
-            .kick_device(DeviceKick::from(request.into_inner()), &staff.app_id)
-            .staff_audit(&staff.ctx, "signaling-online")
-            .await
-            .into_grpc()?;
-        Ok(Response::new(KickDeviceResponse { success }))
     }
 
     pub async fn handle_self_kick_device(
@@ -519,58 +441,25 @@ where
         &self,
         request: Request<KickAppRequest>,
     ) -> Result<Response<KickAppResponse>, Status> {
-        // 两条分支：admin-gateway 转发的 Staff 上下文（`core:app:kick`，签名应用须等于请求
-        // 应用），或登记调度工作负载的控制票据（应用须等于请求应用）。
-        // 带 `x-flare-ctx` 的调用走 Staff 分支，否则走调度器分支；两边各自 fail closed。
-        let app_id = request.get_ref().app_id.clone();
-        let mut audit_ctx = None;
-        if request.metadata().contains_key("x-flare-ctx") {
-            let staff = self.staff(&request, APP_KICK)?;
-            staff.require_app(&app_id)?;
-            audit_ctx = Some(staff.ctx.clone());
-            tracing::info!(actor_id = %staff.actor_id, app_id = %staff.app_id, request_id = %staff.request_id, "staff kick_app authorized");
-        } else {
-            let actor = require_control_ticket(&request, self.control_verifier.as_ref(), CORE_PROJECTION_AUDIENCE, KICK_APP_OPERATION)?;
-
-            actor.require_app(&app_id)?;
-            if request.get_ref().expected_app_version.is_none() {
-                return Err(Status::invalid_argument(
-                    "scheduler kick requires app version",
-                ));
-            }
-            tracing::info!(actor_id = %actor.subject, app_id = %actor.app_id, "scheduler kick_app authorized");
-        }
-        let lease = if let Some(version) = request.get_ref().expected_app_version {
-            let fence = self
-                .app_kick_fence
-                .as_ref()
-                .ok_or_else(|| Status::failed_precondition("app fence not configured"))?;
-            match fence.acquire(&app_id, version).await? {
-                Some(lease) => Some(lease),
-                None => {
-                    return Ok(Response::new(KickAppResponse {
-                        kicked: 0,
-                        superseded: true,
-                    }));
-                }
-            }
-        } else {
-            None
+        let request_data = request.get_ref();
+        let app_id = request_data.app_id.clone();
+        let actor = require_control_ticket(
+            &request, self.control_verifier.as_ref(), CORE_PROJECTION_AUDIENCE, KICK_APP_OPERATION,
+        )?;
+        actor.require_app(&app_id)?;
+        let version = request_data.expected_app_version
+            .ok_or_else(|| Status::invalid_argument("scheduler kick requires app version"))?;
+        let fence = self.app_kick_fence.as_ref()
+            .ok_or_else(|| Status::failed_precondition("app fence not configured"))?;
+        let Some(lease) = fence.acquire(&app_id, version).await? else {
+            return Ok(Response::new(KickAppResponse { kicked: 0, superseded: true }));
         };
-        let reason = request.into_inner().reason;
-        let kicked = tokio::time::timeout(std::time::Duration::from_secs(10), async {
-            let work = self.user_handler.kick_app(&app_id, &reason);
-            match audit_ctx {
-                Some(ctx) => work.staff_audit(&ctx, "signaling-online").await,
-                None => work.await,
-            }
-        })
-        .await
-        .map_err(|_| Status::deadline_exceeded("app kick deadline"))?
-        .into_grpc()?;
-        if let Some(lease) = lease {
-            lease.finish().await?;
-        }
+        tracing::info!(actor_id = %actor.subject, app_id = %actor.app_id, "scheduler kick_app authorized");
+        let kicked = tokio::time::timeout(
+            std::time::Duration::from_secs(10),
+            self.user_handler.kick_app(&app_id, &request_data.reason),
+        ).await.map_err(|_| Status::deadline_exceeded("app kick deadline"))?.into_grpc()?;
+        lease.finish().await?;
         Ok(Response::new(KickAppResponse {
             kicked,
             superseded: false,

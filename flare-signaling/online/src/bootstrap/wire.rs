@@ -53,6 +53,7 @@ pub type WiredRevocationDispatcher = RevocationDispatcher<GrpcPushProxyClient>;
 /// 应用上下文 - 包含所有已初始化的服务
 pub struct ApplicationContext {
     pub online_handler: WiredOnlineHandler,
+    pub admin_context: flare_im_core_service_kit::staff_context::RpcContextLayer,
     /// 网关宕机清扫器（单例锁保证多实例只有一个在扫）；bootstrap 把它挂进运行时。
     pub gateway_sweeper: WiredGatewaySweeper,
     /// 网关失联交接的上报派发；没配 Push Proxy 地址时为空，清扫器也不产生交接。
@@ -159,8 +160,14 @@ pub async fn initialize(
     let query_handler = Arc::new(OnlineQueryHandler::new(conversation_repository.clone()));
 
     // 6. 构建 OnlineService Handler（interface::grpc，仅编排 application handlers）
-    let (control_verifier, identity_verifier, staff_verifier) =
-        load_rpc_verifiers(&online_config.service)?;
+    let (control_verifier, identity_verifier) = load_rpc_verifiers(&online_config.service)?;
+    use flare_im_core_service_kit::staff_context::{management_rpc_layer, management_rpc_verifier};
+    let management_keys = identity_verifier.as_ref()
+        .map(|verifier| verifier.key_set().clone())
+        .unwrap_or_else(flare_im_server_runtime::KeySet::empty);
+    let admin_context = management_rpc_layer(
+        "flare.signaling.online.v1.OnlineAdminService", management_rpc_verifier(management_keys),
+    )?;
     let online_handler = OnlineHandler::new(
         command_handler,
         query_handler,
@@ -170,7 +177,6 @@ pub async fn initialize(
     .with_control_verifier(control_verifier)
     .with_app_kick_fence(app_runtime.kick_fence())
     .with_identity_verifier(identity_verifier)
-    .with_staff_verifier(staff_verifier)
     .with_trusted_integrations(
         flare_im_core_service_kit::trusted_integration::TrustedIntegrationPrincipals::from_list(
             &online_config.service.trusted_integration_principals,
@@ -179,6 +185,7 @@ pub async fn initialize(
 
     Ok(ApplicationContext {
         online_handler,
+        admin_context,
         gateway_sweeper,
         handoff_dispatcher,
         revocation_dispatcher,
@@ -321,7 +328,6 @@ fn load_rpc_verifiers(
 ) -> Result<(
     Option<flare_im_core_service_kit::control_auth::ControlTicketVerifier>,
     Option<SignedContextVerifier>,
-    Option<SignedContextVerifier>,
 )> {
     let control_verifier = flare_im_core_service_kit::control_auth::ControlTicketVerifier::from_config(&service.control_issuers)?;
     if control_verifier.is_none() {
@@ -348,17 +354,8 @@ fn load_rpc_verifiers(
             )));
         }
     };
-    let staff_verifier = identity_verifier
-        .is_some()
-        .then(|| {
-            flare_im_core_service_kit::staff_context::admin_staff_verifier_from_sources(
-                "signaling-online",
-                keys_spec,
-                single_key,
-            )
-        })
-        .transpose()?;
-    Ok((control_verifier, identity_verifier, staff_verifier))
+
+    Ok((control_verifier, identity_verifier))
 }
 
 use flare_grpc_proto::signaling::online::online_admin_service_server::OnlineAdminService;
@@ -444,13 +441,6 @@ impl OnlineService for WiredOnlineHandler {
         self.handle_list_user_devices(request).await
     }
 
-    async fn kick_device(
-        &self,
-        request: Request<KickDeviceRequest>,
-    ) -> std::result::Result<Response<KickDeviceResponse>, Status> {
-        self.handle_kick_device(request).await
-    }
-
     async fn self_kick_device(
         &self,
         request: Request<KickDeviceRequest>,
@@ -473,21 +463,41 @@ impl OnlineService for WiredOnlineHandler {
     }
 }
 
-/// 管理员只读入口：只认 admin-gateway 转发的 Staff 上下文（见 `OnlineHandler::handle_admin_*`）。
 #[tonic::async_trait]
 impl OnlineAdminService for WiredOnlineHandler {
     async fn admin_list_user_devices(
         &self,
         request: Request<AdminListUserDevicesRequest>,
-    ) -> std::result::Result<Response<ListUserDevicesResponse>, Status> {
+    ) -> std::result::Result<Response<AdminUserDevices>, Status> {
         self.handle_admin_list_user_devices(request).await
     }
 
     async fn admin_get_user_presence(
         &self,
         request: Request<AdminGetUserPresenceRequest>,
-    ) -> std::result::Result<Response<GetUserPresenceResponse>, Status> {
+    ) -> std::result::Result<Response<AdminUserPresence>, Status> {
         self.handle_admin_get_user_presence(request).await
+    }
+
+    async fn admin_kick_user(
+        &self,
+        request: Request<AdminKickUserRequest>,
+    ) -> std::result::Result<Response<AdminUserKickResult>, Status> {
+        self.handle_admin_kick_user(request).await
+    }
+
+    async fn admin_kick_device(
+        &self,
+        request: Request<AdminKickDeviceRequest>,
+    ) -> std::result::Result<Response<AdminDeviceKickResult>, Status> {
+        self.handle_admin_kick_device(request).await
+    }
+
+    async fn admin_kick_app(
+        &self,
+        request: Request<AdminKickAppRequest>,
+    ) -> std::result::Result<Response<AdminAppKickResult>, Status> {
+        self.handle_admin_kick_app(request).await
     }
 }
 

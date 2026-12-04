@@ -149,6 +149,28 @@ impl UploadSessionStore for RedisUploadSessionStore {
             .await
     }
 
+    async fn create_staff_session(&self, session: &UploadSession) -> Result<bool> {
+        const CREATE: &str = r#"
+if not redis.call('SET', KEYS[1], ARGV[1], 'EX', ARGV[2], 'NX') then
+  return 0
+end
+redis.call('ZADD', KEYS[2], ARGV[3], ARGV[4])
+return 1
+"#;
+        let (session, payload) = self.prepared(session)?;
+        let mut conn = self.connection.lock().await;
+        redis::Script::new(CREATE)
+            .key(self.key(&session.upload_id))
+            .key(self.reclaim_index_key())
+            .arg(payload)
+            .arg(self.ttl_for_session(&session))
+            .arg(session.expires_at.timestamp_millis())
+            .arg(&session.upload_id)
+            .invoke_async(&mut *conn)
+            .await
+            .map_err(|error| map_infra_error(error, ErrorCode::NetworkError, "create staff upload session"))
+    }
+
     async fn get_session(&self, upload_id: &str) -> Result<Option<UploadSession>> {
         // 过期会话不再可用；记录留给回收任务释放资源，这里不删。
         Ok(self
@@ -380,6 +402,7 @@ mod tests {
             created_at: expires_at - Duration::hours(1),
             updated_at: expires_at - Duration::hours(1),
             completion: None,
+            staff_commits: Default::default(),
         }
     }
 

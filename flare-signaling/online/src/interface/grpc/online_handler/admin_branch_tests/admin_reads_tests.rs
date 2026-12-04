@@ -36,16 +36,7 @@ pub(super) async fn admin_reads_require_the_forwarded_staff_context() {
             "{token_use}/{aud}"
         );
     }
-    // 没配 Cell 公钥集时 fail closed。
-    let unkeyed = handler(seeded(), false);
-    assert_eq!(
-        code(
-            unkeyed
-                .handle_admin_list_user_devices(admin(devices_req("u1"), "app-a"))
-                .await
-        ),
-        Code::Unauthenticated
-    );
+
 }
 
 #[tokio::test]
@@ -96,16 +87,8 @@ pub(super) async fn admin_reads_reject_wrong_kid_permission_and_non_staff_contex
 }
 
 #[tokio::test]
-pub(super) async fn device_listing_also_admits_the_whole_user_kick_code() {
-    // POST /users/{user_id}/kick 带 `core:users:kick`：admin-gateway 用同一个上下文先列设备。
+pub(super) async fn device_listing_rejects_kick_permissions() {
     let online = handler(seeded(), true);
-    let listed = online
-        .handle_admin_list_user_devices(staff(devices_req("u1"), "app-b", USERS_KICK))
-        .await
-        .unwrap()
-        .into_inner();
-    assert_eq!(device_ids(listed), vec!["b1", "b2"]);
-    // 在场状态仍只认只读码；其它码（含应用踢线码）列设备也不行。
     assert_eq!(
         online
             .handle_admin_get_user_presence(staff(presence_req("u1"), "app-b", USERS_KICK))
@@ -114,7 +97,7 @@ pub(super) async fn device_listing_also_admits_the_whole_user_kick_code() {
             .code(),
         Code::PermissionDenied
     );
-    for permission in [APP_KICK, "core:conversations:read"] {
+    for permission in [USERS_KICK, APP_KICK, "core:conversations:read"] {
         assert_eq!(
             online
                 .handle_admin_list_user_devices(staff(devices_req("u1"), "app-b", permission))
@@ -128,7 +111,7 @@ pub(super) async fn device_listing_also_admits_the_whole_user_kick_code() {
     // 没有权限码的 Staff 上下文：两个码都对不上。
     let codeless = SignedContextSigner::from_private_key(&pem(GATEWAY_KEY).0)
         .unwrap()
-        .with_kid(kid::GATEWAY)
+        .with_kid(kid::ADMIN_GATEWAY)
         .unwrap()
         .sign(
             &SignedContextIdentity::new(SignedActorType::Staff, "employee-1", "app-b", "r")
@@ -137,7 +120,7 @@ pub(super) async fn device_listing_also_admits_the_whole_user_kick_code() {
         .unwrap();
     assert_eq!(
         online
-            .handle_admin_list_user_devices(with_ctx(devices_req("u1"), &codeless))
+            .handle_admin_list_user_devices(verified_admin(devices_req("u1"), &codeless))
             .await
             .unwrap_err()
             .code(),
@@ -172,17 +155,13 @@ pub(super) async fn admin_reads_are_scoped_to_the_token_app() {
         .handle_admin_get_user_presence(admin(presence_req("u9"), "app-a"))
         .await
         .unwrap()
-        .into_inner()
-        .presence
-        .unwrap();
-    assert!(!presence.is_online);
+        .into_inner();
+    assert_eq!(presence.online, Some(false));
     assert!(presence.devices.is_empty());
     let presence = online
         .handle_admin_get_user_presence(admin(presence_req("u9"), "app-b"))
         .await
         .unwrap()
-        .into_inner()
-        .presence
-        .unwrap();
-    assert!(presence.is_online);
+        .into_inner();
+    assert_eq!(presence.online, Some(true));
 }

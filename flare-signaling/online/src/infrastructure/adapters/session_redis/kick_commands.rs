@@ -8,11 +8,11 @@ use sqlx::Row;
 use std::time::Duration;
 
 #[derive(Serialize, Deserialize)]
-struct Target {
-    app: String,
-    user: String,
-    record: RedisConnectionRecord,
-    reason: String,
+pub(super) struct Target {
+    pub(super) app: String,
+    pub(super) user: String,
+    pub(super) record: RedisConnectionRecord,
+    pub(super) reason: String,
 }
 impl RedisConversationRepository {
     pub fn with_command_pool(mut self, pool: Arc<sqlx::PgPool>) -> Self {

@@ -20,6 +20,7 @@ pub use app_projection::AppProjectionGrpcServer;
 pub use capability::{
     CapabilityGrpcServer, CapabilityInvocationMetrics, CapabilityMetricsSnapshot,
 };
+pub use capability::HookManagementGrpcServer;
 pub use capability_admin::CapabilityAdminGrpcServer;
 pub use client_build_stats::ClientBuildStatsGrpcServer;
 pub use extensions::ExtensionPluginRouter;

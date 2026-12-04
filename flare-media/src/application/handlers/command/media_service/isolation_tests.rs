@@ -8,8 +8,15 @@ use std::sync::{Arc, Mutex};
 
 type MetadataMap = Arc<Mutex<HashMap<(String, String), MediaFileMetadata>>>;
 
+type TestReceiptKey = (String, String, &'static str, String);
+type TestReceipts = HashMap<TestReceiptKey, ([u8; 32], Vec<u8>)>;
+
 #[derive(Default)]
-pub(crate) struct Metadata(pub(crate) MetadataMap);
+pub(crate) struct Metadata(pub(crate) MetadataMap, Mutex<TestReceipts>);
+
+fn receipt_key(command: &crate::domain::StaffMediaCommand) -> TestReceiptKey {
+    (command.scope.clone(), command.actor.clone(), command.operation, command.key.clone())
+}
 
 /// In-memory claim: the entry is removed at claim time and restored unless committed.
 struct MemoryClaim {
@@ -41,6 +48,40 @@ impl Drop for MemoryClaim {
 
 #[async_trait::async_trait]
 impl MediaMetadataStore for Metadata {
+    async fn staff_command_plan(&self, command: &crate::domain::StaffMediaCommand, plan: Vec<u8>) -> Result<Vec<u8>> {
+        let mut receipts = self.1.lock().unwrap();
+        let entry = receipts.entry(receipt_key(command)).or_insert((command.fingerprint, plan));
+        if entry.0 != command.fingerprint {
+            return Err(super::staff_commands::staff_command_conflict());
+        }
+        Ok(entry.1.clone())
+    }
+
+    async fn staff_command_receipt(&self, command: &crate::domain::StaffMediaCommand) -> Result<Option<Vec<u8>>> {
+        let receipts = self.1.lock().unwrap();
+        match receipts.get(&receipt_key(command)) {
+            Some((fingerprint, _)) if *fingerprint != command.fingerprint =>
+                Err(super::staff_commands::staff_command_conflict()),
+            Some((_, bytes)) => Ok(Some(bytes.clone())),
+            None => Ok(None),
+        }
+    }
+
+    async fn save_staff_upload(&self, ctx: &Context, metadata: &MediaFileMetadata, command: &crate::domain::StaffMediaCommand) -> Result<()> {
+        self.save_metadata(ctx, metadata).await?;
+        self.staff_command_plan(command, serde_json::to_vec(metadata).unwrap()).await?;
+        Ok(())
+    }
+
+    async fn claim_staff_orphan(&self, ctx: &Context, id: &str, before: chrono::DateTime<Utc>, _job: &str)
+        -> Result<Option<Box<dyn OrphanAssetClaim>>> {
+        self.claim_orphaned_asset(ctx, id, before).await
+    }
+
+    async fn staff_cleanup_completed(&self, _app: &str, _job: &str, _file: &str) -> Result<bool> {
+        Ok(false)
+    }
+
     async fn save_metadata(&self, ctx: &Context, value: &MediaFileMetadata) -> Result<()> {
         self.0.lock().unwrap().insert(
             (require_app(ctx)?.to_string(), value.file_id.clone()),
@@ -181,6 +222,20 @@ impl UploadSessionStore for Sessions {
             .insert(session.upload_id.clone(), session.clone());
         Ok(())
     }
+    async fn create_staff_session(&self, session: &UploadSession) -> Result<bool> {
+        use std::collections::hash_map::Entry;
+        match self.0.lock().unwrap().entry(session.upload_id.clone()) {
+            Entry::Vacant(slot) => { slot.insert(session.clone()); Ok(true) },
+            Entry::Occupied(_) => Ok(false),
+        }
+    }
+    async fn update_session(&self, id: &str, apply: &crate::domain::ports::SessionUpdate<'_>) -> Result<Option<UploadSession>> {
+        let mut sessions = self.0.lock().unwrap();
+        let Some(session) = sessions.get_mut(id) else { return Ok(None); };
+        let mut next = session.clone();
+        if apply(&mut next)? { *session = next; }
+        Ok(Some(session.clone()))
+    }
     async fn get_session(&self, id: &str) -> Result<Option<UploadSession>> {
         Ok(self.0.lock().unwrap().get(id).cloned())
     }
@@ -299,11 +354,10 @@ impl crate::domain::ports::MediaObjectRepository for AttachmentObjects {
 }
 #[async_trait::async_trait]
 impl crate::domain::ports::MessageAttachmentReader for VisibleAttachmentReader {
-    async fn read_visible_message(
+    async fn read_staff_message(
         &self,
         context: &Context,
-        conversation: &str,
-        sequence: i64,
+        message_id: &str,
     ) -> Result<Option<flare_proto::common::Message>> {
         if self.unavailable {
             return Err(flare_im_server_runtime::flare_err!(
@@ -311,8 +365,7 @@ impl crate::domain::ports::MessageAttachmentReader for VisibleAttachmentReader {
                 "reader unavailable"
             ));
         }
-        assert_eq!(conversation, "chat-attachment");
-        assert_eq!(sequence, 7);
+        assert!(!message_id.is_empty());
         Ok(
             if context.app_id() == Some("app-a") && context.user_id() == Some("bob") {
                 self.message.clone()

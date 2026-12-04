@@ -1,5 +1,6 @@
 //! Real signed gRPC boundary and domain orchestration; object bytes stay in memory.
 use super::*;
+use flare_grpc_proto::media::{AdminFileId, AdminImagePolicyRequest, AdminImageUploadRequest, AdminUploadId};
 use crate::domain::ports::MediaObjectRepository;
 use crate::domain::{MediaOwnerKind, MediaPurpose, ObjectStat, UploadContext};
 use flare_im_server_runtime::error::{ErrorCode, Result as DomainResult};
@@ -99,17 +100,21 @@ fn image() -> Vec<u8> {
 fn staff(h: &Harness, app: &str, actor: &str, permission: &str) -> String {
     h.signer
         .clone()
-        .with_kid("gateway")
+        .with_kid(flare_im_server_runtime::auth::kid::ADMIN_GATEWAY)
         .unwrap()
         .sign(
             &SignedContextIdentity::new(SignedActorType::Staff, actor, app, "image-upload")
-                .with_staff_grant(None, Some(permission.into()), 1),
+                .with_staff_grant(None, Some(permission.into()), 1).with_reason("image test"),
         )
         .unwrap()
 }
-fn init(bytes: &[u8]) -> flare_grpc_proto::media::AdminInitiateDirectUploadRequest {
-    flare_grpc_proto::media::AdminInitiateDirectUploadRequest {
-        purpose: 1,
+fn staging_key(url: &str) -> String {
+    url.strip_prefix("https://storage.invalid/").unwrap().split_once('?').unwrap().0.to_owned()
+}
+
+fn init(bytes: &[u8]) -> AdminImageUploadRequest {
+    AdminImageUploadRequest {
+        purpose: "avatar".into(),
         file_name: "头像.png".into(),
         mime_type: "image/png".into(),
         file_size: bytes.len() as i64,
@@ -121,29 +126,30 @@ async fn staff_image_upload_seals_bytes_and_fences_principals_and_apps() {
     let objects = Arc::new(Objects::default());
     let h = serve_with(Some(objects.clone()), vec!["validator".into()]).await;
     let mut client = MediaServiceClient::new(h.channel.clone());
+    let mut admin = MediaInventoryAdminServiceClient::new(h.channel.clone());
     let write = staff(&h, "app-a", "owner", "core:medias:write");
     let read = staff(&h, "app-a", "another-staff", "core:medias:read");
     let user = token(&h.signer, SignedActorType::User, "app-a", "owner");
     let bytes = image();
     assert_eq!(
-        client
-            .admin_initiate_direct_upload(raw(init(&bytes), Some(&user), "app-a", "owner"))
+        admin
+        .initiate_image_upload(management_request(init(&bytes), Some(&user), "app-a", "owner"))
             .await
             .unwrap_err()
             .code(),
         Code::PermissionDenied
     );
     assert_eq!(
-        client
-            .admin_initiate_direct_upload(raw(init(&bytes), Some(&read), "app-a", "owner"))
+        admin
+        .initiate_image_upload(management_request(init(&bytes), Some(&read), "app-a", "owner"))
             .await
             .unwrap_err()
             .code(),
         Code::PermissionDenied
     );
-    let policy = client
-        .get_admin_upload_policy(raw(
-            flare_grpc_proto::media::AdminUploadPolicyRequest { purpose: 1 },
+    let policy = admin
+        .get_image_upload_policy(management_request(
+            AdminImagePolicyRequest { purpose: "avatar".into() },
             Some(&write),
             "spoofed",
             "spoofed",
@@ -153,21 +159,22 @@ async fn staff_image_upload_seals_bytes_and_fences_principals_and_apps() {
         .into_inner();
     assert_eq!(policy.app_id, "app-a");
     assert_eq!(policy.max_bytes, 8 * 1024 * 1024);
-    let session = client
-        .admin_initiate_direct_upload(raw(init(&bytes), Some(&write), "spoofed", "spoofed"))
+    let session = admin
+        .initiate_image_upload(management_request(init(&bytes), Some(&write), "spoofed", "spoofed"))
         .await
         .unwrap()
         .into_inner();
-    assert!(session.object_key.starts_with("staging/"));
+    let staging_key = staging_key(&session.upload_url);
+    assert!(staging_key.starts_with("staging/"));
     for denied in [
         user.clone(),
         staff(&h, "app-a", "another-staff", "core:medias:write"),
         staff(&h, "app-b", "owner", "core:medias:write"),
     ] {
         assert!(
-            client
-                .get_direct_upload_status(raw(
-                    GetDirectUploadStatusRequest {
+            admin
+        .get_image_upload(management_request(
+                    AdminUploadId {
                         upload_id: session.upload_id.clone()
                     },
                     Some(&denied),
@@ -182,10 +189,10 @@ async fn staff_image_upload_seals_bytes_and_fences_principals_and_apps() {
         .bytes
         .lock()
         .unwrap()
-        .insert(session.object_key.clone(), bytes.clone());
-    let completed = client
-        .complete_direct_upload(raw(
-            CompleteDirectUploadRequest {
+        .insert(staging_key.clone(), bytes.clone());
+    let completed = admin
+        .complete_image_upload(management_request(
+            AdminUploadId {
                 upload_id: session.upload_id.clone(),
             },
             Some(&write),
@@ -195,8 +202,8 @@ async fn staff_image_upload_seals_bytes_and_fences_principals_and_apps() {
         .await
         .unwrap()
         .into_inner();
-    assert!(completed.url.is_empty() && completed.cdn_url.is_empty());
-    assert_eq!(completed.info.unwrap().owner_kind, 2);
+    assert_eq!(completed.app_id, "app-a");
+    assert_eq!(completed.file_id, session.file_id);
     let metadata = h
         .metadata
         .load_metadata(&Context::root().with_app_id("app-a"), &session.file_id)
@@ -207,12 +214,12 @@ async fn staff_image_upload_seals_bytes_and_fences_principals_and_apps() {
     assert_eq!(metadata.owner_id.as_deref(), Some("app-a"));
     assert_eq!(metadata.purpose, MediaPurpose::Avatar);
     let final_key = metadata.storage_path.as_ref().unwrap();
-    assert_ne!(final_key, &session.object_key);
+    assert_ne!(final_key, &staging_key);
     objects
         .bytes
         .lock()
         .unwrap()
-        .insert(session.object_key, b"changed after completion".to_vec());
+        .insert(staging_key, b"changed after completion".to_vec());
     assert_eq!(
         objects.bytes.lock().unwrap().get(final_key).unwrap(),
         &bytes
@@ -234,13 +241,7 @@ async fn staff_image_upload_seals_bytes_and_fences_principals_and_apps() {
     assert!(access.url.contains("ttl=3600"));
     assert!(access.cdn_url.is_empty());
     assert!(
-        client
-            .get_file_url(raw(
-                GetFileUrlRequest {
-                    file_id: session.file_id.clone(),
-                    ..Default::default()
-                },
-                Some(&read),
+        admin.resolve_managed_file(management_request(AdminFileId { file_id: session.file_id.clone() }, Some(&read),
                 "app-a",
                 "owner"
             ))
@@ -289,23 +290,24 @@ async fn staff_image_upload_seals_bytes_and_fences_principals_and_apps() {
 async fn invalid_image_never_registers_a_file_and_can_be_aborted() {
     let objects = Arc::new(Objects::default());
     let h = serve_with(Some(objects.clone()), Vec::new()).await;
-    let mut client = MediaServiceClient::new(h.channel.clone());
+    let mut admin = MediaInventoryAdminServiceClient::new(h.channel.clone());
     let write = staff(&h, "app-a", "owner", "core:medias:write");
     let bytes = b"not png despite declared content type";
-    let session = client
-        .admin_initiate_direct_upload(raw(init(bytes), Some(&write), "app-a", "owner"))
+    let session = admin
+        .initiate_image_upload(management_request(init(bytes), Some(&write), "app-a", "owner"))
         .await
         .unwrap()
         .into_inner();
+    let staging_key = staging_key(&session.upload_url);
     objects
         .bytes
         .lock()
         .unwrap()
-        .insert(session.object_key.clone(), bytes.to_vec());
+        .insert(staging_key.clone(), bytes.to_vec());
     assert_eq!(
-        client
-            .complete_direct_upload(raw(
-                CompleteDirectUploadRequest {
+        admin
+        .complete_image_upload(management_request(
+                AdminUploadId {
                     upload_id: session.upload_id.clone()
                 },
                 Some(&write),
@@ -324,9 +326,9 @@ async fn invalid_image_never_registers_a_file_and_can_be_aborted() {
             .unwrap()
             .is_none()
     );
-    client
-        .abort_direct_upload(raw(
-            AbortDirectUploadRequest {
+    admin
+        .abort_image_upload(management_request(
+            AdminUploadId {
                 upload_id: session.upload_id,
             },
             Some(&write),
@@ -340,7 +342,7 @@ async fn invalid_image_never_registers_a_file_and_can_be_aborted() {
             .bytes
             .lock()
             .unwrap()
-            .contains_key(&session.object_key)
+            .contains_key(&staging_key)
     );
 }
 
@@ -352,36 +354,37 @@ async fn abort_cannot_delete_a_final_object_while_completion_commits() {
         ..Default::default()
     });
     let h = serve_with(Some(objects.clone()), Vec::new()).await;
-    let mut client = MediaServiceClient::new(h.channel.clone());
+    let mut admin = MediaInventoryAdminServiceClient::new(h.channel.clone());
     let write = staff(&h, "app-a", "owner", "core:medias:write");
     let bytes = image();
-    let session = client
-        .admin_initiate_direct_upload(raw(init(&bytes), Some(&write), "app-a", "owner"))
+    let session = admin
+        .initiate_image_upload(management_request(init(&bytes), Some(&write), "app-a", "owner"))
         .await
         .unwrap()
         .into_inner();
+    let staging_key = staging_key(&session.upload_url);
     objects
         .bytes
         .lock()
         .unwrap()
-        .insert(session.object_key.clone(), bytes);
-    let mut completing = client.clone();
-    let request = raw(
-        CompleteDirectUploadRequest {
+        .insert(staging_key.clone(), bytes);
+    let mut completing = admin.clone();
+    let request = management_request(
+        AdminUploadId {
             upload_id: session.upload_id.clone(),
         },
         Some(&write),
         "app-a",
         "owner",
     );
-    let completion = tokio::spawn(async move { completing.complete_direct_upload(request).await });
+    let completion = tokio::spawn(async move { completing.complete_image_upload(request).await });
     tokio::time::timeout(std::time::Duration::from_secs(5), gate.entered.notified())
         .await
         .unwrap();
     assert_eq!(
-        client
-            .abort_direct_upload(raw(
-                AbortDirectUploadRequest {
+        admin
+        .abort_image_upload(management_request(
+                AdminUploadId {
                     upload_id: session.upload_id
                 },
                 Some(&write),

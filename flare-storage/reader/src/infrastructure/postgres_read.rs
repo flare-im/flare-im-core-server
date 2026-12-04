@@ -963,15 +963,43 @@ impl MessageStorage for PgMessageStorage {
         .await?;
         if inserted.rows_affected() > 0 {
             flare_im_core_service_kit::audit_effects::durable::record(&mut tx, &draft.app_id, "message_export", &draft.task_id, "enqueue").await?;
+        } else {
+            let same_request: bool = sqlx::query_scalar(
+                "SELECT conversation_id = $3
+                    AND start_time = to_timestamp($4::double precision / 1000.0)
+                    AND end_time = to_timestamp($5::double precision / 1000.0)
+                    AND filters = $6
+                    AND requested_by IS NOT DISTINCT FROM $7
+                   FROM message_export_tasks
+                  WHERE app_id = $1 AND task_id = $2",
+            )
+            .bind(&draft.app_id)
+            .bind(&draft.task_id)
+            .bind(&draft.conversation_id)
+            .bind(draft.start_time)
+            .bind(draft.end_time)
+            .bind(sqlx::types::Json(&draft.filters))
+            .bind(&draft.requested_by)
+            .fetch_one(&mut *tx)
+            .await?;
+            if !same_request {
+                return Ok(false);
+            }
         }
         tx.commit().await?;
-        Ok::<_, sqlx::Error>(())
+        Ok::<_, sqlx::Error>(true)
         }.await;
-        work.map_err(|_| {
+        let accepted = work.map_err(|_| {
             flare_im_server_runtime::error::FlareError::system(
                 "export source transaction unavailable",
             )
         })?;
+        if !accepted {
+            return Err(flare_im_server_runtime::error::ErrorBuilder::new(
+                flare_im_server_runtime::error::ErrorCode::HttpConflict,
+                "idempotency key reused with different export filters",
+            ).build_error());
+        }
 
         Ok(draft.task_id)
     }

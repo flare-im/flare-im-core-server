@@ -28,7 +28,14 @@ pub trait StaffAudit: Future + Sized {
             .filter(|claims| claims.actor_type == SignedActorType::Staff)
             .map(|claims| Attribution {
                 request_id: claims.request_id.clone(),
-                app: claims.app_id.clone(),
+                app: if claims.app_id.is_empty()
+                    && claims.tenant_id.is_none()
+                    && claims.kid == flare_im_server_runtime::auth::kid::ADMIN_GATEWAY
+                {
+                    flare_im_server_runtime::auth::management::DEPLOYMENT_SCOPE_APP.to_owned()
+                } else {
+                    claims.app_id.clone()
+                },
                 actor: claims.actor_id.clone(),
                 permission: claims.permission.clone(),
                 source,

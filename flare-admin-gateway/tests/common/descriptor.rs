@@ -1,7 +1,7 @@
 use std::time::Duration;
 
 use super::{
-    APP, Arc, Call, Channel, CONVERSATIONS_READ, EMPLOYEE, Router, SignedContextIdentity,
+    APP, Arc, Call, Channel, EMPLOYEE, Router, SignedContextIdentity,
     SignedContextSigner, SignedContextVerifier, kid, pem_pair,
 };
 use flare_grpc_proto::{
@@ -14,32 +14,47 @@ use flare_im_server_runtime_gateway::{
     auth::{Issuer, SignedStaffProvider},
     routes::{Routes, descriptor_digest},
 };
+const CAPABILITY_ADMIN_SERVICE: &str = "flare.capability.v1.CapabilityAdminService";
+const HOOK_MANAGEMENT_SERVICE: &str = "flare.capability.v1.HookManagementService";
+const ONLINE_ADMIN_SERVICE: &str = "flare.signaling.online.v1.OnlineAdminService";
+const PUSH_ADMIN_SERVICE: &str = "flare.push.v1.PushAdminService";
 const CONVERSATION_ADMIN_SERVICE: &str = "flare.conversation.v1.ConversationAdminService";
 
-fn conversation_routes() -> &'static Routes {
+fn descriptor_routes() -> &'static Routes {
     static ROUTES: std::sync::LazyLock<Routes> = std::sync::LazyLock::new(|| {
         Routes::load(FILE_DESCRIPTOR_SET, descriptor_digest(FILE_DESCRIPTOR_SET))
             .unwrap()
-            .for_services(&[CONVERSATION_ADMIN_SERVICE])
+            .for_services(&[
+                CONVERSATION_ADMIN_SERVICE, PUSH_ADMIN_SERVICE, ONLINE_ADMIN_SERVICE,
+                CAPABILITY_ADMIN_SERVICE, HOOK_MANAGEMENT_SERVICE,
+            ])
     });
     &ROUTES
 }
 
-pub fn conversation_route(method: &str, path: &str) -> bool {
+pub fn descriptor_permission(method: &str, path: &str) -> Option<String> {
     let path = path.split('?').next().unwrap();
-    conversation_routes()
+    descriptor_routes()
         .find(&[Audience::Staff], &method.parse().unwrap(), path)
-        .is_some()
+        .and_then(|(binding, captures)| binding.permission_for(&captures))
 }
 
-pub fn assert_conversation_context(call: &Call, inbound: &str) {
+pub fn descriptor_write(method: &str, path: &str) -> bool {
+    descriptor_routes()
+        .find(&[Audience::Staff], &method.parse().unwrap(), path.split('?').next().unwrap())
+        .is_some_and(|(binding, _)| {
+            binding.options.kind() == flare_grpc_proto::flare::gateway::v1::route::Kind::Command
+        })
+}
+
+pub fn assert_descriptor_context(call: &Call, inbound: &str, permission: &str) {
     assert_eq!(call.signed_context.len(), 1);
     assert_ne!(call.signed_context[0], inbound);
     let staff = rpc_pair().1.verify(&call.signed_context[0]).unwrap();
     assert_eq!(staff.kid, kid::ADMIN_GATEWAY);
     assert_eq!(staff.actor_id, EMPLOYEE);
     assert_eq!(staff.app_id, APP);
-    assert_eq!(staff.permission.as_deref(), Some(CONVERSATIONS_READ));
+    assert_eq!(staff.permission.as_deref(), Some(permission));
     assert!(call.authorization.is_empty());
     assert!(call.x_metadata.is_empty());
 }
@@ -69,7 +84,7 @@ impl DescriptorFixture {
         self.signer.sign_http(identity, method, path.split('?').next().unwrap()).unwrap()
     }
 
-    pub(super) fn router(&self, channel: Channel) -> Router {
+    pub(super) fn router(&self, channel: Channel, capability: bool) -> Router {
         let auth = SignedStaffProvider::new(
             [Issuer {
                 kid: "test-staff".into(),
@@ -88,13 +103,31 @@ impl DescriptorFixture {
             failure_threshold: 20,
             open_for: Duration::from_secs(2),
         }).unwrap();
+        let commands = Budget::new("management_commands", BudgetConfig {
+            max_in_flight: 128,
+            requests_per_second: 128,
+            burst: 128,
+            failure_threshold: 20,
+            open_for: Duration::from_secs(2),
+        }).unwrap();
+        let capability_channel = if capability {
+            channel.clone()
+        } else {
+            Channel::from_static("http://127.0.0.1:9").connect_lazy()
+        };
         DescriptorGateway::new(
-            conversation_routes().clone(),
+            descriptor_routes().clone(),
             [(Audience::Staff, AudienceConfig {
                 auth: Arc::new(auth),
                 signer: rpc_pair().0,
-                upstreams: [(CONVERSATION_ADMIN_SERVICE.into(), channel)].into(),
-                budgets: [("management_reads".into(), budget)].into(),
+                upstreams: [
+                    (CONVERSATION_ADMIN_SERVICE.into(), channel.clone()),
+                    (PUSH_ADMIN_SERVICE.into(), channel.clone()),
+                    (ONLINE_ADMIN_SERVICE.into(), channel),
+                    (CAPABILITY_ADMIN_SERVICE.into(), capability_channel.clone()),
+                    (HOOK_MANAGEMENT_SERVICE.into(), capability_channel),
+                ].into(),
+                budgets: [("management_reads".into(), budget), ("management_commands".into(), commands)].into(),
             })].into(),
             vec![],
         ).unwrap().router()

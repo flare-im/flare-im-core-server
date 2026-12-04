@@ -294,17 +294,10 @@ FLARE_CORE__SERVICES__SIGNALING_GATEWAY__APP_POLICY = "strict"
 name = "admin-gateway"
 command = "/usr/local/bin/flare-admin-gateway"
 args = ["--config", "/etc/flare/config"]
-# Optional private management listener. HTTP assertions and downstream RPCs use
-# independently configured signing keys.
+# Optional private management listener, using the configured HTTP issuers.
 enabled_if_env = "FLARE_CORE_ADMIN_GATEWAY_ENABLED"
 inherit_env = [
-  "FLARE_CORE_INTERNAL_CTX_PUBLIC_KEY", "FLARE_CORE_INTERNAL_CTX_PUBLIC_KEYS",
-  "FLARE_CORE_AUDIT_NATS_URL",
-  "FLARE_CORE_OPS_READ_TOKEN", "FLARE_CORE_ADMIN_RPC_PRIVATE_KEY", "FLARE_CORE_ADMIN_HTTP_ISSUER_PUBLIC_KEY",
+  "FLARE_CORE_ADMIN_RPC_PRIVATE_KEY", "FLARE_CORE_ADMIN_HTTP_ISSUER_PUBLIC_KEY",
 ]
-required_env = [
-  "FLARE_CORE_INTERNAL_CTX_PUBLIC_KEY", "FLARE_CORE_ADMIN_RPC_PRIVATE_KEY", "FLARE_CORE_OPS_READ_TOKEN",
-]
+required_env = ["FLARE_CORE_ADMIN_RPC_PRIVATE_KEY"]
 tcp_health = "127.0.0.1:50051"
-[services.environment]
-FLARE_CORE__OBSERVABILITY__OPS_READ_TOKEN = "env:FLARE_CORE_OPS_READ_TOKEN"

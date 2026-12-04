@@ -9,6 +9,8 @@ use crate::domain::aggregate::{
     ConnectionId, DeviceAppState, DeviceConflictStrategy, DeviceId, DeviceStateUpdate, UserId,
 };
 
+pub mod staff_kick;
+
 /// A physical gateway connection removed by an atomic login admission.
 /// The gateway must close only this connection, never a newer reconnect on
 /// the same device ID.
@@ -49,6 +51,23 @@ impl EvictionCause {
 }
 
 pub trait ConversationRepository: Send + Sync {
+    async fn plan_staff_kick(
+        &self,
+        _command: &staff_kick::StaffKick<'_>,
+    ) -> Result<staff_kick::KickPlan> {
+        Err(flare_im_server_runtime::flare_err!(
+            flare_im_server_runtime::error::ErrorCode::ServiceUnavailable,
+            "operator command store unavailable"
+        ))
+    }
+
+    async fn confirm_staff_kick(&self, _command_id: &str) -> Result<bool> {
+        Err(flare_im_server_runtime::flare_err!(
+            flare_im_server_runtime::error::ErrorCode::ServiceUnavailable,
+            "operator command store unavailable"
+        ))
+    }
+
     async fn save_connection(&self, connection: &Connection) -> Result<()>;
     async fn admit_connection(
         &self,

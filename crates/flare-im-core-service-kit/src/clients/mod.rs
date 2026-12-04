@@ -1,9 +1,8 @@
-mod capability_client;
+mod capability_endpoint;
 mod conversation_client;
 mod media_client;
 mod message_client;
 mod online_client;
-mod push_client;
 mod resolver;
 mod storage_client;
 
@@ -14,7 +13,7 @@ use std::time::Duration;
 
 use crate::discovery::{GrpcChannelResolver, StaticChannelPolicy};
 
-pub use capability_client::{CapabilityAdminClientWrapper, CapabilityDownstreamConfig};
+pub use capability_endpoint::CapabilityDownstreamConfig;
 pub use conversation_client::{
     ConversationManageServiceClientWrapper, ConversationReadServiceClientWrapper,
 };
@@ -25,7 +24,6 @@ pub use message_client::{
     MessageSendServiceClientWrapper,
 };
 pub use online_client::OnlineServiceClientWrapper;
-pub use push_client::PushAdminClientWrapper;
 pub use resolver::{DownstreamGrpcResolver, DownstreamKind};
 pub use storage_client::StorageReaderServiceClientWrapper;
 
@@ -110,8 +108,7 @@ pub struct GrpcClients {
     /// 一次下游调用的请求超时，由 [`Self::bounded`] 施加；`None` 不限时。
     ///
     /// API Gateway 取 `FLARE_CORE_API_GATEWAY_GRPC_REQUEST_TIMEOUT_SECS`（见
-    /// [`Self::with_request_timeout`]）。Admin Gateway 不用这个聚合：它只连自己用到的下游，见
-    /// [`AdminGrpcClients`]。
+    /// [`Self::with_request_timeout`]）。
     pub request_timeout: Option<Duration>,
 }
 
@@ -207,64 +204,6 @@ impl GrpcClients {
             )),
             request_timeout: None,
         })
-    }
-}
-
-/// Admin Gateway 的下游 gRPC 客户端：只连它用到的四个固定下游（Media、
-/// Online、Storage Reader、Push Proxy；可选的 Capability 另见 [`CapabilityAdminClientWrapper`]），
-/// 不连 Message Ingest 与 Orchestrator，也不要求它们的地址可达。
-///
-/// 管理员调用只带中间件验过的 Staff `x-flare-ctx` 原样转发（见
-/// [`crate::staff_context::staff_context_request`]）；Media 另由网关按 `kid=admin-gateway` 重签。
-pub struct AdminGrpcClients {
-    pub media: Arc<tokio::sync::Mutex<MediaServiceClientWrapper>>,
-    pub online: Arc<tokio::sync::Mutex<OnlineServiceClientWrapper>>,
-    pub storage_reader: Arc<tokio::sync::Mutex<StorageReaderServiceClientWrapper>>,
-    /// Push Proxy 的管理员只读入口（推送决策链）。
-    pub push: Arc<tokio::sync::Mutex<PushAdminClientWrapper>>,
-    /// 一次下游调用的请求超时（`FLARE_CORE_ADMIN_GATEWAY_GRPC_REQUEST_TIMEOUT_SECS`，缺省 5 秒），由
-    /// [`Self::bounded`] 施加；`None` 不限时（只在测试里）。
-    pub request_timeout: Option<Duration>,
-}
-
-impl AdminGrpcClients {
-    /// 通过服务发现（或静态回退）只连 Admin Gateway 用到的四个下游。
-    pub async fn connect(
-        app_config: Arc<dyn crate::discovery::RegistryView + Send + Sync>,
-        grpc: &DownstreamGrpcConfig,
-        channels: Arc<GrpcChannelResolver>,
-        request_timeout: Option<Duration>,
-    ) -> Result<Self> {
-        let resolver = DownstreamGrpcResolver::new(Arc::clone(&app_config), grpc.clone(), channels);
-        let media_channel = resolver.connect(DownstreamKind::Media).await?;
-        let online_channel = resolver.connect(DownstreamKind::SignalingOnline).await?;
-        let storage_reader_channel = resolver.connect(DownstreamKind::StorageReader).await?;
-        let push_proxy_channel = resolver.connect(DownstreamKind::PushProxy).await?;
-        let media_fallback = optional_static_fallback(&grpc.media_static_fallback);
-        Ok(Self {
-            media: Arc::new(tokio::sync::Mutex::new(
-                MediaServiceClientWrapper::from_channel(media_channel, media_fallback),
-            )),
-            online: Arc::new(tokio::sync::Mutex::new(
-                OnlineServiceClientWrapper::from_channel(online_channel),
-            )),
-            storage_reader: Arc::new(tokio::sync::Mutex::new(
-                StorageReaderServiceClientWrapper::from_channel(storage_reader_channel),
-            )),
-            push: Arc::new(tokio::sync::Mutex::new(
-                PushAdminClientWrapper::from_channel(push_proxy_channel),
-            )),
-            request_timeout,
-        })
-    }
-
-    /// 按 [`Self::request_timeout`] 限时执行一次下游调用（含取锁，见 [`GrpcClients::bounded`]）。
-    pub async fn bounded<T, E, F>(&self, call: F) -> std::result::Result<T, E>
-    where
-        F: std::future::Future<Output = std::result::Result<T, E>>,
-        E: From<tonic::Status>,
-    {
-        bounded_request(self.request_timeout, call).await
     }
 }
 

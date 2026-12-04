@@ -316,6 +316,52 @@ impl<R: ConversationRepository + Send + Sync> UserService<R> {
             .await
     }
 
+    pub async fn staff_kick(
+        &self,
+        command: crate::domain::write_repo::staff_kick::StaffKick<'_>,
+    ) -> Result<Vec<String>> {
+        use crate::domain::write_repo::{KICK_PENDING_CONFIRMATION, staff_kick::KickTarget};
+        use futures_util::{StreamExt, TryStreamExt};
+
+        let plan = self.conversation_repository.plan_staff_kick(&command).await?;
+        if let Some(sink) = &self.binding_revocations {
+            let reason = if matches!(command.target, KickTarget::App) {
+                BindingRevocationReason::AppKicked
+            } else {
+                BindingRevocationReason::Kicked
+            };
+            let mut devices = std::collections::BTreeSet::new();
+            devices.extend(
+                plan.targets.iter().map(|target| (target.user.as_str(), target.device.as_str()))
+            );
+            if let KickTarget::Device { user, device } = command.target {
+                devices.insert((user, device));
+            }
+            for (user, device) in devices {
+                sink.submit(BindingRevocation::device(command.app, user, device, reason, plan.cutoff_ms));
+            }
+        }
+        let command_ids: Vec<_> = plan.targets.iter().map(|target| target.command_id.clone()).collect();
+        let repository = self.conversation_repository.clone();
+        let confirmations: Vec<bool> = futures_util::stream::iter(command_ids)
+            .map(move |command_id| {
+                let repository = repository.clone();
+                async move { repository.confirm_staff_kick(&command_id).await }
+            })
+            .buffer_unordered(16)
+            .try_collect()
+            .await?;
+        if confirmations.iter().any(|complete| !complete) {
+            return Err(flare_err!(ErrorCode::ServiceUnavailable, KICK_PENDING_CONFIRMATION));
+        }
+        let mut devices: Vec<_> = plan.targets.into_iter().map(|target| target.device).collect();
+        devices.sort();
+        if !matches!(command.target, KickTarget::App) {
+            devices.dedup();
+        }
+        Ok(devices)
+    }
+
     /// `scope` 决定下发给被踢连接的原因、吊销推送绑定的原因，以及设备没有在线会话时吊不吊销。
     async fn kick_device_because(
         &self,

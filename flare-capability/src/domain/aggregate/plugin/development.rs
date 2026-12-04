@@ -128,7 +128,7 @@ pub struct DevAppFlag {
 
 /// What `plugin_dev.register` answers. `changed` is false when the same manifest, process and
 /// configuration were already registered.
-#[derive(Debug, Clone, PartialEq, Eq, Serialize)]
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
 pub struct DevRegistered {
     pub binding_id: String,

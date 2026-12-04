@@ -407,8 +407,7 @@ fn core_manifest_hands_the_control_issuer_key_only_to_its_verifiers() {
             "{private}"
         );
     }
-    // Every signed-context verifier may receive the component key set next to the single
-    // key; Admin Gateway is switched on explicitly and may receive the audit stream URL.
+    // Internal context verifiers can receive the component key set next to the single key.
     for service in &manifest.services {
         if manifest.env_allowed(service, "FLARE_CORE_INTERNAL_CTX_PUBLIC_KEY") {
             assert!(
@@ -427,18 +426,20 @@ fn core_manifest_hands_the_control_issuer_key_only_to_its_verifiers() {
         admin_gateway.enabled_if_env.as_deref(),
         Some("FLARE_CORE_ADMIN_GATEWAY_ENABLED")
     );
+    assert!(manifest.env_allowed(admin_gateway, "FLARE_CORE_ADMIN_HTTP_ISSUER_PUBLIC_KEY"));
     for name in [
         "FLARE_CORE_INTERNAL_CTX_PUBLIC_KEY",
+        "FLARE_CORE_INTERNAL_CTX_PUBLIC_KEYS",
         "FLARE_CORE_INTERNAL_CTX_PRIVATE_KEY",
         "FLARE_CORE_AUDIT_NATS_URL",
     ] {
-        assert!(manifest.env_allowed(admin_gateway, name), "{name}");
+        assert!(!manifest.env_allowed(admin_gateway, name), "{name}");
     }
     assert!(
         admin_gateway
             .required_env
             .iter()
-            .any(|name| name == "FLARE_CORE_INTERNAL_CTX_PUBLIC_KEY")
+            .any(|name| name == "FLARE_CORE_ADMIN_RPC_PRIVATE_KEY")
     );
     assert!(
         !manifest
@@ -492,7 +493,8 @@ fn core_manifest_delivers_purpose_inputs_to_only_the_actual_owners() {
         ),
         ("FLARE_CORE_API_KEY_PEPPER", vec!["api-gateway"]),
         ("FLARE_CORE_S3_SECRET_KEY", vec!["media"]),
-        ("FLARE_CORE_OPS_READ_TOKEN", vec!["admin-gateway"]),
+        ("FLARE_CORE_ADMIN_RPC_PRIVATE_KEY", vec!["admin-gateway"]),
+        ("FLARE_CORE_ADMIN_HTTP_ISSUER_PUBLIC_KEY", vec!["admin-gateway"]),
         (
             "FLARE_CORE_AUDIT_NATS_URL",
             vec![
@@ -501,7 +503,6 @@ fn core_manifest_delivers_purpose_inputs_to_only_the_actual_owners() {
                 "storage-writer",
                 "storage-reader",
                 "media",
-                "admin-gateway",
             ],
         ),
     ] {
@@ -655,8 +656,7 @@ fn core_manifest_covers_all_existing_binaries_and_scopes_private_keys() {
         .map(|service| service.name.as_str())
         .collect();
     // Push Server/Worker attest broker records (broker-isolated); Push Proxy only verifies.
-    // Admin Gateway signs the Control-verified app admin for Media. The orchestrator
-    // signs its own Service identity for conversation member reads, message ingest for
+    // The orchestrator signs its own Service identity for conversation member reads, message ingest for
     // its seq floor reads of Storage Reader, Capability for a card's route and the plugin
     // resource bridge's reads, Online for the device handoffs and push binding
     // revocations it reports to Push Proxy.
@@ -670,8 +670,7 @@ fn core_manifest_covers_all_existing_binaries_and_scopes_private_keys() {
             "push-server",
             "push-worker",
             "api-gateway",
-            "signaling-gateway",
-            "admin-gateway"
+            "signaling-gateway"
         ]
     );
     // Read services verify the signed context every read carries; they sign nothing.

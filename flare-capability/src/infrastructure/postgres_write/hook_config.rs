@@ -10,7 +10,9 @@ use chrono::{DateTime, Utc};
 use flare_im_server_runtime::error::{AnyhowContext, FlareError, Result};
 use serde_json::Value;
 use sqlx::postgres::PgPoolOptions;
-use sqlx::{FromRow, PgPool, Postgres, Transaction};
+use sqlx::{FromRow, PgPool};
+
+pub(crate) mod management_commands;
 
 use crate::domain::aggregate::{HookConfigItem, HookSelectorConfig, HookTransportConfig};
 
@@ -23,12 +25,12 @@ const HOOK_CONFIG_VERSION_LOCK: i64 = 0x686f_6f6b_5f63_6667;
 /// 范围的版本加一：`scope` 为应用，空串为平台（`app_id` 为空的行）。在写入事务提交之前调用，锁
 /// 持有到提交。
 async fn bump_config_version(
-    tx: &mut Transaction<'_, Postgres>,
+    tx: &mut sqlx::PgConnection,
     app_id: Option<&str>,
 ) -> std::result::Result<(), sqlx::Error> {
     sqlx::query("SELECT pg_advisory_xact_lock($1)")
         .bind(HOOK_CONFIG_VERSION_LOCK)
-        .execute(&mut **tx)
+        .execute(&mut *tx)
         .await?;
     sqlx::query(
         r#"
@@ -40,7 +42,7 @@ async fn bump_config_version(
         "#,
     )
     .bind(app_id.unwrap_or(""))
-    .execute(&mut **tx)
+    .execute(&mut *tx)
     .await?;
     Ok(())
 }
@@ -166,6 +168,19 @@ impl PostgresHookConfigRepository {
         hook_item: &HookConfigItem,
         created_by: Option<&str>,
     ) -> Result<i64> {
+        let mut tx = self.pool.begin().await.map_err(write_error)?;
+        let result = Self::save_in(&mut tx, app_id, hook_type, hook_item, created_by).await?;
+        tx.commit().await.map_err(write_error)?;
+        Ok(result)
+    }
+
+    pub(crate) async fn save_in(
+        tx: &mut sqlx::PgConnection,
+        app_id: Option<&str>,
+        hook_type: &str,
+        hook_item: &HookConfigItem,
+        created_by: Option<&str>,
+    ) -> Result<i64> {
         let selector_json = serde_json::to_value(&hook_item.selector)
             .context("failed to serialize selector config")?;
         let transport_json = serde_json::to_value(&hook_item.transport)
@@ -207,7 +222,6 @@ impl PostgresHookConfigRepository {
             "#
         );
 
-        let mut tx = self.pool.begin().await.map_err(write_error)?;
         let row = sqlx::query_as::<_, (i64,)>(&statement)
             .bind(app_id)
             .bind(hook_type)
@@ -226,18 +240,17 @@ impl PostgresHookConfigRepository {
             .map_err(write_error)?;
 
         flare_im_core_service_kit::audit_effects::durable::record(
-            &mut tx,
-            app_id.unwrap_or("platform"),
+            &mut *tx,
+            app_id.unwrap_or(flare_im_server_runtime::auth::management::DEPLOYMENT_SCOPE_APP),
             "hook_config",
             &row.0.to_string(),
             "configure",
         )
         .await
         .map_err(write_error)?;
-        bump_config_version(&mut tx, app_id)
+        bump_config_version(&mut *tx, app_id)
             .await
             .map_err(write_error)?;
-        tx.commit().await.map_err(write_error)?;
         Ok(row.0)
     }
 
@@ -304,9 +317,41 @@ impl PostgresHookConfigRepository {
         }
     }
 
+    pub(crate) async fn lookup_for_update(
+        tx: &mut sqlx::PgConnection,
+        scope: Option<&str>,
+        hook_id: &str,
+    ) -> Result<Option<(HookConfigRow, HookConfigItem)>> {
+        let row = if let Ok(id) = hook_id.parse::<i64>() {
+            sqlx::query_as::<_, HookConfigRow>("SELECT * FROM hook_configs WHERE id = $1 FOR UPDATE")
+                .bind(id).fetch_optional(tx).await
+        } else if let Some((kind, name)) = hook_id.split_once(':') {
+            sqlx::query_as::<_, HookConfigRow>(
+                "SELECT * FROM hook_configs WHERE app_id IS NOT DISTINCT FROM $1::text AND hook_type=$2 AND name=$3 FOR UPDATE",
+            ).bind(scope).bind(kind).bind(name).fetch_optional(tx).await
+        } else {
+            return Err(flare_im_server_runtime::flare_err!(
+                flare_im_server_runtime::error::ErrorCode::InvalidParameter,
+                "hook id must be a numeric id or a type and name"
+            ));
+        }.map_err(write_error)?;
+        row.map(|row| {
+            let item = row.clone().try_into()?;
+            Ok((row, item))
+        }).transpose()
+    }
+
     /// 这个类型、这个名字有没有被平台或部署占用：全局行（`app_id IS NULL`，停用的也算），或部署
     /// 摘要里的 Hook。
     pub async fn global_name_exists(&self, hook_type: &str, name: &str) -> Result<bool> {
+        Self::global_name_exists_on(&*self.pool, hook_type, name).await
+    }
+
+    pub(crate) async fn global_name_exists_on<'a>(
+        executor: impl sqlx::PgExecutor<'a>,
+        hook_type: &str,
+        name: &str,
+    ) -> Result<bool> {
         sqlx::query_scalar::<_, bool>(
             r#"
             SELECT EXISTS (
@@ -325,7 +370,7 @@ impl PostgresHookConfigRepository {
         )
         .bind(hook_type)
         .bind(name)
-        .fetch_one(&*self.pool)
+        .fetch_one(executor)
         .await
         .map_err(|e| {
             flare_im_server_runtime::error::FlareError::system(format!(
@@ -337,6 +382,17 @@ impl PostgresHookConfigRepository {
 
     /// 更新Hook配置
     pub async fn update(&self, hook_id: i64, hook_item: &HookConfigItem) -> Result<bool> {
+        let mut tx = self.pool.begin().await.map_err(write_error)?;
+        let result = Self::update_in(&mut tx, hook_id, hook_item).await?;
+        tx.commit().await.map_err(write_error)?;
+        Ok(result)
+    }
+
+    pub(crate) async fn update_in(
+        tx: &mut sqlx::PgConnection,
+        hook_id: i64,
+        hook_item: &HookConfigItem,
+    ) -> Result<bool> {
         let selector_json = serde_json::to_value(&hook_item.selector)
             .context("failed to serialize selector config")?;
         let transport_json = serde_json::to_value(&hook_item.transport)
@@ -350,7 +406,6 @@ impl PostgresHookConfigRepository {
             )
         };
 
-        let mut tx = self.pool.begin().await.map_err(write_error)?;
         let app = sqlx::query_scalar::<_, Option<String>>(
             r#"
             UPDATE hook_configs
@@ -384,25 +439,34 @@ impl PostgresHookConfigRepository {
 
         if let Some(app) = &app {
             flare_im_core_service_kit::audit_effects::durable::record(
-                &mut tx,
-                app.as_deref().unwrap_or("platform"),
+                &mut *tx,
+                app.as_deref().unwrap_or(flare_im_server_runtime::auth::management::DEPLOYMENT_SCOPE_APP),
                 "hook_config",
                 &hook_id.to_string(),
                 "update",
             )
             .await
             .map_err(write_error)?;
-            bump_config_version(&mut tx, app.as_deref())
+            bump_config_version(&mut *tx, app.as_deref())
                 .await
                 .map_err(write_error)?;
         }
-        tx.commit().await.map_err(write_error)?;
         Ok(app.is_some())
     }
 
     /// 更新Hook状态（启用/禁用）
     pub async fn update_enabled(&self, hook_id: i64, enabled: bool) -> Result<bool> {
         let mut tx = self.pool.begin().await.map_err(write_error)?;
+        let result = Self::update_enabled_in(&mut tx, hook_id, enabled).await?;
+        tx.commit().await.map_err(write_error)?;
+        Ok(result)
+    }
+
+    pub(crate) async fn update_enabled_in(
+        tx: &mut sqlx::PgConnection,
+        hook_id: i64,
+        enabled: bool,
+    ) -> Result<bool> {
         let current = sqlx::query_scalar::<_, bool>(
             "SELECT enabled FROM hook_configs WHERE id=$1 FOR UPDATE",
         )
@@ -411,8 +475,7 @@ impl PostgresHookConfigRepository {
         .await
         .map_err(write_error)?;
         if current == Some(enabled) {
-            tx.commit().await.map_err(write_error)?;
-            return Ok(true);
+                return Ok(true);
         }
         let app = sqlx::query_scalar::<_, Option<String>>(
             r#"
@@ -431,19 +494,18 @@ impl PostgresHookConfigRepository {
 
         if let Some(app) = &app {
             flare_im_core_service_kit::audit_effects::durable::record(
-                &mut tx,
-                app.as_deref().unwrap_or("platform"),
+                &mut *tx,
+                app.as_deref().unwrap_or(flare_im_server_runtime::auth::management::DEPLOYMENT_SCOPE_APP),
                 "hook_config",
                 &hook_id.to_string(),
                 if enabled { "enable" } else { "disable" },
             )
             .await
             .map_err(write_error)?;
-            bump_config_version(&mut tx, app.as_deref())
+            bump_config_version(&mut *tx, app.as_deref())
                 .await
                 .map_err(write_error)?;
         }
-        tx.commit().await.map_err(write_error)?;
         Ok(app.is_some())
     }
 
@@ -469,7 +531,7 @@ impl PostgresHookConfigRepository {
         if let Some(id) = id {
             flare_im_core_service_kit::audit_effects::durable::record(
                 &mut tx,
-                app_id.unwrap_or("platform"),
+                app_id.unwrap_or(flare_im_server_runtime::auth::management::DEPLOYMENT_SCOPE_APP),
                 "hook_config",
                 &id.to_string(),
                 "delete",
@@ -487,6 +549,15 @@ impl PostgresHookConfigRepository {
     /// Delete the immutable identity, not a name read before a concurrent rename/recreate.
     pub async fn delete_by_id(&self, hook_id: i64) -> Result<bool> {
         let mut tx = self.pool.begin().await.map_err(write_error)?;
+        let result = Self::delete_by_id_in(&mut tx, hook_id).await?;
+        tx.commit().await.map_err(write_error)?;
+        Ok(result)
+    }
+
+    pub(crate) async fn delete_by_id_in(
+        tx: &mut sqlx::PgConnection,
+        hook_id: i64,
+    ) -> Result<bool> {
         let app = sqlx::query_scalar::<_, Option<String>>(
             "DELETE FROM hook_configs WHERE id=$1 RETURNING app_id",
         )
@@ -496,19 +567,18 @@ impl PostgresHookConfigRepository {
         .map_err(write_error)?;
         if let Some(app) = &app {
             flare_im_core_service_kit::audit_effects::durable::record(
-                &mut tx,
-                app.as_deref().unwrap_or("platform"),
+                &mut *tx,
+                app.as_deref().unwrap_or(flare_im_server_runtime::auth::management::DEPLOYMENT_SCOPE_APP),
                 "hook_config",
                 &hook_id.to_string(),
                 "delete",
             )
             .await
             .map_err(write_error)?;
-            bump_config_version(&mut tx, app.as_deref())
+            bump_config_version(&mut *tx, app.as_deref())
                 .await
                 .map_err(write_error)?;
         }
-        tx.commit().await.map_err(write_error)?;
         Ok(app.is_some())
     }
 

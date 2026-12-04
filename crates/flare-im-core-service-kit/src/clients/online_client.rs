@@ -5,13 +5,11 @@ use sha2::{Digest, Sha256};
 use tonic::transport::Channel;
 
 use crate::clients::{Ctx, GrpcClients};
-use crate::staff_context::staff_context_request;
-use flare_grpc_proto::signaling::online::online_admin_service_client::OnlineAdminServiceClient;
 use flare_grpc_proto::signaling::online::online_service_client::OnlineServiceClient;
 use flare_grpc_proto::signaling::online::{
-    AdminGetUserPresenceRequest, AdminListUserDevicesRequest, BatchGetUserPresenceRequest,
+    BatchGetUserPresenceRequest,
     BatchGetUserPresenceResponse, GetDeviceRequest, GetDeviceResponse, GetUserPresenceRequest,
-    GetUserPresenceResponse, KickAppRequest, KickAppResponse, KickDeviceRequest,
+    GetUserPresenceResponse, KickDeviceRequest,
     KickDeviceResponse, ListUserDevicesRequest, ListUserDevicesResponse, LogoutRequest,
     LogoutResponse, SubscribeUserPresenceRequest,
 };
@@ -44,12 +42,10 @@ impl GrpcClients {
     }
 }
 
-/// Online 客户端。用户态方法带 Cell 签名上下文；管理员方法（`kick_*`、`admin_*`）只带
-/// admin-gateway 验过后原样转发的 Staff `x-flare-ctx`（`staff_token`），应用由 Online 从令牌里取。
+/// Online 客户端以用户在当前应用中的已验证身份调用。
 #[derive(Clone)]
 pub struct OnlineServiceClientWrapper {
     client: OnlineServiceClient<Channel>,
-    admin: OnlineAdminServiceClient<Channel>,
 }
 
 impl OnlineServiceClientWrapper {
@@ -61,59 +57,8 @@ impl OnlineServiceClientWrapper {
 
     pub fn from_channel(channel: Channel) -> Self {
         Self {
-            client: OnlineServiceClient::new(channel.clone()),
-            admin: OnlineAdminServiceClient::new(channel),
+            client: OnlineServiceClient::new(channel),
         }
-    }
-
-    /// 管理员踢设备：Online 要求 `core:users:kick` 的 Staff 上下文，且设备会话属于令牌应用。
-    pub async fn kick_device(
-        &mut self,
-        staff_token: &str,
-        request: KickDeviceRequest,
-    ) -> Result<KickDeviceResponse> {
-        let response = self
-            .client
-            .kick_device(staff_context_request(request, staff_token)?)
-            .await?;
-        Ok(response.into_inner())
-    }
-
-    /// 管理员踢出整个应用：Online 要求 `core:app:kick`，请求里的 `app_id` 必须等于令牌应用。
-    pub async fn kick_app(
-        &mut self,
-        staff_token: &str,
-        request: KickAppRequest,
-    ) -> Result<KickAppResponse> {
-        let response = self
-            .client
-            .kick_app(staff_context_request(request, staff_token)?)
-            .await?;
-        Ok(response.into_inner())
-    }
-
-    pub async fn admin_list_user_devices(
-        &mut self,
-        staff_token: &str,
-        request: AdminListUserDevicesRequest,
-    ) -> Result<ListUserDevicesResponse> {
-        let response = self
-            .admin
-            .admin_list_user_devices(staff_context_request(request, staff_token)?)
-            .await?;
-        Ok(response.into_inner())
-    }
-
-    pub async fn admin_get_user_presence(
-        &mut self,
-        staff_token: &str,
-        request: AdminGetUserPresenceRequest,
-    ) -> Result<GetUserPresenceResponse> {
-        let response = self
-            .admin
-            .admin_get_user_presence(staff_context_request(request, staff_token)?)
-            .await?;
-        Ok(response.into_inner())
     }
 
     pub async fn get_user_presence_with_ctx(

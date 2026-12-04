@@ -4,7 +4,7 @@ mod common;
 
 use axum::http::StatusCode;
 use common::*;
-use common::descriptor::{assert_conversation_context, conversation_route};
+use common::descriptor::{assert_descriptor_context, descriptor_permission};
 
 fn reason(body: &serde_json::Value) -> &str {
     body["reason"].as_str().unwrap_or_default()
@@ -25,7 +25,7 @@ async fn every_ops_route_requires_a_staff_context() {
         let extra = write_extra(method, path);
         let (status, body) = send(&h.router, request(method, path, None, extra)).await;
         assert_eq!(status, StatusCode::UNAUTHORIZED, "{method} {path}");
-        let missing = if conversation_route(method, path) { "UNAUTHENTICATED" } else { "UNAUTHORIZED" };
+        let missing = if descriptor_permission(method, path).is_some() { "UNAUTHENTICATED" } else { "UNAUTHORIZED" };
         assert_eq!(reason(&body), missing, "{method} {path}");
 
         // 格式不对的上下文与别的 Cell 密钥签的上下文同样是 401。
@@ -35,7 +35,7 @@ async fn every_ops_route_requires_a_staff_context() {
             assert_eq!(status, StatusCode::UNAUTHORIZED, "{method} {path}");
             assert_eq!(
                 reason(&body),
-                if conversation_route(method, path) { "UNAUTHENTICATED" } else { "ADMIN_STAFF_CONTEXT_INVALID" },
+                if descriptor_permission(method, path).is_some() { "UNAUTHENTICATED" } else { "ADMIN_STAFF_CONTEXT_INVALID" },
                 "{method} {path}"
             );
         }
@@ -49,12 +49,12 @@ async fn every_ops_route_rejects_another_routes_permission_code() {
     for (method, path) in OPS_ROUTES {
         let extra = write_extra(method, path);
         // 另一条路由的权限码，以及没有权限码的 Staff 上下文。
-        if conversation_route(method, path) {
+        if let Some(permission) = descriptor_permission(method, path) {
             let wrong = h.gateway.conversation_token(method, path, APP, "core:gateway:read");
             let (status, response) = send(&h.router, request(method, path, Some(&wrong), extra)).await;
             assert_eq!(status, StatusCode::FORBIDDEN, "{method} {path}");
             assert_eq!(reason(&response), "PERMISSION_DENIED", "{method} {path}");
-            let other_app = h.gateway.conversation_token(method, path, OTHER_APP, "core:conversations:read");
+            let other_app = h.gateway.conversation_token(method, path, OTHER_APP, &permission);
             let (status, response) = send(&h.router, request(method, path, Some(&other_app), extra)).await;
             assert_eq!(status, StatusCode::FORBIDDEN, "{method} {path}");
             assert_eq!(reason(&response), "ISSUER_SCOPE_DENIED", "{method} {path}");
@@ -81,46 +81,22 @@ async fn write_routes_require_audit_reason_and_idempotency() {
     assert_eq!(writes.len(), 3);
     for (method, path) in &writes {
         let token = h.gateway.token_for(method, path);
-        let without = |dropped: &[&str]| -> Vec<(&str, &str)> {
-            WRITE_HEADERS
-                .iter()
-                .copied()
-                .filter(|(name, _)| !dropped.contains(name))
-                .collect()
-        };
-        for dropped in [&["x-audit-reason"][..], &["idempotency-key"][..]] {
-            let headers = without(dropped);
-            let (status, body) =
-                send(&h.router, request(method, path, Some(&token), &headers)).await;
-            assert_eq!(status, StatusCode::FORBIDDEN, "{path} without {dropped:?}");
-            assert_eq!(reason(&body), "FORBIDDEN", "{path} without {dropped:?}");
+        for (header, error) in [
+            ("x-audit-reason", "AUDIT_REASON_REQUIRED"),
+            ("idempotency-key", "IDEMPOTENCY_KEY_REQUIRED"),
+        ] {
+            let mut headers: Vec<_> = WRITE_HEADERS.iter().copied()
+                .filter(|(name, _)| *name != header).collect();
+            headers.push(("x-request-id", "cannot-replace-idempotency-key"));
+            let (status, body) = send(&h.router, request(method, path, Some(&token), &headers)).await;
+            assert_eq!(status, StatusCode::BAD_REQUEST, "{path}: {body}");
+            assert_eq!(reason(&body), error, "{path}");
         }
     }
-    assert!(h.recorder.calls().is_empty(), "{:?}", h.recorder.calls());
-
-    // idempotency-key 与 x-request-id 任一即可；x-actor-id / x-app-id 不再需要，带了也不看。
-    for (method, path) in &writes {
-        let token = h.gateway.token_for(method, path);
-        let mut with_request_id: Vec<_> = WRITE_HEADERS
-            .iter()
-            .copied()
-            .filter(|(name, _)| *name != "idempotency-key")
-            .collect();
-        with_request_id.push(("x-request-id", "req-7"));
-        with_request_id.push(("x-actor-id", "someone-else"));
-        with_request_id.push(("x-app-id", OTHER_APP));
-        let (status, body) = send(
-            &h.router,
-            request(method, path, Some(&token), &with_request_id),
-        )
-        .await;
-        assert_eq!(status, StatusCode::OK, "{path} with x-request-id: {body}");
+    assert!(h.recorder.calls().is_empty());
+    for (method, path) in writes {
         let (status, body) = send(&h.router, admin_request(method, path, &h.gateway)).await;
-        assert_eq!(
-            status,
-            StatusCode::OK,
-            "{path} with idempotency-key: {body}"
-        );
+        assert_eq!(status, StatusCode::OK, "{path}: {body}");
     }
 }
 
@@ -150,8 +126,8 @@ async fn forged_identity_headers_never_reach_downstream() {
         let (status, body) = send(&h.router, request(method, path, Some(&token), &extra)).await;
         assert_eq!(status, StatusCode::OK, "{method} {path}: {body}");
         for call in h.recorder.calls() {
-            if conversation_route(method, path) {
-                assert_conversation_context(&call, &token);
+            if let Some(permission) = descriptor_permission(method, path) {
+                assert_descriptor_context(&call, &token, &permission);
             } else {
                 assert_eq!(call.signed_context, vec![token.clone()], "{method} {path}");
                 assert_forwarded_for_route(&call, &h.gateway, method, path);
@@ -193,8 +169,9 @@ async fn list_conversations_shape_and_paging() {
         calls[0].request,
         "cursor=c1:prev limit=20 include_deleted=true"
     );
-    assert_conversation_context(
+    assert_descriptor_context(
         &calls[0], &h.gateway.token_for("GET", "/api/v1/admin/conversations"),
+        "core:conversations:read",
     );
 
     // 服务应用缺省值和页大小上限，并拒绝负数。
@@ -380,27 +357,27 @@ async fn list_user_push_traces_shape() {
     .await;
     assert_eq!(status, StatusCode::OK, "{body}");
     let data = &body["data"];
-    assert_eq!(keys(data), sorted(&["userId", "traces"]));
-    assert_eq!(data["userId"], "u1");
+    assert_eq!(keys(data), sorted(&["user_id", "traces"]));
+    assert_eq!(data["user_id"], "u1");
     let trace = &data["traces"][0];
     assert_eq!(
         keys(trace),
-        sorted(&["traceKey", "conversationId", "firstAtMs", "entries"])
+        sorted(&["trace_key", "conversation_id", "first_at_ms", "entries"])
     );
-    assert_eq!(trace["traceKey"], "m-9");
-    assert_eq!(trace["conversationId"], "c1");
-    assert_eq!(trace["firstAtMs"], 1_700_000_000_000_i64);
+    assert_eq!(trace["trace_key"], "m-9");
+    assert_eq!(trace["conversation_id"], "c1");
+    assert_eq!(trace["first_at_ms"], 1_700_000_000_000_i64);
     let entry = &trace["entries"][0];
     assert_eq!(
         keys(entry),
-        sorted(&["atMs", "stage", "deviceId", "fields"])
+        sorted(&["at_ms", "stage", "device_id", "fields"])
     );
     assert_eq!(entry["stage"], "route");
     assert_eq!(entry["fields"]["state"], "parked");
     assert_eq!(trace["entries"][1]["stage"], "receipt");
     let calls = h.recorder.calls();
     assert_eq!(calls[0].method, "AdminQueryPushTrace");
-    assert_eq!(calls[0].request, "user_id=u1 message_id=- limit=20");
+    assert_eq!(calls[0].request, "user_id=u1 message_id=- limit=-");
 
     // 按消息查：消息 ID 原样（去空白）到达 Push Proxy；过期或不存在的消息是空列表。
     h.recorder.clear();
@@ -414,13 +391,13 @@ async fn list_user_push_traces_shape() {
     )
     .await;
     assert_eq!(status, StatusCode::OK, "{body}");
-    assert_eq!(body["data"]["traces"], serde_json::json!([]));
+    assert!(body["data"]["traces"].is_null());
     assert_eq!(
         h.recorder.calls()[0].request,
-        "user_id=u1 message_id=m-8 limit=50"
+        "user_id=u1 message_id=m-8 limit=500"
     );
 
-    // limit 小于 1 在网关就拒绝，不调下游。
+    // Push Proxy 拒绝显式的零条限制。
     h.recorder.clear();
     let (status, body) = send(
         &h.router,
@@ -432,8 +409,8 @@ async fn list_user_push_traces_shape() {
     )
     .await;
     assert_eq!(status, StatusCode::BAD_REQUEST, "{body}");
-    assert_eq!(reason(&body), "ADMIN_PAGE_LIMIT_INVALID");
-    assert!(h.recorder.calls().is_empty());
+    assert_eq!(reason(&body), "INVALID_ARGUMENT");
+    assert_eq!(h.recorder.calls().len(), 1);
 
     // 下游不可用：503，不回显下游文案。
     let (status, body) = send(
@@ -442,123 +419,37 @@ async fn list_user_push_traces_shape() {
     )
     .await;
     assert_eq!(status, StatusCode::SERVICE_UNAVAILABLE, "{body}");
-    assert_eq!(reason(&body), "ADMIN_UPSTREAM_UNAVAILABLE");
+    assert_eq!(reason(&body), "UNAVAILABLE");
     assert!(!body.to_string().contains("id-secret-1"));
 }
 
 #[tokio::test]
-async fn kick_user_kicks_every_listed_device() {
-    let h = harness(true).await;
-    let (status, body) = send(
-        &h.router,
-        admin_request("POST", "/api/v1/admin/users/u1/kick", &h.gateway),
-    )
-    .await;
-    assert_eq!(status, StatusCode::OK, "{body}");
-    let data = &body["data"];
-    assert_eq!(
-        keys(data),
-        sorted(&["user_id", "kicked", "already_offline"])
-    );
-    assert_eq!(data["kicked"], serde_json::json!(["d1"]));
-    assert_eq!(data["already_offline"], serde_json::json!(["d-gone"]));
-    let calls = h.recorder.calls();
-    let methods: Vec<_> = calls.iter().map(|c| c.method).collect();
-    assert_eq!(
-        methods,
-        ["AdminListUserDevices", "KickDevice", "KickDevice"]
-    );
-    // 审计原因原样作为踢线原因交给 Online。
-    assert_eq!(
-        calls[1].request,
-        "user_id=u1 device_id=d1 reason=incident-42 containment"
-    );
-    for call in &calls {
-        assert_forwarded_for_route(call, &h.gateway, "POST", "/api/v1/admin/users/u1/kick");
-    }
-
-    // 某台设备的会话属于别的应用：整个请求 403，不吞掉。
-    let (status, body) = send(
-        &h.router,
-        admin_request("POST", "/api/v1/admin/users/u-foreign/kick", &h.gateway),
-    )
-    .await;
-    assert_eq!(status, StatusCode::FORBIDDEN, "{body}");
-
-    // 没有在线设备：200，两份列表都为空。
-    let (status, body) = send(
-        &h.router,
-        admin_request("POST", "/api/v1/admin/users/nobody/kick", &h.gateway),
-    )
-    .await;
-    assert_eq!(status, StatusCode::OK);
-    assert_eq!(body["data"]["kicked"], serde_json::json!([]));
-}
-
-/// 整用户踢线经替身走完真实的码规则：网关转发的是路由码 `core:users:kick`，替身 Online 的
-/// `AdminListUserDevices` 与真实 Online 一样认读码与踢线码，`KickDevice` 只认踢线码；替身确实
-/// 把关（同一个踢线上下文查在线状态就是 PERMISSION_DENIED），所以两边的码再对不上会在这里失败。
-#[tokio::test]
-async fn whole_user_kick_passes_the_downstream_code_gates() {
+async fn kick_user_dispatches_one_command_in_the_signed_app() {
     let h = harness(true).await;
     let path = "/api/v1/admin/users/u1/kick";
     let token = h.gateway.token_for("POST", path);
-    let (status, body) = send(
-        &h.router,
-        request("POST", path, Some(&token), WRITE_HEADERS),
-    )
-    .await;
+    let (status, body) = send(&h.router, request("POST", path, Some(&token), WRITE_HEADERS)).await;
     assert_eq!(status, StatusCode::OK, "{body}");
     assert_eq!(body["data"]["kicked"], serde_json::json!(["d1"]));
     let calls = h.recorder.calls();
-    let methods: Vec<_> = calls.iter().map(|c| c.method).collect();
-    assert_eq!(
-        methods,
-        ["AdminListUserDevices", "KickDevice", "KickDevice"]
-    );
-    for call in &calls {
-        assert_eq!(call.signed_context, vec![token.clone()], "{}", call.method);
-        assert_forwarded_only_the_staff_context(call, &h.gateway, APP, "core:users:kick");
-    }
+    assert_eq!(calls.len(), 1);
+    assert_eq!(calls[0].method, "AdminKickUser");
+    assert_eq!(calls[0].request, "user_id=u1 reason=incident-42 containment");
+    assert_descriptor_context(&calls[0], &token, "core:users:kick");
 
-    // The stand-in Online gates like the real one: the kick context does not read presence,
-    // and a read context does not kick.
+    // The forwarded command assertion cannot read Online presence.
+    use flare_grpc_proto::signaling::online::{
+        AdminGetUserPresenceRequest, online_admin_service_client::OnlineAdminServiceClient,
+    };
     let channel = tonic::transport::Channel::from_shared(format!("http://{}", h.downstream))
-        .unwrap()
-        .connect_lazy();
-    let mut online =
-        flare_im_core_service_kit::clients::OnlineServiceClientWrapper::from_channel(channel);
-    let presence = online
-        .admin_get_user_presence(
-            &token,
-            flare_grpc_proto::signaling::online::AdminGetUserPresenceRequest {
-                user_id: "u1".to_string(),
-            },
-        )
-        .await
-        .unwrap_err();
-    assert_eq!(
-        presence.code(),
-        Some(flare_im_server_runtime::error::ErrorCode::PermissionDenied),
-        "{presence}"
-    );
-    let read = h.gateway.staff_token(EMPLOYEE, APP, "core:users:read");
-    let kick = online
-        .kick_device(
-            &read,
-            flare_grpc_proto::signaling::online::KickDeviceRequest {
-                user_id: "u1".to_string(),
-                device_id: "d1".to_string(),
-                reason: "probe".to_string(),
-            },
-        )
-        .await
-        .unwrap_err();
-    assert_eq!(
-        kick.code(),
-        Some(flare_im_server_runtime::error::ErrorCode::PermissionDenied),
-        "{kick}"
-    );
+        .unwrap().connect_lazy();
+    let mut forbidden_read = tonic::Request::new(AdminGetUserPresenceRequest {
+        user_id: "u1".into(),
+    });
+    forbidden_read.metadata_mut().insert("x-flare-ctx", calls[0].signed_context[0].parse().unwrap());
+    let error = OnlineAdminServiceClient::new(channel).admin_get_user_presence(forbidden_read)
+        .await.unwrap_err();
+    assert_eq!(error.code(), tonic::Code::PermissionDenied);
 }
 
 #[tokio::test]
@@ -602,38 +493,18 @@ async fn kick_all_targets_only_the_signed_application() {
     assert_eq!(data["app_id"], APP);
     assert_eq!(data["kicked"], 3);
     let calls = h.recorder.calls();
-    assert_eq!(calls[0].method, "KickApp");
+    assert_eq!(calls[0].method, "AdminKickApp");
     assert_eq!(
         calls[0].request,
         format!("app_id={APP} reason=incident-42 containment")
     );
 
-    // 另一应用的员工只能踢自己的应用：应用只取自签名。
     h.recorder.clear();
-    let other = h
-        .gateway
-        .token_for_app("POST", "/api/v1/admin/app/kick-all", OTHER_APP);
-    let mut extra = WRITE_HEADERS.to_vec();
-    extra.push(("x-request-id", "req-b"));
-    extra.push(("x-app-id", APP));
-    let (status, body) = send(
-        &h.router,
-        request("POST", "/api/v1/admin/app/kick-all", Some(&other), &extra),
-    )
-    .await;
-    assert_eq!(status, StatusCode::OK, "{body}");
-    assert_eq!(body["data"]["app_id"], OTHER_APP);
-    assert_eq!(
-        h.recorder.calls()[0].request,
-        format!("app_id={OTHER_APP} reason=incident-42 containment")
-    );
-    assert_eq!(h.recorder.calls()[0].signed_context, vec![other.clone()]);
-    assert_forwarded_only_the_staff_context(
-        &h.recorder.calls()[0],
-        &h.gateway,
-        OTHER_APP,
-        "core:app:kick",
-    );
+    let path = "/api/v1/admin/app/kick-all";
+    let other = h.gateway.token_for_app("POST", path, OTHER_APP);
+    let (status, body) = send(&h.router, request("POST", path, Some(&other), WRITE_HEADERS)).await;
+    assert_eq!(status, StatusCode::FORBIDDEN, "{body}");
+    assert!(h.recorder.calls().is_empty());
 }
 
 #[tokio::test]
@@ -661,7 +532,7 @@ async fn app_runtime_shape() {
         ])
     );
     assert_eq!(data["status"], "suspended");
-    assert_eq!(data["version"], 9);
+    assert_eq!(data["version"], "9");
     assert_eq!(data["settings_json"], r#"{"locale":"zh-CN"}"#);
     assert_eq!(
         keys(&data["quota"]),
@@ -733,7 +604,6 @@ async fn plugins_shape_and_filter() {
             "manifest_sha256",
             "declared_operations",
             "unverified",
-            "labels",
         ])
     );
     // 请求里的应用取自签名，不取自任何头或查询参数。
@@ -758,7 +628,7 @@ async fn capability_routes_answer_503_when_the_downstream_is_disabled() {
     ] {
         let (status, body) = send(&h.router, admin_request("GET", path, &h.gateway)).await;
         assert_eq!(status, StatusCode::SERVICE_UNAVAILABLE, "{path}");
-        assert_eq!(reason(&body), "ADMIN_CAPABILITY_DISABLED", "{path}");
+        assert_eq!(reason(&body), "UNAVAILABLE", "{path}");
     }
     // 其他 ADM-01 路由不受影响。
     let (status, _) = send(
@@ -786,14 +656,12 @@ async fn over_long_audit_headers_are_400_and_never_reach_downstream() {
             "idempotency-key",
             128,
         ),
-        ("POST", "/api/v1/admin/users/u1/kick", "x-request-id", 128),
         (
             "GET",
             "/api/v1/admin/users/u1/devices",
             "x-audit-reason",
             512,
         ),
-        ("GET", "/api/v1/admin/users/u1/devices", "x-request-id", 128),
     ];
     for (method, path, name, max) in cases {
         let too_long = "x".repeat(max + 1);
@@ -814,7 +682,8 @@ async fn over_long_audit_headers_are_400_and_never_reach_downstream() {
             StatusCode::BAD_REQUEST,
             "{method} {path} {name}: {body}"
         );
-        assert_eq!(reason(&body), "ADMIN_AUDIT_HEADER_TOO_LONG", "{name}");
+        let error = if name == "idempotency-key" { "INVALID_IDEMPOTENCY_KEY" } else { "INVALID_AUDIT_REASON" };
+        assert_eq!(reason(&body), error, "{name}");
         assert!(h.recorder.calls().is_empty(), "{method} {path} {name}");
     }
 
@@ -895,7 +764,7 @@ async fn the_audit_reason_is_percent_encoded_utf8() {
             assert_eq!(status, StatusCode::BAD_REQUEST, "{method} {path}: {body}");
             assert_eq!(
                 reason(&body),
-                "ADMIN_AUDIT_HEADER_TOO_LONG",
+                "INVALID_AUDIT_REASON",
                 "{method} {path}"
             );
         }
@@ -908,7 +777,7 @@ async fn the_audit_reason_is_percent_encoded_utf8() {
             );
             assert_eq!(
                 reason(&body),
-                "ADMIN_AUDIT_REASON_INVALID",
+                "INVALID_AUDIT_REASON",
                 "{method} {path} {malformed}"
             );
         }
@@ -916,17 +785,17 @@ async fn the_audit_reason_is_percent_encoded_utf8() {
         repeated.push(("x-audit-reason".to_string(), "second".to_string()));
         let (status, body) = send_with(method, path, repeated).await;
         assert_eq!(status, StatusCode::BAD_REQUEST, "{method} {path}: {body}");
-        assert_eq!(reason(&body), "ADMIN_AUDIT_REASON_INVALID");
+        assert_eq!(reason(&body), "DUPLICATE_HEADER");
     }
     assert!(h.recorder.calls().is_empty(), "{:?}", h.recorder.calls());
 
     // Blank once decoded is no reason: a write is refused as without one.
     let (status, body) = send_with("POST", kick, with_reason("%20%20")).await;
-    assert_eq!(status, StatusCode::FORBIDDEN, "{body}");
+    assert_eq!(status, StatusCode::BAD_REQUEST, "{body}");
     assert!(h.recorder.calls().is_empty());
 }
 
-/// 路径参数由共享路由表 `core_admin::resolve` 决定：百分号编码、空格、超过 128 字节或带 `/` 的
+/// 路径参数由共享网关的描述符绑定校验：百分号编码、空格、超过 128 字节或带 `/` 的
 /// 参数不是管理路由的参数，回类型化 404 `NOT_FOUND`，不回显取值，不调用下游。网关 admin 分区
 /// 用同一张表解析，这些请求在那一侧就已经是 404。
 #[tokio::test]
@@ -971,7 +840,7 @@ async fn invalid_path_parameters_are_typed_not_found_without_echo() {
         let (status, body) = send(&h.router, request(method, &path, Some(&token), extra)).await;
         assert_eq!(status, StatusCode::NOT_FOUND, "{method} {path}: {body}");
         assert_eq!(body["code"], 404, "{method} {path}: {body}");
-        let expected = if conversation_route(method, &pattern) { "ROUTE_NOT_FOUND" } else { "NOT_FOUND" };
+        let expected = if descriptor_permission(method, &pattern).is_some() { "ROUTE_NOT_FOUND" } else { "NOT_FOUND" };
         assert_eq!(reason(&body), expected, "{method} {path}: {body}");
         assert!(!body.to_string().contains("leak-marker-77"), "{body}");
     }

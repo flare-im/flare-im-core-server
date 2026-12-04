@@ -212,6 +212,12 @@ impl ApplicationBootstrap {
                 extension_verifier,
             );
 
+        let registry_management_service = tower::Layer::layer(
+            &context.registry_management_context,
+            flare_grpc_proto::capability::plugin_registry_admin_service_server::PluginRegistryAdminServiceServer::from_arc(
+                capability_grpc.clone(),
+            ).max_decoding_message_size(4 * 1024 * 1024),
+        );
         let package_service =
             flare_grpc_proto::capability::plugin_package_admin_service_server::PluginPackageAdminServiceServer::from_arc(
                 capability_grpc.clone(),
@@ -227,12 +233,18 @@ impl ApplicationBootstrap {
             .max_encoding_message_size(48 * 1024 * 1024),
         );
 
-        let capability_admin_service = ContextLayer::new().allow_missing().layer(
+        let capability_admin_service = tower::Layer::layer(
+            &context.capability_admin_context,
             flare_grpc_proto::capability::capability_admin_service_server::CapabilityAdminServiceServer::new(
                 capability_admin,
             ),
         );
-
+        let hook_management_service = tower::Layer::layer(
+            &context.hook_management_context,
+            flare_grpc_proto::capability::hook_management_service_server::HookManagementServiceServer::new(
+                context.hook_management,
+            ),
+        );
         let app_projection_service = app_projection.map(|server| {
             ContextLayer::new().allow_missing().layer(
                 flare_grpc_proto::control::app_projection_service_server::AppProjectionServiceServer::new(
@@ -260,6 +272,8 @@ impl ApplicationBootstrap {
             .add_optional_service(extension_plugin_unverified)
             .add_service(capability_service)
             .add_service(capability_admin_service)
+            .add_service(hook_management_service)
+            .add_service(registry_management_service)
             .add_service(package_service)
             .add_service(plugin_invocation_admin_service)
             .add_optional_service(plugin_resource_bridge.map(|bridge| flare_grpc_proto::capability::plugin_host_bridge_service_server::PluginHostBridgeServiceServer::new(bridge)

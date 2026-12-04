@@ -32,7 +32,7 @@ When the process is configured with **`database_url`**, the authorization / app 
 
 ### Plugin deployments
 
-The operator registers a deployment in Core's plugin registry (`/platform/plugin-registry/**`); a process never registers itself. `ListRegisteredPlugins` reads the application's authorized snapshot and is diagnostics only.
+The operator registers a deployment in Core's plugin registry (`/deployment/plugin-registry/**`); a process never registers itself. `ListRegisteredPlugins` reads the application's authorized snapshot and is diagnostics only.
 
 ### Plugin service calls (`plugin.service.dispatch`)
 
@@ -56,14 +56,13 @@ circuit breakers, time limits and execution records. This service is the control
 run hooks, so a Capability outage does not affect sending.
 
 Configuration lives in the `hook_configs` table (schema in `initial/schema.sql`). A row with a
-`app_id` belongs to that application, a row without one is a platform hook. Hooks in the
+`app_id` belongs to that application. A row without one is a deployment hook. Hooks in the
 deployment file are not here; Message Ingest writes a read-only summary of them to
 `hook_deployment_summary`.
 
-`CapabilityService.Administer` serves `flare.extension.v1.hook_config.*`: `create`, `get`, `list`,
-`update`, `delete`, `set_status`, `get_statistics`, `query_executions`, `test`, plus
-`flare.extension.v1.hook_point.list` and `hook_profile.list`. An empty `app_id` is the platform
-scope, for platform staff with `core:hooks:platform:write`. Each write bumps the scope in
+`HookManagementService` owns configuration, execution queries, statistics, catalog reads, and probe
+diagnostics. Deployment-scope operations require `core:hooks:deployment:write`. Each configuration
+write bumps the scope in
 `hook_config_versions` in the same transaction, under an advisory lock so versions follow commit
 order; Message Ingest polls it about once a second and reloads only what changed.
 

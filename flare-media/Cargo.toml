@@ -14,6 +14,7 @@ path = "src/main.rs"
 [dependencies]
 flare-im-server-runtime-config = { workspace = true }
 flare-im-server-runtime = { workspace = true, features = ["proto", "grpc", "discovery"] }
+flare-im-server-runtime-gateway = { path = "../../flare-im-server-runtime/flare-im-server-runtime-gateway" }
 flare-im-server-runtime-lifecycle = { workspace = true }
 flare-proto = { workspace = true }
 flare-grpc-proto = { workspace = true }
@@ -22,6 +23,7 @@ flare-im-core-service-kit = { workspace = true }
 flare-im-core-usage = { workspace = true }
 tokio = { workspace = true }
 tonic = { workspace = true }
+tower = { workspace = true }
 tracing = { workspace = true }
 tracing-subscriber = { workspace = true }
 serde = { workspace = true }
@@ -34,6 +36,7 @@ async-trait = { workspace = true }
 sqlx = { workspace = true }
 redis = { workspace = true }
 chrono = { workspace = true }
+prost = { workspace = true }
 prost-types = { workspace = true }
 aws-sdk-s3 = { workspace = true }
 aws-config = { workspace = true }

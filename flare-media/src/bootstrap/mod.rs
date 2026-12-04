@@ -63,6 +63,14 @@ impl ApplicationBootstrap {
         let grpc_metrics =
             flare_im_core_service_kit::metrics::GrpcMetricsLayer::new(service_name.clone());
         let handler = context.handler.clone();
+        let admin_context = flare_im_core_service_kit::staff_context::management_rpc_layer(
+            "flare.media.v1.MediaAdminService",
+            flare_im_core_service_kit::staff_context::management_rpc_verifier(verifier.key_set().clone()),
+        )?;
+
+        let inventory_service = crate::interface::grpc::authenticated_inventory_service(
+            handler.clone(), verifier.clone(),
+        )?;
 
         info!(
             address = %address,
@@ -87,6 +95,10 @@ impl ApplicationBootstrap {
         }
         let runtime =
             runtime.add_spawn_with_shutdown("media-grpc", move |shutdown_rx| async move {
+                let admin_service = tower::Layer::layer(
+                    &admin_context,
+                    flare_grpc_proto::media::media_admin_service_server::MediaAdminServiceServer::new(handler.clone()),
+                );
                 // 只接受 Cell 签名的内部上下文；未签名的网内调用方无法冒用任意应用。
                 let media_service =
                     crate::interface::grpc::authenticated_media_service(handler, verifier);
@@ -94,6 +106,8 @@ impl ApplicationBootstrap {
                 Server::builder()
                     .layer(grpc_metrics)
                     .add_service(media_service)
+                    .add_service(admin_service)
+                    .add_service(inventory_service)
                     .serve_with_shutdown(address_clone, async {
                         let _ = shutdown_rx.await;
                     })
@@ -163,7 +177,7 @@ async fn reclaim_round(media_service: &MediaService) {
 
 /// Media 缺少 Cell 公钥时拒绝启动，而不是退回无认证的 gRPC 入口。
 fn media_identity_verifier(section: &MediaSection) -> Result<SignedContextVerifier> {
-    flare_im_core_service_kit::staff_context::admin_staff_verifier_from_sources(
+    flare_im_core_service_kit::staff_context::required_internal_context_verifier(
         "Media",
         section
             .internal_ctx_public_keys
@@ -177,11 +191,11 @@ fn media_identity_verifier(section: &MediaSection) -> Result<SignedContextVerifi
 mod identity_startup_tests {
     #[test]
     fn missing_or_invalid_public_key_prevents_media_start() {
-        use flare_im_core_service_kit::staff_context::admin_staff_verifier_from_sources;
-        assert!(admin_staff_verifier_from_sources("Media", None, None).is_err());
-        assert!(admin_staff_verifier_from_sources("Media", None, Some("")).is_err());
+        use flare_im_core_service_kit::staff_context::required_internal_context_verifier;
+        assert!(required_internal_context_verifier("Media", None, None).is_err());
+        assert!(required_internal_context_verifier("Media", None, Some("")).is_err());
         assert!(
-            admin_staff_verifier_from_sources("Media", None, Some("not a public key")).is_err()
+            required_internal_context_verifier("Media", None, Some("not a public key")).is_err()
         );
     }
 }

@@ -10,6 +10,7 @@ use sqlx::PgPool;
 
 use crate::domain::aggregate::capability::{AppCapabilitySwitch, CapabilityError, Result};
 use crate::domain::ports::capability::CapabilityPolicyBackend;
+use crate::infrastructure::postgres_write::capability_switch::persist_switch;
 
 /// 基于 PostgreSQL 的 [`CapabilityPolicyBackend`]
 #[derive(Debug, Clone)]
@@ -170,32 +171,16 @@ impl CapabilityPolicyBackend for PostgresCapabilityPolicy {
     ) -> Result<()> {
         let app_id = normalize_app_id(app_id);
         let mut tx = self.pool.begin().await.map_err(write_error)?;
-        sqlx::query(
-            r#"
-            INSERT INTO public.capability_app_switches (app_id, capability_id, enabled, updated_at)
-            VALUES ($1, $2, $3, NOW())
-            ON CONFLICT (app_id, capability_id) DO UPDATE SET
-                enabled = EXCLUDED.enabled,
-                updated_at = NOW()
-            "#,
-        )
-        .bind(&app_id)
-        .bind(capability_id)
-        .bind(enabled)
-        .execute(&mut *tx)
-        .await
-        .map_err(write_error)?;
-        flare_im_core_service_kit::audit_effects::durable::record(
-            &mut tx,
-            &app_id,
-            "capability_switch",
-            capability_id,
-            if enabled { "enable" } else { "disable" },
-        )
-        .await
-        .map_err(write_error)?;
+        persist_switch(&mut tx, &app_id, capability_id, enabled).await.map_err(write_error)?;
         tx.commit().await.map_err(write_error)?;
         Ok(())
+    }
+
+    async fn set_staff_capability(
+        &self,
+        command: flare_im_core_capability_core::ports::StaffCapabilitySwitch<'_>,
+    ) -> flare_im_server_runtime::error::Result<bool> {
+        crate::infrastructure::postgres_write::capability_switch::set_staff_switch(&self.pool, command).await
     }
 
     async fn list_app_switches(&self, app_id: &str) -> Result<Vec<AppCapabilitySwitch>> {

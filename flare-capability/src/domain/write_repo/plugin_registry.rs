@@ -3,7 +3,7 @@
 use crate::domain::aggregate::plugin::{
     AppPluginState, DeploymentFilter, DeploymentRegistration, DesiredAppState, DevRegistered,
     DevRelease, NewPluginVersion, PluginAssetContent, PluginDeploymentRecord, PluginVersion,
-    PluginVersionDetail, ReconcileRow, RegistryResult, RuntimePatch, VersionFilter, VersionKey,
+    PluginVersionDetail, PresentedAppState, ReconcileRow, RegistryResult, RuntimePatch, VersionFilter, VersionKey,
     VersionStateChange, WebBundleApproval, WebBundleAttachment, WebBundleFilter, WebBundleRef,
 };
 use crate::domain::ports::plugin_package::{PackageReference, RegistrationEvidence};
@@ -14,8 +14,41 @@ use std::sync::Arc;
 /// binding of the last row.
 pub type ReconcileCursor = (i64, String, String);
 
+pub enum RegistryStaffWrite {
+    VersionState { plugin_id: String, version: String, change: VersionStateChange },
+    RegisterDeployment(DeploymentRegistration),
+    PutConfig(DesiredAppState),
+    RegisterDevelopment(Box<DevRelease>),
+    FlagDevelopment { app_id: String, enabled: bool },
+}
+
+pub struct RegistryStaffEvidence {
+    pub scope: String,
+    pub actor: String,
+    pub request_id: String,
+    pub reason: String,
+    pub key: String,
+    pub fingerprint: [u8; 32],
+}
+
+#[derive(serde::Serialize, serde::Deserialize)]
+pub enum RegistryStaffOutcome {
+    Version(PluginVersion),
+    Deployment(PluginDeploymentRecord),
+    State(Box<PresentedAppState>),
+    Development(DevRegistered),
+    Completed,
+}
+
 #[async_trait::async_trait]
 pub trait PluginRegistryRepository: Send + Sync {
+    async fn staff_write(
+        &self,
+        command: RegistryStaffWrite,
+        evidence: RegistryStaffEvidence,
+    ) -> RegistryResult<RegistryStaffOutcome>;
+
+
     /// Stores a verified package; the same digest again answers `created = false`. Refuses another
     /// publisher's plugin id, another digest for a version, and a namespace another plugin holds.
     async fn register_version(

@@ -53,7 +53,6 @@ impl ApplicationBootstrap {
     ) -> Result<()> {
         use flare_grpc_proto::push::push_admin_service_server::PushAdminServiceServer;
         use flare_grpc_proto::push::push_service_server::PushServiceServer;
-        use flare_im_server_runtime::middleware::ContextLayer;
         use tonic::transport::Server;
 
         let address = runtime_plan.address;
@@ -62,17 +61,15 @@ impl ApplicationBootstrap {
             flare_im_core_service_kit::metrics::GrpcMetricsLayer::new(service_name.clone());
         let handler = context.handler.clone();
         let admin_handler = context.admin_handler.clone();
+        let admin_context = context.admin_context;
         let address_clone = address;
 
         let runtime = runtime_plan.service_runtime().add_spawn_with_shutdown(
             "push-proxy-grpc",
             move |shutdown_rx| async move {
                 let svc = SignedContextLayer::new(verifier).layer(PushServiceServer::new(handler));
-                // 管理员入口不走内部工作负载的签名层：handler 自己按 Staff 上下文验签（与 Online 的
-                // OnlineAdminService 相同）。
-                let admin_svc = ContextLayer::new()
-                    .allow_missing()
-                    .layer(PushAdminServiceServer::new(admin_handler));
+                let admin_svc =
+                    tower::Layer::layer(&admin_context, PushAdminServiceServer::new(admin_handler));
 
                 Server::builder()
                     .layer(grpc_metrics)

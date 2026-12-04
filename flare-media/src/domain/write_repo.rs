@@ -5,7 +5,7 @@ use std::sync::Arc;
 use chrono::{DateTime, Utc};
 use flare_im_server_runtime::{context::Context, error::Result};
 
-use crate::domain::{MediaAssetStatus, MediaFileMetadata, MediaReference};
+use crate::domain::{MediaAssetStatus, MediaFileMetadata, MediaReference, StaffMediaCommand};
 
 /// 媒体元数据存储仓储接口
 ///
@@ -27,6 +27,39 @@ pub trait MediaMetadataStore: Send + Sync {
     async fn has_read_grant(&self, _ctx: &Context, _file_id: &str, _user: &str) -> Result<bool> {
         Ok(false)
     }
+    async fn replace_staff_read_grants(
+        &self, _ctx: &Context, _file_id: &str, _users: &[String], _command: &StaffMediaCommand,
+    ) -> Result<()> {
+        Err(staff_store_unavailable())
+    }
+
+    /// Commits a stable work plan before starting a command with external effects.
+    async fn staff_command_plan(
+        &self, _command: &StaffMediaCommand, _plan: Vec<u8>,
+    ) -> Result<Vec<u8>> {
+        Err(staff_store_unavailable())
+    }
+
+    async fn staff_command_receipt(&self, _command: &StaffMediaCommand) -> Result<Option<Vec<u8>>> {
+        Err(staff_store_unavailable())
+    }
+
+    async fn save_staff_upload(
+        &self, _ctx: &Context, _metadata: &MediaFileMetadata, _command: &StaffMediaCommand,
+    ) -> Result<()> {
+        Err(staff_store_unavailable())
+    }
+
+    async fn claim_staff_orphan(
+        &self, _ctx: &Context, _file_id: &str, _before: DateTime<Utc>, _job: &str,
+    ) -> Result<Option<Box<dyn OrphanAssetClaim>>> {
+        Err(staff_store_unavailable())
+    }
+
+    async fn staff_cleanup_completed(&self, _app: &str, _job: &str, _file: &str) -> Result<bool> {
+        Err(staff_store_unavailable())
+    }
+
     /// Registered asset index only, file_id keyset order. Fetch limit+1 for continuation.
     async fn list_registered(
         &self,
@@ -80,6 +113,13 @@ pub trait MediaMetadataStore: Send + Sync {
         status: MediaAssetStatus,
         grace_expires_at: Option<DateTime<Utc>>,
     ) -> Result<()>;
+}
+
+fn staff_store_unavailable() -> flare_im_server_runtime::error::FlareError {
+    flare_im_server_runtime::flare_err!(
+        flare_im_server_runtime::error::ErrorCode::ServiceUnavailable,
+        "media command store unavailable"
+    )
 }
 
 /// 一次尚未提交的孤儿认领；持有期间资产行对引用创建保持锁定。

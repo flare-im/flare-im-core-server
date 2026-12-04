@@ -1275,6 +1275,16 @@ CREATE INDEX core_audit_outbox_pending ON core_audit_outbox(next_at,event_id) WH
 CREATE INDEX core_audit_outbox_delivered ON core_audit_outbox(delivered_at) WHERE delivered_at IS NOT NULL;
 
 -- Final initialization input. Application read grants, never bucket/IAM ACLs.
+-- Completion is committed with each orphaned asset's deletion and evidence.
+CREATE TABLE media_staff_cleanup_completed (
+    app_id text NOT NULL,
+    job_id uuid NOT NULL,
+    file_id text NOT NULL,
+    expires_at timestamptz NOT NULL DEFAULT now() + interval '7 days',
+    PRIMARY KEY (app_id, job_id, file_id)
+);
+CREATE INDEX media_staff_cleanup_expiry ON media_staff_cleanup_completed(expires_at);
+
 CREATE TABLE media_read_grants (
     app_id TEXT NOT NULL,
     file_id TEXT NOT NULL,

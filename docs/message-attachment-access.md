@@ -23,15 +23,15 @@ codes enter this path. File, image/image-group, video/cover and audio are generi
 communication types. Forwarded/rich-document references are not inferred from
 untrusted embedded IDs; a future provenance contract must cover those explicitly.
 
-Console inspection uses the existing message-detail GET with optional
-`attachment_id`. The Core admin boundary requires the original verified Staff
-assertion for `core:messages:read` in one concrete application. The ID must occur
-in that message's projected typed attachments. Media independently forwards the
-same Staff assertion to Reader's admin search for that exact conversation/sequence,
-then checks the persisted sender/owner and content visibility again. It does not
-impersonate a User or reuse the owner's/public-object/grant shortcut. Expired,
-purged, hidden and recalled messages cannot authorize this path. Presigned URLs
-last at most 60 seconds; Console accepts HTTPS only. Message responses are no-store.
+Storage Reader serves message detail at `GET /api/v1/admin/messages/{message_id}`.
+When an operator opens or downloads an attachment, the client requests
+`GET /api/v1/admin/messages/{message_id}/attachments/{attachment_id}` from Media.
+Media requires verified Staff permission `core:messages:read` in one concrete
+application. It forwards the signed context to Storage Reader to check that exact
+message ID, then checks the persisted sender against the file owner and verifies
+the typed attachment ID and content visibility. Expired, purged, hidden and
+recalled messages cannot authorize this path. Presigned HTTPS URLs last at most 60
+seconds. Message detail and attachment access responses use `Cache-Control: no-store`.
 
 The Console's readable body is plain text plus typed attachment metadata, never
 HTML, opaque payloads or sender-supplied URLs. Its media modal and download helper

@@ -1,7 +1,7 @@
 //! 媒体 gRPC 入站请求到应用命令、查询与领域类型的转换。
 
 use flare_grpc_proto::media::{
-    AccessControlEntry, GetFileUrlRequest, InitiateDirectUploadRequest, ListObjectsRequest,
+    AccessControlEntry, GetFileUrlRequest, InitiateDirectUploadRequest,
     ProcessImageRequest, ProcessVideoRequest, UploadFileMetadata, UploadedPartInfo,
 };
 use flare_im_server_runtime::error::{ErrorCode, Result};
@@ -98,16 +98,6 @@ pub(super) fn acl_read_users(entries: Vec<AccessControlEntry>) -> Result<Vec<Str
 }
 
 /// 对象清单只支持前缀和文件游标；返回（游标，每页条数）。
-pub(super) fn inventory_page(request: &ListObjectsRequest) -> Result<(String, i32)> {
-    if !request.filters.is_empty() || !request.sort.is_empty() {
-        return Err(flare_im_server_runtime::flare_err!(
-            ErrorCode::InvalidParameter,
-            "media inventory only supports prefix and file cursor"
-        ));
-    }
-    let page = request.pagination.clone().unwrap_or_default();
-    Ok((page.cursor, page.limit))
-}
 
 impl TryFrom<ProcessImageRequest> for ProcessMediaCommand {
     type Error = flare_im_server_runtime::error::FlareError;

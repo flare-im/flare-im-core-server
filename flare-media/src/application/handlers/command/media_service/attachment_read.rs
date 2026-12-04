@@ -3,9 +3,7 @@ use crate::domain::aggregate::{require_app, require_owner};
 use flare_proto::common::{Message, MessageStatus, message_content::Content};
 
 impl MediaService {
-    /// A bounded renewal of a private attachment already sent by its owner.
-    /// No durable grant is created: Reader rechecks the original verified User
-    /// or message-inspecting Staff identity on every request.
+    /// Presentation under the verified user's application media policy.
     pub async fn create_message_presigned_url(
         &self,
         ctx: &Context,
@@ -14,21 +12,7 @@ impl MediaService {
         conversation_id: &str,
         message_seq: i64,
     ) -> Result<PresignedUrl> {
-        let staff = ctx.actor().is_some_and(|actor| {
-            actor.actor_type == flare_im_server_runtime::context::ActorType::Staff
-        });
-        if staff {
-            flare_im_server_runtime::require_staff_permission(ctx, "core:messages:read").map_err(
-                |_| {
-                    flare_im_server_runtime::flare_err!(
-                        ErrorCode::PermissionDenied,
-                        "message inspection permission required"
-                    )
-                },
-            )?;
-        } else {
-            require_owner(ctx)?;
-        }
+        require_owner(ctx)?;
         if conversation_id.is_empty()
             || conversation_id.len() > 128
             || conversation_id.trim() != conversation_id
@@ -40,37 +24,43 @@ impl MediaService {
             ));
         }
         let metadata = self.load_scoped_metadata(ctx, file_id).await?;
-        // The User branch already required a verified IM identity and loaded
-        // this application's metadata. Its presentation policy needs no owner,
-        // read-grant, or conversation Reader check. Staff still uses the exact
-        // permission-checked message inspection path below.
-        if !staff {
-            return self
-                .presign_authorized_metadata(ctx, &metadata, expires_in)
-                .await;
+        self.presign_authorized_metadata(ctx, &metadata, expires_in).await
+    }
+
+    pub async fn resolve_staff_message_attachment(
+        &self,
+        ctx: &Context,
+        message_id: &str,
+        file_id: &str,
+    ) -> Result<PresignedUrl> {
+        const ACCESS_TTL_SECONDS: i64 = 60;
+        flare_im_server_runtime::require_staff_permission(ctx, "core:messages:read")
+            .map_err(|_| flare_im_server_runtime::flare_err!(
+                ErrorCode::PermissionDenied,
+                "message inspection permission required"
+            ))?;
+        if [message_id, file_id].into_iter().any(|id| id.is_empty() || id.len() > 128 || id != id.trim()) {
+            return Err(flare_im_server_runtime::flare_err!(
+                ErrorCode::InvalidParameter,
+                "invalid message attachment reference"
+            ));
         }
+        let metadata = self.load_scoped_metadata(ctx, file_id).await?;
         let reader = self.message_reader.as_ref().ok_or_else(|| {
             flare_im_server_runtime::flare_err!(
                 ErrorCode::ServiceUnavailable,
                 "message attachment reader unavailable"
             )
         })?;
-        let message = reader
-            .read_visible_message(ctx, conversation_id, message_seq)
-            .await?;
+        let message = reader.read_staff_message(ctx, message_id).await?;
         if !message.as_ref().is_some_and(|message| {
-            owns_visible_attachment(message, &metadata, conversation_id, message_seq)
+            owns_visible_attachment(message, &metadata, message_id)
         }) {
             return Err(flare_im_server_runtime::flare_err!(
                 ErrorCode::PermissionDenied,
                 "message attachment is not readable"
             ));
         }
-        let ttl = if expires_in > 0 {
-            expires_in.min(60)
-        } else {
-            60
-        };
         // Never fall back to an unsigned direct/CDN URL on this new recipient
         // path. Short object capabilities are renewed from authoritative reads.
         let repository = self
@@ -86,9 +76,9 @@ impl MediaService {
                 )
             })?;
         let url = repository
-            .presign_object(metadata.storage_path().unwrap_or(file_id), ttl)
+            .presign_object(metadata.storage_path().unwrap_or(file_id), ACCESS_TTL_SECONDS)
             .await?;
-        if !is_absolute_http_url(&url) {
+        if !url.starts_with("https://") || !is_absolute_http_url(&url) {
             return Err(flare_im_server_runtime::flare_err!(
                 ErrorCode::ServiceUnavailable,
                 "signed attachment URL unavailable"
@@ -99,19 +89,15 @@ impl MediaService {
         Ok(PresignedUrl {
             url,
             cdn_url: String::new(),
-            expires_at: Utc::now() + Duration::seconds(ttl),
+            expires_at: Utc::now() + Duration::seconds(ACCESS_TTL_SECONDS),
         })
     }
 }
 
-fn owns_visible_attachment(
-    message: &Message,
-    media: &MediaFileMetadata,
-    conversation: &str,
-    seq: i64,
-) -> bool {
-    if message.conversation_id != conversation
-        || message.conversation_seq != seq as u64
+fn owns_visible_attachment(message: &Message, media: &MediaFileMetadata, message_id: &str) -> bool {
+    if message.server_id != message_id
+        || message.conversation_id.is_empty()
+        || message.conversation_seq == 0
         || media.owner_id.as_deref().filter(|id| !id.is_empty()) != Some(message.sender_id.as_str())
         || !matches!(
             MessageStatus::try_from(message.status),
@@ -176,6 +162,7 @@ mod tests {
             ..Default::default()
         };
         let message = Message {
+            server_id: "message-1".into(),
             conversation_id: "chat-1".into(),
             conversation_seq: 7,
             sender_id: "alice".into(),
@@ -193,26 +180,25 @@ mod tests {
     #[test]
     fn only_owner_sent_exact_typed_attachment_is_authority() {
         let (message, media) = fixture();
-        assert!(owns_visible_attachment(&message, &media, "chat-1", 7));
-        assert!(!owns_visible_attachment(&message, &media, "other-chat", 7));
-        assert!(!owns_visible_attachment(&message, &media, "chat-1", 8));
+        assert!(owns_visible_attachment(&message, &media, "message-1"));
+        assert!(!owns_visible_attachment(&message, &media, "different-message"));
         let mut forged = message.clone();
         forged.sender_id = "bob".into();
-        assert!(!owns_visible_attachment(&forged, &media, "chat-1", 7));
+        assert!(!owns_visible_attachment(&forged, &media, "message-1"));
         forged.sender_id = "alice".into();
         forged.status = MessageStatus::Recalled as i32;
-        assert!(!owns_visible_attachment(&forged, &media, "chat-1", 7));
+        assert!(!owns_visible_attachment(&forged, &media, "message-1"));
         forged.status = MessageStatus::Sent as i32;
         forged.content = None;
-        assert!(!owns_visible_attachment(&forged, &media, "chat-1", 7));
+        assert!(!owns_visible_attachment(&forged, &media, "message-1"));
         let mut other = media.clone();
         other.file_id = "another-file".into();
-        assert!(!owns_visible_attachment(&message, &other, "chat-1", 7));
+        assert!(!owns_visible_attachment(&message, &other, "message-1"));
         let mut expired = message.clone();
         expired.retention_state = Some(flare_proto::common::MessageRetentionState {
             lifecycle: flare_proto::common::MessageRetentionLifecycle::Expired as i32,
             ..Default::default()
         });
-        assert!(!owns_visible_attachment(&expired, &media, "chat-1", 7));
+        assert!(!owns_visible_attachment(&expired, &media, "message-1"));
     }
 }

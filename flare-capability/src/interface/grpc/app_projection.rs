@@ -2,7 +2,7 @@
 //!
 //! - `UpsertApp`：校验 → 按 version 幂等写 `apps`；旧版本返回 `accepted=false`。
 //! - `GetVersions`：对账；核不消费功能开关投影，`features_version` 恒为 0。
-//! - `UpsertFeatureFlags`：核只有能力开关（`CapabilityService.SetAppCapabilitySwitch`），返回 `Unimplemented`。
+//! - `UpsertFeatureFlags`：核只有能力开关（`CapabilityAdminService.SetAppCapabilitySwitch`），返回 `Unimplemented`。
 //!
 //! - `UpsertPlugins`：按 version 幂等替换插件授权投影；接受更新的版本后发应用通知
 //!   `flare.plugin.catalog`，在线客户端据此刷新插件目录。
@@ -255,7 +255,7 @@ impl<R: AppProjectionRepository + 'static> AppProjectionService for AppProjectio
             actor.require_app(app_id)?;
         }
         Err(Status::unimplemented(
-            "flare-im-core does not consume feature flag projections; core capability switches go through CapabilityService.SetAppCapabilitySwitch",
+            "flare-im-core does not consume feature flag projections; core capability switches go through CapabilityAdminService.SetAppCapabilitySwitch",
         ))
     }
 

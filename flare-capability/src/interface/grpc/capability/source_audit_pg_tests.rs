@@ -1,24 +1,20 @@
 //! Functional owner tests in a fresh nonce PG database. No existing store, migrations,
 //! running services, broker, HTTP/gRPC transport or full-stack acceptance is implied.
-use super::{CapabilityGrpcServer, CapabilityInvocationMetrics};
 use crate::application::handlers::command::plugin_route_book::PluginRouteBook;
-use crate::infrastructure::adapters::capability::CapabilityExtensionRegistry;
-use crate::infrastructure::adapters::capability_runtime_config::CapabilityRuntimeConfig;
 use crate::infrastructure::postgres_read::capability_policy::PostgresCapabilityPolicy;
 use crate::infrastructure::postgres_write::hook_config::PostgresHookConfigRepository;
-use crate::interface::grpc::HookServiceServer;
+use crate::interface::grpc::{HookManagementGrpcServer, HookServiceServer};
 use ed25519_dalek::{
     SigningKey,
-    pkcs8::{EncodePrivateKey, EncodePublicKey},
+    pkcs8::{EncodePrivateKey},
 };
-use flare_grpc_proto::capability::{capability_service_server::CapabilityService, *};
+use flare_grpc_proto::capability::{hook_management_service_server::HookManagementService, *};
 use flare_im_core_service_kit::audit_effects::durable::{EvidencePublisher, StaffAudit, drain_one};
 use flare_im_server_runtime::{
-    SignedActorType, SignedContextIdentity, SignedContextSigner, SignedContextVerifier,
-    auth::core_admin::{PLATFORM_SCOPE_APP, permission::HOOKS_PLATFORM_WRITE},
+    SignedActorType, SignedContextIdentity, SignedContextSigner,
+    auth::management::{DEPLOYMENT_SCOPE_APP, permission::HOOKS_DEPLOYMENT_WRITE},
     context::{Context, Ctx},
 };
-use prost::Message;
 use sqlx::{
     ConnectOptions, PgPool,
     postgres::{PgConnectOptions, PgPoolOptions},
@@ -34,69 +30,40 @@ use std::{
 };
 use tonic::{Code, Request};
 
-fn keys() -> (SignedContextSigner, SignedContextVerifier) {
-    let key = SigningKey::from_bytes(&[92; 32]);
-    (
-        SignedContextSigner::from_private_key(
-            key.to_pkcs8_pem(Default::default()).unwrap().as_str(),
-        )
-        .unwrap()
-        .with_kid("gateway")
-        .unwrap(),
-        SignedContextVerifier::from_public_key(
-            &key.verifying_key()
-                .to_public_key_pem(Default::default())
-                .unwrap(),
-        )
-        .unwrap()
-        .require_staff_kid(["gateway"]),
-    )
-}
-fn request<T>(body: T, app: &str, permission: &str) -> Request<T> {
-    let (signer, _) = keys();
-    let token = signer
-        .sign(
-            &SignedContextIdentity::new(
-                SignedActorType::Staff,
-                "employee",
-                app,
-                "signed-owner-request",
-            )
-            .with_staff_grant(None, Some(permission.into()), 1),
-        )
-        .unwrap();
+fn request<T>(body: T, app: &str, permission: &str, key: &str) -> Request<T> {
+    let private = SigningKey::from_bytes(&[92; 32]).to_pkcs8_pem(Default::default()).unwrap();
+    let (signer, verifier) = SignedContextSigner::local_pair(
+        &private, flare_im_server_runtime::auth::kid::ADMIN_GATEWAY,
+    ).unwrap();
+    let token = signer.sign(&SignedContextIdentity::new(
+        SignedActorType::Staff, "employee", if app == DEPLOYMENT_SCOPE_APP { "" } else { app }, "signed-owner-request",
+    ).with_staff_grant(None, Some(permission.into()), 1)
+        .with_reason("audit test")).unwrap();
     let mut request = Request::new(body);
     flare_im_server_runtime::set_signed_context_token(&mut request, &token).unwrap();
+    let context = flare_im_server_runtime::grpc::middleware::signed_context::verify_signed_context_metadata(
+        request.metadata(), &verifier,
+    ).unwrap();
+    request.metadata_mut().remove("x-flare-ctx");
+    request.metadata_mut().insert("idempotency-key", key.parse().unwrap());
+    request.extensions_mut().insert(context);
     request
 }
-fn hook(operation: &str, body: impl Message) -> GenericRequest {
-    GenericRequest {
-        operation: format!("flare.extension.v1.hook_config.{operation}"),
-        request_id: "untrusted-payload-id".into(),
-        payload: Some(prost_types::Any {
-            type_url: String::new(),
-            value: body.encode_to_vec(),
+
+fn create(name: &str) -> CreateManagedHookRequest {
+    CreateManagedHookRequest {
+        name: name.into(),
+        hook_type: "pre_send".into(),
+        transport: Some(HookTransportInput {
+            r#type: "webhook".into(),
+            endpoint: "http://127.0.0.1:9/hook".into(),
+            timeout_ms: 500,
+            ..Default::default()
         }),
         ..Default::default()
     }
 }
-fn create(name: &str) -> GenericRequest {
-    hook(
-        "create",
-        // Application hooks cannot be created yet; the owner path is exercised on platform hooks.
-        CreateHookConfigRequest {
-            name: name.into(),
-            hook_type: "pre_send".into(),
-            transport: Some(HookTransport {
-                r#type: "webhook".into(),
-                endpoint: "http://127.0.0.1:9/hook".into(),
-                timeout_ms: 500,
-                ..Default::default()
-            }),
-            ..Default::default()
-        },
-    )
-}
+
 async fn database<F, Fut>(work: F)
 where
     F: FnOnce(Arc<PgPool>, String) -> Fut + Send + 'static,
@@ -141,6 +108,10 @@ where
                 .await
                 .unwrap();
         }
+        sqlx::raw_sql(flare_im_server_runtime::storage::command_idempotency::TABLE_DDL)
+            .execute(&*run)
+            .await
+            .unwrap();
         work(run, url).await;
     })
     .await;
@@ -153,31 +124,6 @@ where
     if let Err(error) = outcome {
         std::panic::resume_unwind(error.into_panic());
     }
-}
-async fn server(pool: Arc<PgPool>, url: &str) -> CapabilityGrpcServer {
-    let repository = Arc::new(PostgresHookConfigRepository::new(url).await.unwrap());
-    let governance = Arc::new(HookServiceServer::new(repository));
-    let runtime = CapabilityRuntimeConfig {
-        max_payload_json_bytes: 1024,
-        dispatch_timeout: Duration::from_secs(1),
-        dispatch_max_per_minute: None,
-        plugin_call_timeout: Duration::from_millis(10),
-    };
-    let (_, verifier) = keys();
-    CapabilityGrpcServer::new(
-        CapabilityExtensionRegistry::new(),
-        Arc::new(PostgresCapabilityPolicy::new(pool.clone())),
-        Arc::new(runtime),
-        None,
-        None,
-        Arc::new(CapabilityInvocationMetrics::default()),
-        Some(governance),
-        Arc::new(PluginRouteBook::new().with_plugin_invocation(Arc::new(
-            crate::infrastructure::adapters::plugin_invocation_grpc::PluginInvocationGrpcAdapter::default(),
-        ))),
-        Some(verifier.clone()),
-        Some(verifier),
-    )
 }
 async fn effects(pool: &PgPool) -> Vec<serde_json::Value> {
     sqlx::query_scalar::<_, String>("SELECT payload::text FROM core_audit_outbox ORDER BY event_id")
@@ -225,111 +171,66 @@ async fn atomic_failure<T, E>(pool: &PgPool, work: impl Future<Output = Result<T
 #[ignore = "requires explicit owned-test FLARE_CORE_FUNCTIONAL_PG_ADMIN_URL"]
 async fn normal_staff_rpc_writes_commit_source_evidence_and_tail_failures_roll_back() {
     database(|pool, url| async move {
-        let server = server(pool.clone(), &url).await;
-        let created = server
-            .administer(request(create("first"), PLATFORM_SCOPE_APP, HOOKS_PLATFORM_WRITE))
-            .await
-            .unwrap()
-            .into_inner();
-        assert_eq!(created.request_id, "signed-owner-request");
-        let id = CreateHookConfigResponse::decode(created.payload.unwrap().value.as_slice())
-            .unwrap()
-            .config
-            .unwrap()
-            .hook_id;
-        atomic_failure(
-            &pool,
-            server.administer(request(create("rejected"), PLATFORM_SCOPE_APP, HOOKS_PLATFORM_WRITE)),
-        )
-        .await;
-        let update = || {
-            request(
-                hook(
-                    "update",
-                    UpdateHookConfigRequest {
-                        hook_id: id.clone(),
-                        name: "renamed".into(),
-                        ..Default::default()
-                    },
-                ),
-                PLATFORM_SCOPE_APP,
-                HOOKS_PLATFORM_WRITE,
-            )
-        };
-        atomic_failure(&pool, server.administer(update())).await;
-        server.administer(update()).await.unwrap();
+        let repository = Arc::new(PostgresHookConfigRepository::new(&url).await.unwrap());
+        let server = HookManagementGrpcServer::new(Some(Arc::new(HookServiceServer::new(repository.clone()))), Some(repository));
+        let create_request = |name| request(
+            create(name), DEPLOYMENT_SCOPE_APP, HOOKS_DEPLOYMENT_WRITE, "create-once",
+        );
+        let input = server.create_hook(create_request("first")).await.unwrap().into_inner();
+        assert_eq!(server.create_hook(create_request("first")).await.unwrap().into_inner(), input);
+        assert_eq!(server.create_hook(create_request("changed")).await.unwrap_err().code(), Code::AlreadyExists);
+        let id = input.hook.unwrap().hook_id;
+        atomic_failure(&pool, server.create_hook(request(
+            create("rejected"), DEPLOYMENT_SCOPE_APP, HOOKS_DEPLOYMENT_WRITE, "failure",
+        ))).await;
+        let update = || request(UpdateManagedHookRequest {
+            hook_id: id.clone(), name: "renamed".into(), ..Default::default()
+        }, DEPLOYMENT_SCOPE_APP, HOOKS_DEPLOYMENT_WRITE, "update-once");
+        atomic_failure(&pool, server.update_hook(update())).await;
+        server.update_hook(update()).await.unwrap();
         let stored: String = sqlx::query_scalar("SELECT name FROM hook_configs WHERE id=$1")
             .bind(id.parse::<i64>().unwrap())
-            .fetch_one(&*pool)
-            .await
-            .unwrap();
+            .fetch_one(&*pool).await.unwrap();
         assert_eq!(stored, "renamed");
-        let status = || {
-            request(
-                hook(
-                    "set_status",
-                    SetHookStatusRequest {
-                        hook_id: id.clone(),
-                        enabled: false,
-                    },
-                ),
-                PLATFORM_SCOPE_APP,
-                HOOKS_PLATFORM_WRITE,
-            )
-        };
-        atomic_failure(&pool, server.administer(status())).await;
-        server.administer(status()).await.unwrap();
+        let status = || request(SetManagedHookStatusRequest {
+            hook_id: id.clone(), enabled: Some(false),
+        }, DEPLOYMENT_SCOPE_APP, HOOKS_DEPLOYMENT_WRITE, "status-once");
+        atomic_failure(&pool, server.set_hook_status(status())).await;
+        server.set_hook_status(status()).await.unwrap();
         let count = effects(&pool).await.len();
-        server.administer(status()).await.unwrap();
-        assert_eq!(
-            effects(&pool).await.len(),
-            count,
-            "unchanged status is not another committed effect"
-        );
+        server.set_hook_status(status()).await.unwrap();
+        assert_eq!(effects(&pool).await.len(), count);
         let before = facts(&pool).await;
-        let denied = server
-            .administer(request(
-                hook(
-                    "delete",
-                    DeleteHookConfigRequest {
-                        hook_id: id.clone(),
-                    },
-                ),
-                "app-b",
-                "core:hooks:write",
-            ))
-            .await
-            .unwrap_err();
+        let denied = server.delete_hook(request(
+            ManagedHookId { hook_id: id.clone() }, "app-b", "core:hooks:write", "delete-once",
+        )).await.unwrap_err();
         assert_eq!(denied.code(), Code::PermissionDenied);
         assert!(before == facts(&pool).await);
-        let remove = || {
-            request(
-                hook(
-                    "delete",
-                    DeleteHookConfigRequest {
-                        hook_id: id.clone(),
-                    },
-                ),
-                PLATFORM_SCOPE_APP,
-                HOOKS_PLATFORM_WRITE,
-            )
-        };
-        atomic_failure(&pool, server.administer(remove())).await;
-        server.administer(remove()).await.unwrap();
+        let remove = || request(
+            ManagedHookId { hook_id: id.clone() }, DEPLOYMENT_SCOPE_APP, HOOKS_DEPLOYMENT_WRITE, "delete-once",
+        );
+        atomic_failure(&pool, server.delete_hook(remove())).await;
+        let deleted = server.delete_hook(remove()).await.unwrap().into_inner();
+        assert_eq!(server.delete_hook(remove()).await.unwrap().into_inner(), deleted);
 
-        let switch = || {
-            request(
-                SetAppCapabilitySwitchRequest {
-                    app_id: "app-a".into(),
-                    capability_id: "example.poll".into(),
-                    enabled: true,
-                },
-                "app-a",
-                "core:capabilities:write",
-            )
-        };
-        atomic_failure(&pool, server.set_app_capability_switch(switch())).await;
-        server.set_app_capability_switch(switch()).await.unwrap();
+        use crate::interface::grpc::CapabilityAdminGrpcServer;
+        use crate::infrastructure::postgres_write::app_projection::PostgresAppProjectionRepository;
+        use flare_grpc_proto::capability::capability_admin_service_server::CapabilityAdminService;
+        let admin = CapabilityAdminGrpcServer::<PostgresAppProjectionRepository>::new(
+            Arc::new(PostgresCapabilityPolicy::new(pool.clone())),
+            None,
+            Arc::new(PluginRouteBook::default()),
+        );
+        let switch = || request(
+            AdminCapabilitySwitchRequest { capability_id: "example.poll".into(), enabled: Some(true) },
+            "app-a", "core:capabilities:write", "switch-once",
+        );
+        atomic_failure(&pool, admin.set_app_capability_switch(switch())).await;
+        admin.set_app_capability_switch(switch()).await.unwrap();
+        admin.set_app_capability_switch(switch()).await.unwrap();
+        let mut changed = switch();
+        changed.get_mut().enabled = Some(false);
+        assert_eq!(admin.set_app_capability_switch(changed).await.unwrap_err().code(), Code::AlreadyExists);
 
         let rows = effects(&pool).await;
         assert_eq!(rows.len(), 5);
@@ -340,7 +241,7 @@ async fn normal_staff_rpc_writes_commit_source_evidence_and_tail_failures_roll_b
             assert_eq!(row["source"], "flare-capability");
             assert_eq!(row["outcome"], "committed");
             let (scope, permission) = match row["aggregate"].as_str().unwrap() {
-                "hook_config" => (PLATFORM_SCOPE_APP, HOOKS_PLATFORM_WRITE),
+                "hook_config" => (DEPLOYMENT_SCOPE_APP, HOOKS_DEPLOYMENT_WRITE),
                 "capability_switch" => ("app-a", "core:capabilities:write"),
                 _ => panic!("unexpected owner aggregate"),
             };
@@ -363,7 +264,7 @@ async fn normal_staff_rpc_writes_commit_source_evidence_and_tail_failures_roll_b
         // Deliberately corrupt this private fixture's selector inside the source insert.
         sqlx::raw_sql("CREATE FUNCTION broken_selector() RETURNS trigger LANGUAGE plpgsql AS $$ BEGIN NEW.selector_config = '{\"apps\":5}'::jsonb; RETURN NEW; END $$; CREATE TRIGGER broken_selector BEFORE INSERT ON hook_configs FOR EACH ROW EXECUTE FUNCTION broken_selector()")
             .execute(&*pool).await.unwrap();
-        server.administer(request(create("reload-error"), PLATFORM_SCOPE_APP, HOOKS_PLATFORM_WRITE)).await.unwrap();
+        server.create_hook(request(create("reload-error"), DEPLOYMENT_SCOPE_APP, HOOKS_DEPLOYMENT_WRITE, "reload-test")).await.unwrap();
         let committed: bool = sqlx::query_scalar("SELECT EXISTS(SELECT 1 FROM hook_configs WHERE app_id IS NULL AND name='reload-error')").fetch_one(&*pool).await.unwrap();
         assert!(committed);
         assert_eq!(effects(&pool).await.len(), 6, "the five writes above and this one");
@@ -399,10 +300,9 @@ impl EvidencePublisher for Publisher {
 #[ignore = "requires explicit owned-test FLARE_CORE_FUNCTIONAL_PG_ADMIN_URL"]
 async fn source_scope_and_queue_survive_failure_cancellation_and_retry_without_identity_drift() {
     database(|pool, _url| async move {
-        let carrier = request((), "app-a", "core:hooks:write");
-        let staff = flare_im_core_service_kit::staff_context::verify_staff_metadata(
-            carrier.metadata(),
-            &keys().1,
+        let carrier = request((), "app-a", "core:hooks:write", "audit-read");
+        let staff = flare_im_core_service_kit::staff_context::management_staff(
+            &carrier,
             "core:hooks:write",
         )
         .unwrap();

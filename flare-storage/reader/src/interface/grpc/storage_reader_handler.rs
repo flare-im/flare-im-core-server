@@ -1,3 +1,7 @@
+mod admin_messages;
+mod admin_service;
+mod message_body;
+
 use std::sync::Arc;
 
 use chrono::{TimeZone, Utc};
@@ -27,10 +31,10 @@ use flare_im_core_contracts::seq::extract_seq_from_message;
 use flare_im_core_service_kit::audit_effects::durable::StaffAudit;
 use flare_im_core_service_kit::discovery::GrpcChannelResolver;
 use flare_im_core_service_kit::roster_policy::{check_channels, trusted_internal_reader};
-use flare_im_core_service_kit::staff_context::{VerifiedStaff, require_staff};
+use flare_im_core_service_kit::staff_context::{VerifiedStaff, management_app_staff, require_staff};
 use flare_im_core_service_kit::trusted_integration::TrustedIntegrationPrincipals;
 use flare_im_server_runtime::SignedContextVerifier;
-use flare_im_server_runtime::auth::core_admin::permission::{MESSAGES_EXPORT, MESSAGES_READ};
+use flare_im_server_runtime::auth::management::permission::{MESSAGES_EXPORT, MESSAGES_READ};
 use flare_im_server_runtime::context::keys;
 use flare_im_server_runtime::extract_ctx_from_request_opt;
 use flare_im_server_runtime::{SignedActorType, VerifiedContext};
@@ -41,7 +45,7 @@ where
     M: MessageStorage + Send + Sync + Clone + 'static,
 {
     query_handler: Arc<MessageStorageQueryHandler<M>>,
-    /// 验 admin-gateway 原样转发的 Staff `x-flare-ctx`（Cell 公钥集，Staff 钉死 `kid=gateway`）。
+    /// 验内部消息定位调用方的上下文。Staff 使用 Core 管理网关专用公钥。
     /// 没有配置时管理检索一律 UNAUTHENTICATED。
     staff_verifier: Option<SignedContextVerifier>,
     /// 验会话头读的 `x-flare-ctx`（Cell 公钥集）。没有配置时会话头读一律 UNAUTHENTICATED。
@@ -203,11 +207,22 @@ where
         request: &Request<T>,
         permission: &str,
     ) -> Result<flare_im_server_runtime::context::Ctx, Status> {
-        let verifier = self
-            .staff_verifier
-            .as_ref()
-            .ok_or_else(|| Status::unauthenticated("staff context verifier not configured"))?;
-        let staff = require_staff(request, verifier, permission)?;
+        let already_verified = request
+            .extensions()
+            .get::<flare_im_server_runtime::context::Ctx>()
+            .and_then(|ctx| ctx.get_data::<VerifiedContext>())
+            .and_then(VerifiedContext::claims)
+            .is_some();
+        let staff = if already_verified {
+            management_app_staff(request, permission)?
+        } else {
+            // The internal message lookup verifies its directly signed caller.
+            let verifier = self
+                .staff_verifier
+                .as_ref()
+                .ok_or_else(|| Status::unauthenticated("staff context verifier not configured"))?;
+            require_staff(request, verifier, permission)?
+        };
         Ok(admin_context(request.metadata(), &staff))
     }
 
@@ -635,6 +650,7 @@ fn message_write_ledger_entry_to_proto(
 fn message_export_task_draft(
     ctx: &flare_im_core_contracts::Ctx,
     req: ExportMessagesRequest,
+    idempotency_key: &str,
 ) -> Result<MessageExportTaskDraft, Status> {
     let app_id = ctx
         .app_id()
@@ -672,14 +688,7 @@ fn message_export_task_draft(
         .collect();
     let request_id = ctx.request_id().to_string();
     let trace_id = ctx.trace_id().to_string();
-    let task_id = stable_export_task_id(
-        &app_id,
-        conversation_id,
-        start_time,
-        end_time,
-        &filters,
-        &request_id,
-    );
+    let task_id = stable_export_task_id(&app_id, ctx.user_id().unwrap_or_default(), idempotency_key);
 
     Ok(MessageExportTaskDraft {
         task_id,
@@ -694,29 +703,13 @@ fn message_export_task_draft(
     })
 }
 
-fn stable_export_task_id(
-    app_id: &str,
-    conversation_id: &str,
-    start_time: i64,
-    end_time: i64,
-    filters: &[ExportFilter],
-    request_id: &str,
-) -> String {
+fn stable_export_task_id(app_id: &str, staff_id: &str, idempotency_key: &str) -> String {
     let mut hasher = Sha256::new();
     hasher.update(app_id.as_bytes());
     hasher.update(b"\0");
-    hasher.update(conversation_id.as_bytes());
+    hasher.update(staff_id.as_bytes());
     hasher.update(b"\0");
-    hasher.update(start_time.to_be_bytes());
-    hasher.update(end_time.to_be_bytes());
-    hasher.update(b"\0");
-    hasher.update(
-        serde_json::to_string(filters)
-            .unwrap_or_default()
-            .as_bytes(),
-    );
-    hasher.update(b"\0");
-    hasher.update(request_id.as_bytes());
+    hasher.update(idempotency_key.as_bytes());
     let digest = hasher.finalize();
     format!("export_{:x}", &digest)[..32].to_string()
 }
@@ -928,64 +921,6 @@ where
         }
     }
 
-    async fn search_messages(
-        &self,
-        request: Request<SearchMessagesRequest>,
-    ) -> Result<Response<SearchMessagesResponse>, Status> {
-        let ctx = self.admin_ctx(&request, MESSAGES_READ)?;
-
-        let req = request.into_inner();
-
-        // 解析时间范围
-        let (start_time, end_time) = if let Some(time_range) = &req.time_range {
-            let start = time_range
-                .start_time
-                .as_ref()
-                .and_then(|ts| Utc.timestamp_millis_opt(*ts).single());
-            let end = time_range
-                .end_time
-                .as_ref()
-                .and_then(|ts| Utc.timestamp_millis_opt(*ts).single());
-            (start, end)
-        } else {
-            (None, None)
-        };
-
-        let query = SearchMessagesQuery {
-            filters: req
-                .filters
-                .iter()
-                .map(filter_expression_from_proto)
-                .collect(),
-            start_time: start_time.map(|dt| dt.timestamp()).unwrap_or(0),
-            end_time: end_time.map(|dt| dt.timestamp()).unwrap_or(0),
-            limit: req.pagination.as_ref().map(|p| p.limit).unwrap_or(200),
-        };
-
-        match self.query_handler.handle_search_messages(&ctx, query).await {
-            Ok(messages) => {
-                // 转换消息为 proto 类型
-                let proto_messages: Vec<flare_proto::Message> = messages
-                    .into_iter()
-                    .map(|msg| message_to_proto(&msg))
-                    .collect();
-
-                let pagination = req.pagination.clone().map(|mut p| {
-                    p.has_more = proto_messages.len() as i32 >= p.limit;
-                    p
-                });
-                Ok(Response::new(SearchMessagesResponse {
-                    messages: proto_messages,
-                    pagination,
-                }))
-            }
-            Err(err) => {
-                error!(error = ?err, "Failed to search messages");
-                Err(storage_failure(&err, StorageRead::Listing))
-            }
-        }
-    }
-
     async fn get_message(
         &self,
         request: Request<GetMessageRequest>,
@@ -1036,121 +971,6 @@ where
             // 以前读失败时回空列表，调用方分不清「没有标签」与「存储故障」。
             Err(err) => {
                 error!(error = ?err, "Failed to list message tags");
-                Err(storage_failure(&err, StorageRead::Listing))
-            }
-        }
-    }
-
-    async fn export_messages(
-        &self,
-        request: Request<ExportMessagesRequest>,
-    ) -> Result<Response<ExportMessagesResponse>, Status> {
-        let ctx = self.admin_ctx(&request, MESSAGES_EXPORT)?;
-        let draft = message_export_task_draft(&ctx, request.into_inner())?;
-
-        match self
-            .query_handler
-            .storage()
-            .create_message_export_task(&ctx, draft)
-            .staff_audit(&ctx, "storage-reader")
-            .await
-        {
-            Ok(export_task_id) => Ok(Response::new(ExportMessagesResponse { export_task_id })),
-            Err(err) => {
-                error!(error = ?err, "create message export task failed");
-                Err(storage_failure(&err, StorageRead::Listing))
-            }
-        }
-    }
-
-    async fn query_message_events(
-        &self,
-        request: Request<QueryMessageEventsRequest>,
-    ) -> Result<Response<QueryMessageEventsResponse>, Status> {
-        let ctx = self.admin_ctx(&request, MESSAGES_READ)?;
-        let req = request.into_inner();
-        if req.message_id.trim().is_empty() {
-            return Err(Status::invalid_argument("message_id is required"));
-        }
-
-        let limit = message_event_limit(req.pagination.as_ref());
-        let offset = message_event_offset(req.pagination.as_ref());
-        let event_type_filter = message_event_type_filter(&req.event_types)?;
-        let event_type_filter = event_type_filter.as_deref();
-
-        match self
-            .query_handler
-            .storage()
-            .query_message_events(&ctx, &req.message_id, event_type_filter, limit, offset)
-            .await
-        {
-            Ok((events, has_more)) => {
-                let event_count = events.len() as i64;
-                let next_cursor = if has_more {
-                    (offset + event_count).to_string()
-                } else {
-                    String::new()
-                };
-                let previous_cursor = req
-                    .pagination
-                    .as_ref()
-                    .map(|pagination| pagination.cursor.clone())
-                    .unwrap_or_default();
-                Ok(Response::new(QueryMessageEventsResponse {
-                    events: events.iter().map(event_to_proto_or_default).collect(),
-                    pagination: Some(flare_proto::common::Pagination {
-                        cursor: next_cursor,
-                        limit,
-                        has_more,
-                        previous_cursor,
-                        total_size: 0,
-                    }),
-                }))
-            }
-            Err(err) => {
-                error!(error = ?err, message_id = %req.message_id, "query_message_events failed");
-                Err(storage_failure(&err, StorageRead::Lookup))
-            }
-        }
-    }
-
-    async fn query_message_write_ledger(
-        &self,
-        request: Request<QueryMessageWriteLedgerRequest>,
-    ) -> Result<Response<QueryMessageWriteLedgerResponse>, Status> {
-        let ctx = self.admin_ctx(&request, MESSAGES_READ)?;
-        let req = request.into_inner();
-        let offset = message_write_ledger_offset(req.pagination.as_ref());
-        let query = message_write_ledger_query(&ctx, req)?;
-
-        match self
-            .query_handler
-            .handle_query_message_write_ledger(&ctx, query.clone())
-            .await
-        {
-            Ok((entries, has_more)) => {
-                let entry_count = entries.len() as i64;
-                let next_cursor = if has_more {
-                    (offset + entry_count).to_string()
-                } else {
-                    String::new()
-                };
-                Ok(Response::new(QueryMessageWriteLedgerResponse {
-                    entries: entries
-                        .into_iter()
-                        .map(message_write_ledger_entry_to_proto)
-                        .collect(),
-                    pagination: Some(flare_proto::common::Pagination {
-                        cursor: next_cursor,
-                        limit: query.limit as i32,
-                        has_more,
-                        previous_cursor: offset.to_string(),
-                        total_size: entry_count,
-                    }),
-                }))
-            }
-            Err(err) => {
-                error!(error = ?err, app_id = %query.app_id, "query_message_write_ledger failed");
                 Err(storage_failure(&err, StorageRead::Listing))
             }
         }

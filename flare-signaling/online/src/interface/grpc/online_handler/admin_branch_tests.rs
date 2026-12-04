@@ -9,7 +9,7 @@ use ed25519_dalek::pkcs8::{EncodePrivateKey, EncodePublicKey};
 use flare_im_core_service_kit::control_auth::{
     CORE_PROJECTION_AUDIENCE, fixtures::ISSUER as TEST_ISSUER, fixtures::PROJECTION_SUBJECT as TEST_PROJECTOR, fixtures::SCHEDULER_SUBJECT,
 };
-use flare_im_server_runtime::auth::{KeySet, kid};
+use flare_im_server_runtime::auth::kid;
 use flare_im_server_runtime::context::Context;
 use flare_im_server_runtime::error::Result as FlareResult;
 use flare_im_server_runtime::{SignedContextIdentity, SignedContextSigner};
@@ -40,7 +40,9 @@ use crate::domain::ports::presence::PresenceChangeEvent;
 use crate::domain::ports::push_binding::{
     BindingRevocation, BindingRevocationReason, BindingRevocationSink,
 };
-use crate::domain::write_repo::EvictedConnection;
+use crate::domain::write_repo::{
+    EvictedConnection, staff_kick::{KickPlan, KickTarget, PhysicalKick, StaffKick},
+};
 
 /// 按 (app, user) 分桶的会话存储；实现管理员分支与设备状态上报会走到的读写。
 #[derive(Default)]
@@ -159,6 +161,39 @@ impl ConversationRepository for AppSessions {
     }
     async fn touch_connection(&self, _: &str, _: &ConnectionId, _: &UserId) -> FlareResult<()> {
         Ok(())
+    }
+
+    async fn plan_staff_kick(&self, command: &StaffKick<'_>) -> FlareResult<KickPlan> {
+        let view = self.sessions.lock().unwrap();
+        let mut targets = Vec::new();
+        for ((app, user), sessions) in &*view {
+            if app != command.app {
+                continue;
+            }
+            for session in sessions {
+                let device = session.device_id().as_str();
+                let selected = match command.target {
+                    KickTarget::App => true,
+                    KickTarget::User { user: expected } => user == expected,
+                    KickTarget::Device { user: expected, device: selected } => user == expected && device == selected,
+                };
+                if selected {
+                    targets.push(PhysicalKick {
+                        command_id: serde_json::to_string(&(app, user, session.id().as_str())).unwrap(),
+                        user: user.clone(),
+                        device: device.into(),
+                    });
+                }
+            }
+        }
+        Ok(KickPlan { targets, cutoff_ms: chrono::Utc::now().timestamp_millis() })
+    }
+
+    async fn confirm_staff_kick(&self, id: &str) -> FlareResult<bool> {
+        let (app, user, connection): (String, String, String) = serde_json::from_str(id).unwrap();
+        self.remove_connection_for_kick(&app, &ConnectionId::from_string(connection).unwrap(),
+            &UserId::new(user).unwrap(), "DEVICE_KICKED").await?;
+        Ok(true)
     }
 
     async fn remove_connection_for_kick(
@@ -347,12 +382,6 @@ fn handler_revoking(
 ) -> Handler {
     let control =
         with_key.then(|| flare_im_core_service_kit::control_auth::fixtures::verifier(&pem(PLATFORM_KEY).1).unwrap());
-    let staff = with_key.then(|| {
-        let mut keys = KeySet::empty();
-        keys.insert(kid::GATEWAY, &pem(GATEWAY_KEY).1).unwrap();
-        keys.insert(kid::HOOK, &pem(HOOK_KEY).1).unwrap();
-        SignedContextVerifier::from_key_set(keys).require_staff_kid([kid::GATEWAY])
-    });
     OnlineHandler::new(
         Arc::new(OnlineCommandHandler::new(
             Arc::new(
@@ -374,7 +403,6 @@ fn handler_revoking(
         Arc::new(OnlinePresenceWatcherHandler::new(Arc::new(NoWatcher))),
     )
     .with_control_verifier(control)
-    .with_staff_verifier(staff)
     .with_trusted_integrations(TrustedIntegrationPrincipals::parse(INTEGRATION))
 }
 
@@ -411,7 +439,8 @@ fn staff_token(seed: [u8; 32], key_id: &str, app: &str, permission: &str) -> Str
         .unwrap()
         .sign(
             &SignedContextIdentity::new(SignedActorType::Staff, "employee-1", app, "req-1")
-                .with_staff_grant(Some("tenant-1".into()), Some(permission.into()), 2),
+                .with_staff_grant(Some("tenant-1".into()), Some(permission.into()), 2)
+                .with_reason("operator request"),
         )
         .unwrap()
 }
@@ -424,12 +453,18 @@ fn with_ctx<T>(payload: T, token: &str) -> Request<T> {
     request
 }
 
-/// 网关 admin 分区签的 Staff 上下文，带 `permission`。
+fn verified_admin<T>(payload: T, token: &str) -> Request<T> {
+    let (_, verifier) = SignedContextSigner::local_pair(&pem(GATEWAY_KEY).0, kid::ADMIN_GATEWAY).unwrap();
+    let mut request = with_ctx(payload, token);
+    let ctx = verify_signed_context_metadata(request.metadata(), &verifier).unwrap();
+    request.metadata_mut().remove("x-flare-ctx");
+    request.metadata_mut().insert("idempotency-key", "req-test".parse().unwrap());
+    request.extensions_mut().insert(ctx);
+    request
+}
+
 fn staff<T>(payload: T, app: &str, permission: &str) -> Request<T> {
-    with_ctx(
-        payload,
-        &staff_token(GATEWAY_KEY, kid::GATEWAY, app, permission),
-    )
+    verified_admin(payload, &staff_token(GATEWAY_KEY, kid::ADMIN_GATEWAY, app, permission))
 }
 
 fn admin<T>(payload: T, app: &str) -> Request<T> {
@@ -448,7 +483,7 @@ fn presence_req(user: &str) -> AdminGetUserPresenceRequest {
     }
 }
 
-fn device_ids(response: ListUserDevicesResponse) -> Vec<String> {
+fn device_ids(response: AdminUserDevices) -> Vec<String> {
     let mut ids: Vec<_> = response.devices.into_iter().map(|d| d.device_id).collect();
     ids.sort();
     ids

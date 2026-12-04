@@ -40,6 +40,10 @@ impl UploadSessionStore for FallbackUploadSessionStore {
         Ok(())
     }
 
+    async fn create_staff_session(&self, session: &UploadSession) -> Result<bool> {
+        self.primary.create_staff_session(session).await
+    }
+
     async fn get_session(&self, upload_id: &str) -> Result<Option<UploadSession>> {
         match self.primary.get_session(upload_id).await {
             Ok(Some(session)) => Ok(Some(session)),

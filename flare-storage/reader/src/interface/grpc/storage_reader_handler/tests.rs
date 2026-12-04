@@ -121,7 +121,7 @@ fn message_event_type_filter_rejects_unknown_values() {
 fn message_export_task_draft_rejects_unbounded_request() {
     let ctx = Arc::new(Context::with_request_id("req-export").with_app_id("app-a"));
 
-    let status = message_export_task_draft(&ctx, ExportMessagesRequest::default())
+    let status = message_export_task_draft(&ctx, ExportMessagesRequest::default(), "export-key")
         .expect_err("bounded export request is required");
 
     assert_eq!(status.code(), tonic::Code::InvalidArgument);
@@ -139,8 +139,8 @@ fn message_export_task_draft_uses_stable_request_identity() {
         filters: Vec::new(),
     };
 
-    let first = message_export_task_draft(&ctx, request.clone()).expect("first draft");
-    let second = message_export_task_draft(&ctx, request).expect("second draft");
+    let first = message_export_task_draft(&ctx, request.clone(), "export-key").expect("first draft");
+    let second = message_export_task_draft(&ctx, request, "export-key").expect("second draft");
 
     assert_eq!(first.task_id, second.task_id);
     assert!(first.task_id.starts_with("export_"));
@@ -321,7 +321,7 @@ async fn codes_of(
                     ..Default::default()
                 },
                 entries,
-            ))
+            ), "export-key")
             .await
             .unwrap_err()
             .code(),

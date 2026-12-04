@@ -66,6 +66,43 @@ impl MediaCommandHandler {
             .await
     }
 
+    pub async fn handle_staff_initiate_upload(
+        &self, ctx: &Context, purpose: crate::domain::MediaPurpose, file_name: &str,
+        mime_type: &str, file_size: i64, command: &crate::domain::StaffMediaCommand,
+    ) -> Result<DirectUploadSessionState> {
+        self.domain_service.staff_initiate_upload(ctx, purpose, file_name, mime_type, file_size, command).await
+    }
+
+    pub async fn handle_staff_commit_upload(
+        &self, ctx: &Context, upload_id: &str, parts: Vec<UploadedPartRecord>, command: &crate::domain::StaffMediaCommand,
+    ) -> Result<(Vec<u32>, i64)> {
+        self.domain_service.staff_commit_upload(ctx, upload_id, &parts, command).await
+    }
+
+    pub async fn handle_staff_complete_upload(
+        &self, ctx: &Context, upload_id: &str, command: &crate::domain::StaffMediaCommand,
+    ) -> Result<MediaFileMetadata> {
+        self.domain_service.staff_complete_upload(ctx, upload_id, command).await
+    }
+
+    pub async fn handle_staff_abort_upload(
+        &self, ctx: &Context, upload_id: &str, command: &crate::domain::StaffMediaCommand,
+    ) -> Result<()> {
+        self.domain_service.staff_abort_upload(ctx, upload_id, command).await
+    }
+
+    pub async fn handle_staff_cleanup(
+        &self, ctx: &Context, limit: u32, command: &crate::domain::StaffMediaCommand,
+    ) -> Result<Vec<String>> {
+        self.domain_service.staff_cleanup(ctx, limit, command).await
+    }
+
+    pub async fn handle_staff_acl(
+        &self, ctx: &Context, file_id: &str, users: Vec<String>, command: &crate::domain::StaffMediaCommand,
+    ) -> Result<()> {
+        self.domain_service.staff_replace_acl(ctx, file_id, users, command).await
+    }
+
     pub fn new(
         domain_service: Arc<MediaService>,
         media_processor: Arc<dyn MediaProcessingPort>,

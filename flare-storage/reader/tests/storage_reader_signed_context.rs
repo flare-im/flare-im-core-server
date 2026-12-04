@@ -46,24 +46,11 @@ fn cell_keys(seed: u8) -> (SignedContextSigner, SignedContextVerifier) {
     )
 }
 
-/// 网关 admin 分区的测试密钥对（admin-gateway 原样转发的 Staff 上下文由它按 `kid=gateway` 签），
-/// 以及钉死 gateway 的验签器。
+/// Core 管理网关下游签名和 Storage Reader 的验签器。
 fn gateway() -> (SignedContextSigner, SignedContextVerifier) {
     let key = SigningKey::from_bytes(&[47; 32]);
     let private = key.to_pkcs8_pem(Default::default()).unwrap();
-    let public = key
-        .verifying_key()
-        .to_public_key_pem(Default::default())
-        .unwrap();
-    (
-        SignedContextSigner::from_private_key(&private)
-            .unwrap()
-            .with_kid(kid::GATEWAY)
-            .unwrap(),
-        SignedContextVerifier::from_public_key(&public)
-            .unwrap()
-            .require_staff_kid([kid::GATEWAY]),
-    )
+    SignedContextSigner::local_pair(&private, kid::ADMIN_GATEWAY).unwrap()
 }
 
 fn sign(signer: &SignedContextSigner, actor_type: SignedActorType, actor: &str) -> String {

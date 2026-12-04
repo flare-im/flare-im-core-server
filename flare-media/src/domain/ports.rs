@@ -60,16 +60,13 @@ pub trait MediaProcessingPort: Send + Sync {
     ) -> Result<Vec<ProcessingResult>>;
 }
 
-/// Authoritative message read, never a client-supplied attachment list.
-/// Implementations preserve the original verified identity: User reads apply
-/// participation/history checks; Staff reads require exact core:messages:read.
+/// Storage Reader verifies the original signed application and employee.
 #[async_trait::async_trait]
 pub trait MessageAttachmentReader: Send + Sync {
-    async fn read_visible_message(
+    async fn read_staff_message(
         &self,
         ctx: &Context,
-        conversation_id: &str,
-        message_seq: i64,
+        message_id: &str,
     ) -> Result<Option<flare_proto::common::Message>>;
 }
 
@@ -256,6 +253,14 @@ pub trait MediaLocalStore: Send + Sync {
 #[async_trait::async_trait]
 pub trait UploadSessionStore: Send + Sync {
     async fn create_session(&self, session: &UploadSession) -> Result<()>;
+
+    /// Atomically creates one staff session for the durable command's chosen ID.
+    async fn create_staff_session(&self, _session: &UploadSession) -> Result<bool> {
+        Err(flare_im_server_runtime::flare_err!(
+            flare_im_server_runtime::error::ErrorCode::ServiceUnavailable,
+            "staff upload session store unavailable"
+        ))
+    }
     /// 已过期（`expires_at` 已过）的会话按不存在返回，但记录留给回收任务：它还要凭记录里的
     /// 对象 key、存储侧分片上传 id 与分块目录释放资源。
     async fn get_session(&self, upload_id: &str) -> Result<Option<UploadSession>>;

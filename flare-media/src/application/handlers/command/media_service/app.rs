@@ -19,7 +19,7 @@ impl MediaService {
             UploadActorKind::User => require_owner(ctx)?.to_owned(),
             UploadActorKind::Staff => staff_actor(
                 ctx,
-                flare_im_server_runtime::auth::core_admin::permission::MEDIAS_WRITE,
+                flare_im_server_runtime::auth::management::permission::MEDIAS_WRITE,
             )?,
         };
         if session.app_id.is_empty()
@@ -47,7 +47,7 @@ impl MediaService {
                 && ((metadata.purpose == MediaPurpose::Avatar && authenticated_user(ctx).is_some())
                     || staff_actor(
                         ctx,
-                        flare_im_server_runtime::auth::core_admin::permission::MEDIAS_READ,
+                        flare_im_server_runtime::auth::management::permission::MEDIAS_READ,
                     )
                     .is_ok())
             {

@@ -90,6 +90,14 @@ impl PluginRegistryCommands {
         self.repository.register_version(&version, reference, evidence).await.map_err(PackageError::Registry)
     }
 
+    pub async fn staff_write(
+        &self,
+        command: crate::domain::write_repo::plugin_registry::RegistryStaffWrite,
+        evidence: crate::domain::write_repo::plugin_registry::RegistryStaffEvidence,
+    ) -> RegistryResult<crate::domain::write_repo::plugin_registry::RegistryStaffOutcome> {
+        self.repository.staff_write(command, evidence).await
+    }
+
     pub async fn set_state(
         &self,
         plugin_id: &str,

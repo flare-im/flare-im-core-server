@@ -1,13 +1,4 @@
-//! Staff identity on the Core admin surface (v4 R3-2).
-//!
-//! Employees reach Core only through the staff gateway, which signs a Staff
-//! `x-flare-ctx` with the Cell key registered as `kid=gateway`: `app_id` is the application
-//! being administered and `permission` is the route code from
-//! [`flare_im_server_runtime::auth::core_admin::ROUTES`]. Core admin-gateway and the downstream admin
-//! RPCs (Conversation, Online, Capability, Storage Reader) verify that one token with the Cell
-//! [`KeySet`](flare_im_server_runtime::auth::KeySet) and compare the signed permission with the
-//! operation they serve. No platform-issued employee assertion exists any more; the platform key
-//! verifies only the projection worker and the scheduler (see [`crate::control_auth`]).
+//! Validate signed staff identities and attach descriptor-bound contexts to management RPCs.
 
 use crate::push_delivery::{INTERNAL_CTX_PUBLIC_KEY_ENV, INTERNAL_CTX_PUBLIC_KEYS_ENV};
 use flare_im_core_contracts::app::normalize_app_id;
@@ -19,6 +10,7 @@ use flare_im_server_runtime::auth::{KeySet, SignedContextClaims, kid};
 use flare_im_server_runtime::context::{Ctx, keys};
 use flare_im_server_runtime::error::{ErrorBuilder, ErrorCode, Result};
 use flare_im_server_runtime::grpc::middleware::signed_context::verify_signed_context_metadata;
+pub use flare_im_server_runtime_gateway::context::RpcContextLayer;
 use flare_im_server_runtime::{
     require_staff_permission, require_staff_permission_any, staff_claims,
 };
@@ -26,13 +18,8 @@ use std::sync::Arc;
 use tonic::metadata::MetadataMap;
 use tonic::{Request, Status};
 
-/// [`admin_staff_verifier_from_env`] on explicit values: `keys_spec` is the key-set spec (a
-/// JSON object of key id to public key, or a directory of `<kid>.pem` files) and `single_key`
-/// the legacy single Cell key. `Staff` verifies only under `kid=gateway`; on a single-key
-/// deployment that kid resolves to the only key, and a kid-less Staff context is refused.
-/// Neither source set is a configuration error naming both variables, so the operator sees
-/// what to provide.
-pub fn admin_staff_verifier_from_sources(
+/// Load the required internal context keys from a key-set specification or a single Cell key.
+pub fn required_internal_context_verifier(
     service: &str,
     keys_spec: Option<&str>,
     single_key: Option<&str>,
@@ -40,7 +27,86 @@ pub fn admin_staff_verifier_from_sources(
     let keys = KeySet::from_sources(keys_spec, single_key)
         .map_err(|error| verifier_configuration_error(service, error))?
         .ok_or_else(|| verifier_configuration_error(service, "neither is set"))?;
-    Ok(SignedContextVerifier::from_key_set(keys).require_staff_kid([kid::GATEWAY]))
+    Ok(SignedContextVerifier::from_key_set(keys))
+}
+
+pub fn management_rpc_verifier(keys: KeySet) -> SignedContextVerifier {
+    let keys = if keys.contains(kid::ADMIN_GATEWAY) {
+        keys
+    } else {
+        KeySet::empty()
+    };
+    SignedContextVerifier::from_key_set(keys).require_staff_kid([kid::ADMIN_GATEWAY])
+}
+
+pub fn management_rpc_layer(
+    service: &str,
+    verifier: SignedContextVerifier,
+) -> Result<flare_im_server_runtime_gateway::context::RpcContextLayer> {
+    use flare_im_server_runtime_gateway::routes::{Routes, descriptor_digest};
+
+    let descriptor = flare_grpc_proto::FILE_DESCRIPTOR_SET;
+    let routes = Routes::load(descriptor, descriptor_digest(descriptor))
+        .map_err(|error| {
+            ErrorBuilder::new(
+                ErrorCode::ConfigurationError,
+                format!("invalid management descriptor: {error}"),
+            )
+            .build_error()
+        })?
+        .for_services(&[service]);
+    Ok(flare_im_server_runtime_gateway::context::RpcContextLayer::new(
+        &routes,
+        verifier,
+        4 * 1024 * 1024,
+    ))
+}
+
+pub fn audit_management_read(staff: &VerifiedStaff, operation: &'static str, target: &str) {
+    tracing::info!(
+        target: "admin_audit",
+        access = "read",
+        route = operation,
+        actor_id = %staff.actor_id,
+        app_id = %staff.app_id,
+        request_id = %staff.request_id,
+        target = %target.chars().take(128).collect::<String>().escape_debug(),
+        audit_reason = %staff.reason.as_deref().unwrap_or_default().escape_debug(),
+        "admin sensitive read accepted"
+    );
+}
+
+pub fn management_staff<T>(
+    request: &Request<T>,
+    permission: &str,
+) -> std::result::Result<VerifiedStaff, Status> {
+    let ctx = flare_im_server_runtime::extract_ctx_from_request_opt(request)
+        .ok_or_else(|| Status::unauthenticated("verified staff context required"))?;
+    let claims = require_staff_permission(&ctx, permission)?.clone();
+    if claims.kid != kid::ADMIN_GATEWAY {
+        return Err(Status::unauthenticated("management gateway context required"));
+    }
+    let staff = if claims.app_id.is_empty() && claims.tenant_id.is_none() {
+        let scope = flare_im_server_runtime::auth::management::DEPLOYMENT_SCOPE_APP;
+        let mut deployment_claims = claims;
+        deployment_claims.app_id = scope.to_owned();
+        VerifiedStaff::from_verified(&deployment_claims, Arc::new(ctx.with_app_id(scope)))?
+    } else {
+        VerifiedStaff::from_verified(&claims, ctx)?
+    };
+    staff.with_reauthentication_metadata(request.metadata())
+}
+
+/// Verify the staff permission and require an application instead of deployment scope.
+pub fn management_app_staff<T>(
+    request: &Request<T>,
+    permission: &str,
+) -> std::result::Result<VerifiedStaff, Status> {
+    let staff = management_staff(request, permission)?;
+    if staff.app_id == flare_im_server_runtime::auth::management::DEPLOYMENT_SCOPE_APP {
+        return Err(Status::permission_denied("application scope required"));
+    }
+    Ok(staff)
 }
 
 fn verifier_configuration_error(
@@ -139,7 +205,7 @@ impl VerifiedStaff {
     }
 
     /// Whether the caller is platform staff (no tenant).
-    pub fn is_platform_staff(&self) -> bool {
+    pub fn is_deployment_staff(&self) -> bool {
         self.tenant_id.is_none()
     }
 
@@ -385,7 +451,7 @@ mod tests {
         assert_eq!(staff.request_id, "req-1");
         assert_eq!(staff.trace_id.as_deref(), Some("trace-1"));
         assert_eq!(staff.token(), token);
-        assert!(staff.is_platform_staff());
+        assert!(staff.is_deployment_staff());
         assert_eq!(staff.ctx.app_id(), Some("app-a"));
         assert_eq!(staff.ctx.user_id(), Some("employee-1"));
         assert_eq!(staff.ctx.trace_id(), "trace-1");
@@ -656,10 +722,9 @@ mod tests {
         }
     }
 
-    /// The production constructor on a key-set spec holding the gateway, hook and admin-gateway
-    /// keys plus a legacy key: Staff verifies only under `kid=gateway`.
+    /// A management RPC accepts staff only under the explicit downstream key.
     #[test]
-    fn the_production_verifier_pins_staff_to_the_gateway_kid() {
+    fn the_management_verifier_pins_staff_to_the_admin_gateway_key() {
         let (gateway_private, gateway_public) = pem_pair(31);
         let (hook_private, hook_public) = pem_pair(32);
         let (admin_private, admin_public) = pem_pair(33);
@@ -670,12 +735,13 @@ mod tests {
             (kid::ADMIN_GATEWAY, admin_public.as_str()),
         ]))
         .unwrap();
-        let verifier = admin_staff_verifier_from_sources(
+        let verifier = required_internal_context_verifier(
             "test",
             Some(spec.as_str()),
             Some(legacy_public.as_str()),
         )
         .unwrap();
+        let verifier = management_rpc_verifier(verifier.key_set().clone());
         assert!(!verifier.key_set().is_single_key());
         let read = |token: &str| {
             code(require_staff(
@@ -685,17 +751,15 @@ mod tests {
             ))
         };
 
-        let token = signer(&gateway_private, Some(kid::GATEWAY))
+        let token = signer(&admin_private, Some(kid::ADMIN_GATEWAY))
             .sign(&staff("app-a", "core:users:read"))
             .unwrap();
         let verified =
             require_staff(&with_token((), &token), &verifier, "core:users:read").unwrap();
         assert_eq!(verified.app_id, "app-a");
-        // Valid signatures under the hook and admin-gateway kids (the latter is the context
-        // admin-gateway signs for Media), and a kid-less one under the legacy key.
         for (private, key_id) in [
             (&hook_private, Some(kid::HOOK)),
-            (&admin_private, Some(kid::ADMIN_GATEWAY)),
+            (&gateway_private, Some(kid::GATEWAY)),
             (&legacy_private, None),
         ] {
             let forged = signer(private, key_id)
@@ -717,16 +781,16 @@ mod tests {
     }
 
     #[test]
-    fn the_production_verifier_on_a_single_key_deployment() {
+    fn the_management_verifier_does_not_fall_back_to_the_cell_key() {
         let (private, public) = pem_pair(35);
         // Blank key-set spec, as an unset variable in a compose file reads.
         let verifier =
-            admin_staff_verifier_from_sources("test", Some("  "), Some(public.as_str())).unwrap();
-        assert!(verifier.key_set().is_single_key());
-        let token = signer(&private, Some(kid::GATEWAY))
+            required_internal_context_verifier("test", Some("  "), Some(public.as_str())).unwrap();
+        let verifier = management_rpc_verifier(verifier.key_set().clone());
+        let token = signer(&private, Some(kid::ADMIN_GATEWAY))
             .sign(&staff("app-a", "core:users:read"))
             .unwrap();
-        assert!(require_staff(&with_token((), &token), &verifier, "core:users:read").is_ok());
+        assert_eq!(code(require_staff(&with_token((), &token), &verifier, "core:users:read")), Code::Unauthenticated);
         let kid_less = signer(&private, None)
             .sign(&staff("app-a", "core:users:read"))
             .unwrap();
@@ -747,7 +811,7 @@ mod tests {
             Err(error) => error.to_string(),
         };
         for (keys_spec, single_key) in [(None, None), (Some(""), Some(" "))] {
-            let error = message(admin_staff_verifier_from_sources(
+            let error = message(required_internal_context_verifier(
                 "flare-test",
                 keys_spec,
                 single_key,
@@ -757,7 +821,7 @@ mod tests {
             assert!(error.contains(INTERNAL_CTX_PUBLIC_KEY_ENV), "{error}");
         }
         // A malformed spec is refused, not read as no key.
-        let error = message(admin_staff_verifier_from_sources(
+        let error = message(required_internal_context_verifier(
             "flare-test",
             Some("{not json"),
             None,

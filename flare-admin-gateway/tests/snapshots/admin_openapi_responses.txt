@@ -1,47 +1,22 @@
-DELETE /api/v1/admin/hooks/{hook_id} 200 The hook was deleted (`deleted=false` when Capability reports it was not)
-DELETE /api/v1/admin/hooks/{hook_id} 400 Capability refused the hook id (BAD_REQUEST). ADMIN_INVALID_PATH: a path parameter is not valid percent-encoded UTF-8. ADMIN_AUDIT_HEADER_TOO_LONG: x-audit-reason is longer than 512 bytes once percent-decoded or 1536 bytes as sent, or x-request-id or idempotency-key is longer than 128 bytes (checked on reads too). ADMIN_AUDIT_REASON_INVALID: x-audit-reason is repeated, is not percent-encoded UTF-8, or holds a control, format (bidirectional, zero-width) or separator character once decoded (checked on reads too)
-DELETE /api/v1/admin/hooks/{hook_id} 401 Staff context is missing or invalid
-DELETE /api/v1/admin/hooks/{hook_id} 403 Signed permission is not core:hooks:write (ADMIN_PERMISSION_DENIED), audit reason / idempotency header missing (FORBIDDEN), or the hook belongs to another application (FORBIDDEN)
-DELETE /api/v1/admin/hooks/{hook_id} 404 No such hook (NOT_FOUND)
-DELETE /api/v1/admin/hooks/{hook_id} 500 Capability downstream failed or hook governance is disabled there (ADMIN_HOOK_DELETE_FAILED); its error text is not returned
-DELETE /api/v1/admin/hooks/{hook_id} 502 Capability downstream refused the forwarded staff context as unauthenticated, a deployment error (ADMIN_UPSTREAM_REJECTED_ASSERTION)
-DELETE /api/v1/admin/hooks/{hook_id} 503 Capability downstream is disabled (ADMIN_CAPABILITY_DISABLED) or unavailable (ADMIN_UPSTREAM_UNAVAILABLE)
-DELETE /api/v1/admin/hooks/{hook_id} 504 Capability downstream did not answer in time (ADMIN_UPSTREAM_TIMEOUT)
-DELETE /api/v1/admin/platform/hooks/{hook_id} 200 The platform hook was deleted
-DELETE /api/v1/admin/platform/hooks/{hook_id} 400 ADMIN_INVALID_PATH: a path parameter is not valid percent-encoded UTF-8. ADMIN_AUDIT_HEADER_TOO_LONG: x-audit-reason is longer than 512 bytes once percent-decoded or 1536 bytes as sent, or x-request-id or idempotency-key is longer than 128 bytes (checked on reads too). ADMIN_AUDIT_REASON_INVALID: x-audit-reason is repeated, is not percent-encoded UTF-8, or holds a control, format (bidirectional, zero-width) or separator character once decoded (checked on reads too)
-DELETE /api/v1/admin/platform/hooks/{hook_id} 401 Staff context is missing or invalid
-DELETE /api/v1/admin/platform/hooks/{hook_id} 403 Signed permission is not core:hooks:platform:write (ADMIN_PERMISSION_DENIED), the caller is not platform staff (ADMIN_SCOPE_DENIED), audit reason / idempotency header missing (FORBIDDEN), or the hook belongs to an application (FORBIDDEN)
-DELETE /api/v1/admin/platform/hooks/{hook_id} 404 No such hook (NOT_FOUND)
-GET /api/v1/admin/app/runtime 200 App projection held by Capability (status, quota, settings, version)
-GET /api/v1/admin/app/runtime 400 Capability refused the request (BAD_REQUEST). ADMIN_AUDIT_HEADER_TOO_LONG: x-audit-reason is longer than 512 bytes once percent-decoded or 1536 bytes as sent, or x-request-id or idempotency-key is longer than 128 bytes (checked on reads too). ADMIN_AUDIT_REASON_INVALID: x-audit-reason is repeated, is not percent-encoded UTF-8, or holds a control, format (bidirectional, zero-width) or separator character once decoded (checked on reads too)
-GET /api/v1/admin/app/runtime 401 Staff context is missing or invalid
-GET /api/v1/admin/app/runtime 403 Signed permission is not core:app:read (ADMIN_PERMISSION_DENIED), or Capability refused the application (FORBIDDEN)
-GET /api/v1/admin/app/runtime 500 Capability downstream failed (ADMIN_APP_RUNTIME_FAILED); its error text is not returned
-GET /api/v1/admin/app/runtime 502 Capability downstream refused the forwarded staff context as unauthenticated, a deployment error (ADMIN_UPSTREAM_REJECTED_ASSERTION)
-GET /api/v1/admin/app/runtime 503 Capability downstream is disabled (ADMIN_CAPABILITY_DISABLED) or unavailable (ADMIN_UPSTREAM_UNAVAILABLE)
-GET /api/v1/admin/app/runtime 504 Capability downstream did not answer in time (ADMIN_UPSTREAM_TIMEOUT)
+DELETE /api/v1/admin/deployment/hooks/{hook_id} 200 Success
+DELETE /api/v1/admin/deployment/hooks/{hook_id} default Gateway or service error
+DELETE /api/v1/admin/hooks/{hook_id} 200 Success
+DELETE /api/v1/admin/hooks/{hook_id} default Gateway or service error
+GET /api/v1/admin/app/runtime 200 Success
+GET /api/v1/admin/app/runtime 304 Not modified
+GET /api/v1/admin/app/runtime default Gateway or service error
 GET /api/v1/admin/auth/check 200 Success
 GET /api/v1/admin/auth/check 304 Not modified
 GET /api/v1/admin/auth/check default Gateway or service error
 GET /api/v1/admin/capabilities 200 Success
 GET /api/v1/admin/capabilities 304 Not modified
 GET /api/v1/admin/capabilities default Gateway or service error
-GET /api/v1/admin/capabilities/app 200 Capability switches set for the staff application
-GET /api/v1/admin/capabilities/app 400 Capability refused the request (BAD_REQUEST). ADMIN_AUDIT_HEADER_TOO_LONG: x-audit-reason is longer than 512 bytes once percent-decoded or 1536 bytes as sent, or x-request-id or idempotency-key is longer than 128 bytes (checked on reads too). ADMIN_AUDIT_REASON_INVALID: x-audit-reason is repeated, is not percent-encoded UTF-8, or holds a control, format (bidirectional, zero-width) or separator character once decoded (checked on reads too)
-GET /api/v1/admin/capabilities/app 401 Staff context is missing or invalid
-GET /api/v1/admin/capabilities/app 403 Signed permission is not core:capabilities:read (ADMIN_PERMISSION_DENIED), or Capability refused the application (FORBIDDEN)
-GET /api/v1/admin/capabilities/app 500 Capability downstream failed (ADMIN_APP_CAPABILITIES_FAILED); its error text is not returned
-GET /api/v1/admin/capabilities/app 502 Capability downstream refused the forwarded staff context as unauthenticated, a deployment error (ADMIN_UPSTREAM_REJECTED_ASSERTION)
-GET /api/v1/admin/capabilities/app 503 Capability downstream is disabled (ADMIN_CAPABILITY_DISABLED) or unavailable (ADMIN_UPSTREAM_UNAVAILABLE)
-GET /api/v1/admin/capabilities/app 504 Capability downstream did not answer in time (ADMIN_UPSTREAM_TIMEOUT)
-GET /api/v1/admin/capabilities/catalog 200 Capability descriptors registered in this deployment
-GET /api/v1/admin/capabilities/catalog 400 Capability refused the request (BAD_REQUEST). ADMIN_AUDIT_HEADER_TOO_LONG: x-audit-reason is longer than 512 bytes once percent-decoded or 1536 bytes as sent, or x-request-id or idempotency-key is longer than 128 bytes (checked on reads too). ADMIN_AUDIT_REASON_INVALID: x-audit-reason is repeated, is not percent-encoded UTF-8, or holds a control, format (bidirectional, zero-width) or separator character once decoded (checked on reads too)
-GET /api/v1/admin/capabilities/catalog 401 Staff context is missing or invalid
-GET /api/v1/admin/capabilities/catalog 403 Signed permission is not core:capabilities:read (ADMIN_PERMISSION_DENIED), or Capability refused the application (FORBIDDEN)
-GET /api/v1/admin/capabilities/catalog 500 Capability downstream failed (ADMIN_CAPABILITY_CATALOG_FAILED); its error text is not returned
-GET /api/v1/admin/capabilities/catalog 502 Capability downstream refused the forwarded staff context as unauthenticated, a deployment error (ADMIN_UPSTREAM_REJECTED_ASSERTION)
-GET /api/v1/admin/capabilities/catalog 503 Capability downstream is disabled (ADMIN_CAPABILITY_DISABLED) or unavailable (ADMIN_UPSTREAM_UNAVAILABLE)
-GET /api/v1/admin/capabilities/catalog 504 Capability downstream did not answer in time (ADMIN_UPSTREAM_TIMEOUT)
+GET /api/v1/admin/capabilities/app 200 Success
+GET /api/v1/admin/capabilities/app 304 Not modified
+GET /api/v1/admin/capabilities/app default Gateway or service error
+GET /api/v1/admin/capabilities/catalog 200 Success
+GET /api/v1/admin/capabilities/catalog 304 Not modified
+GET /api/v1/admin/capabilities/catalog default Gateway or service error
 GET /api/v1/admin/conversations 200 Success
 GET /api/v1/admin/conversations 304 Not modified
 GET /api/v1/admin/conversations default Gateway or service error
@@ -51,6 +26,33 @@ GET /api/v1/admin/conversations/{conversation_id} default Gateway or service err
 GET /api/v1/admin/conversations/{conversation_id}/participants 200 Success
 GET /api/v1/admin/conversations/{conversation_id}/participants 304 Not modified
 GET /api/v1/admin/conversations/{conversation_id}/participants default Gateway or service error
+GET /api/v1/admin/deployment/hooks 200 Success
+GET /api/v1/admin/deployment/hooks 304 Not modified
+GET /api/v1/admin/deployment/hooks default Gateway or service error
+GET /api/v1/admin/deployment/hooks/points 200 Success
+GET /api/v1/admin/deployment/hooks/points 304 Not modified
+GET /api/v1/admin/deployment/hooks/points default Gateway or service error
+GET /api/v1/admin/deployment/hooks/profiles 200 Success
+GET /api/v1/admin/deployment/hooks/profiles 304 Not modified
+GET /api/v1/admin/deployment/hooks/profiles default Gateway or service error
+GET /api/v1/admin/deployment/hooks/{hook_id} 200 Success
+GET /api/v1/admin/deployment/hooks/{hook_id} 304 Not modified
+GET /api/v1/admin/deployment/hooks/{hook_id} default Gateway or service error
+GET /api/v1/admin/deployment/hooks/{hook_id}/executions 200 Success
+GET /api/v1/admin/deployment/hooks/{hook_id}/executions 304 Not modified
+GET /api/v1/admin/deployment/hooks/{hook_id}/executions default Gateway or service error
+GET /api/v1/admin/deployment/hooks/{hook_id}/statistics 200 Success
+GET /api/v1/admin/deployment/hooks/{hook_id}/statistics 304 Not modified
+GET /api/v1/admin/deployment/hooks/{hook_id}/statistics default Gateway or service error
+GET /api/v1/admin/deployment/plugin-registry/deployments 200 Success
+GET /api/v1/admin/deployment/plugin-registry/deployments 304 Not modified
+GET /api/v1/admin/deployment/plugin-registry/deployments default Gateway or service error
+GET /api/v1/admin/deployment/plugin-registry/versions 200 Success
+GET /api/v1/admin/deployment/plugin-registry/versions 304 Not modified
+GET /api/v1/admin/deployment/plugin-registry/versions default Gateway or service error
+GET /api/v1/admin/deployment/plugin-registry/versions/{plugin_id}/{version} 200 Success
+GET /api/v1/admin/deployment/plugin-registry/versions/{plugin_id}/{version} 304 Not modified
+GET /api/v1/admin/deployment/plugin-registry/versions/{plugin_id}/{version} default Gateway or service error
 GET /api/v1/admin/gateway/config 200 Success
 GET /api/v1/admin/gateway/config 304 Not modified
 GET /api/v1/admin/gateway/config default Gateway or service error
@@ -63,372 +65,117 @@ GET /api/v1/admin/gateway/routes default Gateway or service error
 GET /api/v1/admin/gateway/upstreams 200 Success
 GET /api/v1/admin/gateway/upstreams 304 Not modified
 GET /api/v1/admin/gateway/upstreams default Gateway or service error
-GET /api/v1/admin/hooks 200 Hook configurations of the staff application
-GET /api/v1/admin/hooks 400 Limit below 1 (ADMIN_PAGE_LIMIT_INVALID), or Capability refused an argument (BAD_REQUEST). ADMIN_INVALID_QUERY: a query parameter is missing or of the wrong type. ADMIN_AUDIT_HEADER_TOO_LONG: x-audit-reason is longer than 512 bytes once percent-decoded or 1536 bytes as sent, or x-request-id or idempotency-key is longer than 128 bytes (checked on reads too). ADMIN_AUDIT_REASON_INVALID: x-audit-reason is repeated, is not percent-encoded UTF-8, or holds a control, format (bidirectional, zero-width) or separator character once decoded (checked on reads too)
-GET /api/v1/admin/hooks 401 Staff context is missing or invalid
-GET /api/v1/admin/hooks 403 Signed permission is not core:hooks:read (ADMIN_PERMISSION_DENIED), or Capability refused the application (FORBIDDEN)
-GET /api/v1/admin/hooks 500 Capability downstream failed or hook governance is disabled there (ADMIN_HOOK_LIST_FAILED); its error text is not returned
-GET /api/v1/admin/hooks 502 Capability downstream refused the forwarded staff context as unauthenticated, a deployment error (ADMIN_UPSTREAM_REJECTED_ASSERTION)
-GET /api/v1/admin/hooks 503 Capability downstream is disabled (ADMIN_CAPABILITY_DISABLED) or unavailable (ADMIN_UPSTREAM_UNAVAILABLE)
-GET /api/v1/admin/hooks 504 Capability downstream did not answer in time (ADMIN_UPSTREAM_TIMEOUT)
-GET /api/v1/admin/hooks/{hook_id} 200 The hook configuration
-GET /api/v1/admin/hooks/{hook_id} 400 Capability refused the hook id (BAD_REQUEST). ADMIN_INVALID_PATH: a path parameter is not valid percent-encoded UTF-8. ADMIN_AUDIT_HEADER_TOO_LONG: x-audit-reason is longer than 512 bytes once percent-decoded or 1536 bytes as sent, or x-request-id or idempotency-key is longer than 128 bytes (checked on reads too). ADMIN_AUDIT_REASON_INVALID: x-audit-reason is repeated, is not percent-encoded UTF-8, or holds a control, format (bidirectional, zero-width) or separator character once decoded (checked on reads too)
-GET /api/v1/admin/hooks/{hook_id} 401 Staff context is missing or invalid
-GET /api/v1/admin/hooks/{hook_id} 403 Signed permission is not core:hooks:read (ADMIN_PERMISSION_DENIED), or the hook belongs to another application (FORBIDDEN)
-GET /api/v1/admin/hooks/{hook_id} 404 No such hook (NOT_FOUND)
-GET /api/v1/admin/hooks/{hook_id} 500 Capability downstream failed or hook governance is disabled there (ADMIN_HOOK_DETAIL_FAILED); its error text is not returned
-GET /api/v1/admin/hooks/{hook_id} 502 Capability downstream refused the forwarded staff context as unauthenticated, a deployment error (ADMIN_UPSTREAM_REJECTED_ASSERTION)
-GET /api/v1/admin/hooks/{hook_id} 503 Capability downstream is disabled (ADMIN_CAPABILITY_DISABLED) or unavailable (ADMIN_UPSTREAM_UNAVAILABLE)
-GET /api/v1/admin/hooks/{hook_id} 504 Capability downstream did not answer in time (ADMIN_UPSTREAM_TIMEOUT)
-GET /api/v1/admin/hooks/{hook_id}/executions 200 Recent executions of the hook, newest first
-GET /api/v1/admin/hooks/{hook_id}/executions 400 Limit below 1 (ADMIN_PAGE_LIMIT_INVALID), end_time earlier than start_time (ADMIN_HOOK_TIME_RANGE_INVALID), or Capability refused an argument (BAD_REQUEST). ADMIN_INVALID_QUERY: a query parameter is missing or of the wrong type. ADMIN_INVALID_PATH: a path parameter is not valid percent-encoded UTF-8. ADMIN_AUDIT_HEADER_TOO_LONG: x-audit-reason is longer than 512 bytes once percent-decoded or 1536 bytes as sent, or x-request-id or idempotency-key is longer than 128 bytes (checked on reads too). ADMIN_AUDIT_REASON_INVALID: x-audit-reason is repeated, is not percent-encoded UTF-8, or holds a control, format (bidirectional, zero-width) or separator character once decoded (checked on reads too)
-GET /api/v1/admin/hooks/{hook_id}/executions 401 Staff context is missing or invalid
-GET /api/v1/admin/hooks/{hook_id}/executions 403 Signed permission is not core:hooks:read (ADMIN_PERMISSION_DENIED), or the hook belongs to another application (FORBIDDEN)
-GET /api/v1/admin/hooks/{hook_id}/executions 404 No such hook (NOT_FOUND)
-GET /api/v1/admin/hooks/{hook_id}/executions 500 Capability downstream failed or hook governance is disabled there (ADMIN_HOOK_EXECUTIONS_FAILED); its error text is not returned
-GET /api/v1/admin/hooks/{hook_id}/executions 502 Capability downstream refused the forwarded staff context as unauthenticated, a deployment error (ADMIN_UPSTREAM_REJECTED_ASSERTION)
-GET /api/v1/admin/hooks/{hook_id}/executions 503 Capability downstream is disabled (ADMIN_CAPABILITY_DISABLED) or unavailable (ADMIN_UPSTREAM_UNAVAILABLE)
-GET /api/v1/admin/hooks/{hook_id}/executions 504 Capability downstream did not answer in time (ADMIN_UPSTREAM_TIMEOUT)
-GET /api/v1/admin/hooks/{hook_id}/statistics 200 Execution statistics of the hook in the range
-GET /api/v1/admin/hooks/{hook_id}/statistics 400 end_time earlier than start_time (ADMIN_HOOK_TIME_RANGE_INVALID), or Capability refused an argument (BAD_REQUEST). ADMIN_INVALID_QUERY: a query parameter is missing or of the wrong type. ADMIN_INVALID_PATH: a path parameter is not valid percent-encoded UTF-8. ADMIN_AUDIT_HEADER_TOO_LONG: x-audit-reason is longer than 512 bytes once percent-decoded or 1536 bytes as sent, or x-request-id or idempotency-key is longer than 128 bytes (checked on reads too). ADMIN_AUDIT_REASON_INVALID: x-audit-reason is repeated, is not percent-encoded UTF-8, or holds a control, format (bidirectional, zero-width) or separator character once decoded (checked on reads too)
-GET /api/v1/admin/hooks/{hook_id}/statistics 401 Staff context is missing or invalid
-GET /api/v1/admin/hooks/{hook_id}/statistics 403 Signed permission is not core:hooks:read (ADMIN_PERMISSION_DENIED), or the hook belongs to another application (FORBIDDEN)
-GET /api/v1/admin/hooks/{hook_id}/statistics 404 No such hook (NOT_FOUND)
-GET /api/v1/admin/hooks/{hook_id}/statistics 500 Capability downstream failed or hook governance is disabled there (ADMIN_HOOK_STATISTICS_FAILED); its error text is not returned
-GET /api/v1/admin/hooks/{hook_id}/statistics 502 Capability downstream refused the forwarded staff context as unauthenticated, a deployment error (ADMIN_UPSTREAM_REJECTED_ASSERTION)
-GET /api/v1/admin/hooks/{hook_id}/statistics 503 Capability downstream is disabled (ADMIN_CAPABILITY_DISABLED) or unavailable (ADMIN_UPSTREAM_UNAVAILABLE)
-GET /api/v1/admin/hooks/{hook_id}/statistics 504 Capability downstream did not answer in time (ADMIN_UPSTREAM_TIMEOUT)
-GET /api/v1/admin/medias/bucket 200 Configured media bucket with this application's object-key prefix; no global object statistics
-GET /api/v1/admin/medias/bucket 400 Media refused the bucket (BAD_REQUEST). ADMIN_INVALID_QUERY: a query parameter is missing or of the wrong type. ADMIN_AUDIT_HEADER_TOO_LONG: x-audit-reason is longer than 512 bytes once percent-decoded or 1536 bytes as sent, or x-request-id or idempotency-key is longer than 128 bytes (checked on reads too). ADMIN_AUDIT_REASON_INVALID: x-audit-reason is repeated, is not percent-encoded UTF-8, or holds a control, format (bidirectional, zero-width) or separator character once decoded (checked on reads too)
-GET /api/v1/admin/medias/bucket 401 Staff context is missing or invalid
-GET /api/v1/admin/medias/bucket 403 Signed permission is not core:medias:read (ADMIN_PERMISSION_DENIED), or the bucket is not the one Media serves (FORBIDDEN)
-GET /api/v1/admin/medias/bucket 500 Media failed (ADMIN_MEDIA_BUCKET_FAILED)
-GET /api/v1/admin/medias/bucket 502 Media refused the signed internal context as unauthenticated, a deployment error: Media's key set does not hold the gateway key (ADMIN_UPSTREAM_REJECTED_ASSERTION)
-GET /api/v1/admin/medias/bucket 503 Media service is unavailable (ADMIN_UPSTREAM_UNAVAILABLE)
-GET /api/v1/admin/medias/bucket 504 Media service did not answer in time (ADMIN_UPSTREAM_TIMEOUT)
+GET /api/v1/admin/hooks 200 Success
+GET /api/v1/admin/hooks 304 Not modified
+GET /api/v1/admin/hooks default Gateway or service error
+GET /api/v1/admin/hooks/{hook_id} 200 Success
+GET /api/v1/admin/hooks/{hook_id} 304 Not modified
+GET /api/v1/admin/hooks/{hook_id} default Gateway or service error
+GET /api/v1/admin/hooks/{hook_id}/executions 200 Success
+GET /api/v1/admin/hooks/{hook_id}/executions 304 Not modified
+GET /api/v1/admin/hooks/{hook_id}/executions default Gateway or service error
+GET /api/v1/admin/hooks/{hook_id}/statistics 200 Success
+GET /api/v1/admin/hooks/{hook_id}/statistics 304 Not modified
+GET /api/v1/admin/hooks/{hook_id}/statistics default Gateway or service error
+GET /api/v1/admin/medias/bucket 200 Success
+GET /api/v1/admin/medias/bucket 304 Not modified
+GET /api/v1/admin/medias/bucket default Gateway or service error
 GET /api/v1/admin/medias/files/{file_id}/url 200 Success
-GET /api/v1/admin/medias/files/{file_id}/url 400 Media refused an argument (BAD_REQUEST). ADMIN_INVALID_PATH: a path parameter is not valid percent-encoded UTF-8. ADMIN_AUDIT_HEADER_TOO_LONG: x-audit-reason is longer than 512 bytes once percent-decoded or 1536 bytes as sent, or x-request-id or idempotency-key is longer than 128 bytes (checked on reads too). ADMIN_AUDIT_REASON_INVALID: x-audit-reason is repeated, is not percent-encoded UTF-8, or holds a control, format (bidirectional, zero-width) or separator character once decoded (checked on reads too)
-GET /api/v1/admin/medias/files/{file_id}/url 401 Staff context is missing or invalid
-GET /api/v1/admin/medias/files/{file_id}/url 403 Signed route permission denied (ADMIN_PERMISSION_DENIED), required write audit headers missing, or Media refused the actor or application (FORBIDDEN)
-GET /api/v1/admin/medias/files/{file_id}/url 404 Media or upload session not found (NOT_FOUND)
-GET /api/v1/admin/medias/files/{file_id}/url 500 Media failed (ADMIN_MEDIA_RESOLVE_FAILED)
-GET /api/v1/admin/medias/files/{file_id}/url 502 Media rejected the signed assertion (ADMIN_UPSTREAM_REJECTED_ASSERTION)
-GET /api/v1/admin/medias/files/{file_id}/url 503 Media unavailable (ADMIN_UPSTREAM_UNAVAILABLE)
-GET /api/v1/admin/medias/files/{file_id}/url 504 Media timed out (ADMIN_UPSTREAM_TIMEOUT)
-GET /api/v1/admin/medias/objects 200 Paged registered asset index of the staff application, not a bucket scan or proof of physical object existence; no signed URLs or metadata
-GET /api/v1/admin/medias/objects 400 Media refused the bucket or prefix (BAD_REQUEST). ADMIN_INVALID_QUERY: a query parameter is missing or of the wrong type. ADMIN_AUDIT_HEADER_TOO_LONG: x-audit-reason is longer than 512 bytes once percent-decoded or 1536 bytes as sent, or x-request-id or idempotency-key is longer than 128 bytes (checked on reads too). ADMIN_AUDIT_REASON_INVALID: x-audit-reason is repeated, is not percent-encoded UTF-8, or holds a control, format (bidirectional, zero-width) or separator character once decoded (checked on reads too)
-GET /api/v1/admin/medias/objects 401 Staff context is missing or invalid
-GET /api/v1/admin/medias/objects 403 Signed permission is not core:medias:read (ADMIN_PERMISSION_DENIED), or Media refused the Staff application, permission or bucket (FORBIDDEN)
-GET /api/v1/admin/medias/objects 500 Media asset index failed (ADMIN_MEDIA_LIST_OBJECTS_FAILED)
-GET /api/v1/admin/medias/objects 502 Media refused the signed internal context as unauthenticated, a deployment error: Media's key set does not hold the gateway key (ADMIN_UPSTREAM_REJECTED_ASSERTION)
-GET /api/v1/admin/medias/objects 503 Media service is unavailable (ADMIN_UPSTREAM_UNAVAILABLE)
-GET /api/v1/admin/medias/objects 504 Media service did not answer in time (ADMIN_UPSTREAM_TIMEOUT)
+GET /api/v1/admin/medias/files/{file_id}/url 304 Not modified
+GET /api/v1/admin/medias/files/{file_id}/url default Gateway or service error
+GET /api/v1/admin/medias/objects 200 Success
+GET /api/v1/admin/medias/objects 304 Not modified
+GET /api/v1/admin/medias/objects default Gateway or service error
 GET /api/v1/admin/medias/upload-policy 200 Success
-GET /api/v1/admin/medias/upload-policy 400 Media refused an argument (BAD_REQUEST). ADMIN_INVALID_QUERY: a query parameter is missing or of the wrong type. ADMIN_AUDIT_HEADER_TOO_LONG: x-audit-reason is longer than 512 bytes once percent-decoded or 1536 bytes as sent, or x-request-id or idempotency-key is longer than 128 bytes (checked on reads too). ADMIN_AUDIT_REASON_INVALID: x-audit-reason is repeated, is not percent-encoded UTF-8, or holds a control, format (bidirectional, zero-width) or separator character once decoded (checked on reads too)
-GET /api/v1/admin/medias/upload-policy 401 Staff context is missing or invalid
-GET /api/v1/admin/medias/upload-policy 403 Signed route permission denied (ADMIN_PERMISSION_DENIED), required write audit headers missing, or Media refused the actor or application (FORBIDDEN)
-GET /api/v1/admin/medias/upload-policy 404 Media or upload session not found (NOT_FOUND)
-GET /api/v1/admin/medias/upload-policy 500 Media failed (ADMIN_MEDIA_POLICY_FAILED)
-GET /api/v1/admin/medias/upload-policy 502 Media rejected the signed assertion (ADMIN_UPSTREAM_REJECTED_ASSERTION)
-GET /api/v1/admin/medias/upload-policy 503 Media unavailable (ADMIN_UPSTREAM_UNAVAILABLE)
-GET /api/v1/admin/medias/upload-policy 504 Media timed out (ADMIN_UPSTREAM_TIMEOUT)
+GET /api/v1/admin/medias/upload-policy 304 Not modified
+GET /api/v1/admin/medias/upload-policy default Gateway or service error
 GET /api/v1/admin/medias/uploads/{upload_id} 200 Success
-GET /api/v1/admin/medias/uploads/{upload_id} 400 Media refused an argument (BAD_REQUEST). ADMIN_INVALID_PATH: a path parameter is not valid percent-encoded UTF-8. ADMIN_AUDIT_HEADER_TOO_LONG: x-audit-reason is longer than 512 bytes once percent-decoded or 1536 bytes as sent, or x-request-id or idempotency-key is longer than 128 bytes (checked on reads too). ADMIN_AUDIT_REASON_INVALID: x-audit-reason is repeated, is not percent-encoded UTF-8, or holds a control, format (bidirectional, zero-width) or separator character once decoded (checked on reads too)
-GET /api/v1/admin/medias/uploads/{upload_id} 401 Staff context is missing or invalid
-GET /api/v1/admin/medias/uploads/{upload_id} 403 Signed route permission denied (ADMIN_PERMISSION_DENIED), required write audit headers missing, or Media refused the actor or application (FORBIDDEN)
-GET /api/v1/admin/medias/uploads/{upload_id} 404 Media or upload session not found (NOT_FOUND)
-GET /api/v1/admin/medias/uploads/{upload_id} 500 Media failed (ADMIN_MEDIA_STATUS_FAILED)
-GET /api/v1/admin/medias/uploads/{upload_id} 502 Media rejected the signed assertion (ADMIN_UPSTREAM_REJECTED_ASSERTION)
-GET /api/v1/admin/medias/uploads/{upload_id} 503 Media unavailable (ADMIN_UPSTREAM_UNAVAILABLE)
-GET /api/v1/admin/medias/uploads/{upload_id} 504 Media timed out (ADMIN_UPSTREAM_TIMEOUT)
-GET /api/v1/admin/messages/{message_id} 200 Admin message detail
-GET /api/v1/admin/messages/{message_id} 400 Message id is blank (ADMIN_MESSAGE_ID_REQUIRED), or the storage reader refused it (BAD_REQUEST). ADMIN_INVALID_QUERY: a query parameter is missing or of the wrong type. ADMIN_INVALID_PATH: a path parameter is not valid percent-encoded UTF-8. ADMIN_AUDIT_HEADER_TOO_LONG: x-audit-reason is longer than 512 bytes once percent-decoded or 1536 bytes as sent, or x-request-id or idempotency-key is longer than 128 bytes (checked on reads too). ADMIN_AUDIT_REASON_INVALID: x-audit-reason is repeated, is not percent-encoded UTF-8, or holds a control, format (bidirectional, zero-width) or separator character once decoded (checked on reads too)
-GET /api/v1/admin/messages/{message_id} 401 Token is missing or invalid
-GET /api/v1/admin/messages/{message_id} 403 Admin scope or admin context is missing (FORBIDDEN), or the storage reader refused the app scope (FORBIDDEN)
-GET /api/v1/admin/messages/{message_id} 404 Message is not found in the token app (NOT_FOUND)
-GET /api/v1/admin/messages/{message_id} 500 Storage reader failed (ADMIN_MESSAGE_DETAIL_FAILED); its error text is not returned
-GET /api/v1/admin/messages/{message_id} 502 Storage reader refused the gateway as unauthenticated, a deployment error (ADMIN_UPSTREAM_REJECTED_ASSERTION)
-GET /api/v1/admin/messages/{message_id} 503 Storage reader is unavailable (ADMIN_UPSTREAM_UNAVAILABLE)
-GET /api/v1/admin/messages/{message_id} 504 Storage reader did not answer in time (ADMIN_UPSTREAM_TIMEOUT)
-GET /api/v1/admin/messages/{message_id}/events 200 Admin message event chain
-GET /api/v1/admin/messages/{message_id}/events 400 Message id is blank (ADMIN_MESSAGE_ID_REQUIRED), an event_types item is not a positive integer (ADMIN_MESSAGE_EVENT_TYPE_INVALID), or the storage reader refused an argument (BAD_REQUEST). ADMIN_INVALID_QUERY: a query parameter is missing or of the wrong type. ADMIN_INVALID_PATH: a path parameter is not valid percent-encoded UTF-8. ADMIN_AUDIT_HEADER_TOO_LONG: x-audit-reason is longer than 512 bytes once percent-decoded or 1536 bytes as sent, or x-request-id or idempotency-key is longer than 128 bytes (checked on reads too). ADMIN_AUDIT_REASON_INVALID: x-audit-reason is repeated, is not percent-encoded UTF-8, or holds a control, format (bidirectional, zero-width) or separator character once decoded (checked on reads too)
-GET /api/v1/admin/messages/{message_id}/events 401 Token is missing or invalid
-GET /api/v1/admin/messages/{message_id}/events 403 Admin scope or admin context is missing (FORBIDDEN), or the storage reader refused the app scope (FORBIDDEN)
-GET /api/v1/admin/messages/{message_id}/events 500 Storage reader failed (ADMIN_MESSAGE_EVENTS_FAILED); its error text is not returned
-GET /api/v1/admin/messages/{message_id}/events 502 Storage reader refused the gateway as unauthenticated, a deployment error (ADMIN_UPSTREAM_REJECTED_ASSERTION)
-GET /api/v1/admin/messages/{message_id}/events 503 Storage reader is unavailable (ADMIN_UPSTREAM_UNAVAILABLE)
-GET /api/v1/admin/messages/{message_id}/events 504 Storage reader did not answer in time (ADMIN_UPSTREAM_TIMEOUT)
-GET /api/v1/admin/platform/hooks 200 Platform hooks
-GET /api/v1/admin/platform/hooks 400 Limit below 1 (ADMIN_PAGE_LIMIT_INVALID). ADMIN_INVALID_QUERY: a query parameter is missing or of the wrong type. ADMIN_AUDIT_HEADER_TOO_LONG: x-audit-reason is longer than 512 bytes once percent-decoded or 1536 bytes as sent, or x-request-id or idempotency-key is longer than 128 bytes (checked on reads too). ADMIN_AUDIT_REASON_INVALID: x-audit-reason is repeated, is not percent-encoded UTF-8, or holds a control, format (bidirectional, zero-width) or separator character once decoded (checked on reads too)
-GET /api/v1/admin/platform/hooks 401 Staff context is missing or invalid
-GET /api/v1/admin/platform/hooks 403 Signed permission is not core:hooks:read (ADMIN_PERMISSION_DENIED), or the caller is not platform staff (ADMIN_SCOPE_DENIED)
-GET /api/v1/admin/platform/hooks 500 Capability downstream failed (ADMIN_HOOK_LIST_FAILED); its error text is not returned
-GET /api/v1/admin/platform/hooks 503 Capability downstream is disabled (ADMIN_CAPABILITY_DISABLED) or unavailable (ADMIN_UPSTREAM_UNAVAILABLE)
-GET /api/v1/admin/platform/hooks 504 Capability downstream did not answer in time (ADMIN_UPSTREAM_TIMEOUT)
-GET /api/v1/admin/platform/hooks/points 200 The hook point catalog
-GET /api/v1/admin/platform/hooks/points 400 ADMIN_AUDIT_HEADER_TOO_LONG: x-audit-reason is longer than 512 bytes once percent-decoded or 1536 bytes as sent, or x-request-id or idempotency-key is longer than 128 bytes (checked on reads too). ADMIN_AUDIT_REASON_INVALID: x-audit-reason is repeated, is not percent-encoded UTF-8, or holds a control, format (bidirectional, zero-width) or separator character once decoded (checked on reads too)
-GET /api/v1/admin/platform/hooks/points 401 Staff context is missing or invalid
-GET /api/v1/admin/platform/hooks/points 403 Signed permission is not core:hooks:read (ADMIN_PERMISSION_DENIED), or the caller is not platform staff (ADMIN_SCOPE_DENIED)
-GET /api/v1/admin/platform/hooks/points 500 Capability downstream failed (ADMIN_HOOK_POINTS_FAILED)
-GET /api/v1/admin/platform/hooks/points 503 Capability downstream is disabled (ADMIN_CAPABILITY_DISABLED) or unavailable (ADMIN_UPSTREAM_UNAVAILABLE)
-GET /api/v1/admin/platform/hooks/points 504 Capability downstream did not answer in time (ADMIN_UPSTREAM_TIMEOUT)
-GET /api/v1/admin/platform/hooks/profiles 200 Deployment hooks, one entry per service
-GET /api/v1/admin/platform/hooks/profiles 400 ADMIN_AUDIT_HEADER_TOO_LONG: x-audit-reason is longer than 512 bytes once percent-decoded or 1536 bytes as sent, or x-request-id or idempotency-key is longer than 128 bytes (checked on reads too). ADMIN_AUDIT_REASON_INVALID: x-audit-reason is repeated, is not percent-encoded UTF-8, or holds a control, format (bidirectional, zero-width) or separator character once decoded (checked on reads too)
-GET /api/v1/admin/platform/hooks/profiles 401 Staff context is missing or invalid
-GET /api/v1/admin/platform/hooks/profiles 403 Signed permission is not core:hooks:read (ADMIN_PERMISSION_DENIED), or the caller is not platform staff (ADMIN_SCOPE_DENIED)
-GET /api/v1/admin/platform/hooks/profiles 500 Capability downstream failed (ADMIN_HOOK_PROFILES_FAILED)
-GET /api/v1/admin/platform/hooks/profiles 503 Capability downstream is disabled (ADMIN_CAPABILITY_DISABLED) or unavailable (ADMIN_UPSTREAM_UNAVAILABLE)
-GET /api/v1/admin/platform/hooks/profiles 504 Capability downstream did not answer in time (ADMIN_UPSTREAM_TIMEOUT)
-GET /api/v1/admin/platform/hooks/{hook_id} 200 The platform hook
-GET /api/v1/admin/platform/hooks/{hook_id} 400 ADMIN_INVALID_PATH: a path parameter is not valid percent-encoded UTF-8. ADMIN_AUDIT_HEADER_TOO_LONG: x-audit-reason is longer than 512 bytes once percent-decoded or 1536 bytes as sent, or x-request-id or idempotency-key is longer than 128 bytes (checked on reads too). ADMIN_AUDIT_REASON_INVALID: x-audit-reason is repeated, is not percent-encoded UTF-8, or holds a control, format (bidirectional, zero-width) or separator character once decoded (checked on reads too)
-GET /api/v1/admin/platform/hooks/{hook_id} 401 Staff context is missing or invalid
-GET /api/v1/admin/platform/hooks/{hook_id} 403 Signed permission is not core:hooks:read (ADMIN_PERMISSION_DENIED), the caller is not platform staff (ADMIN_SCOPE_DENIED), or the hook belongs to an application (FORBIDDEN)
-GET /api/v1/admin/platform/hooks/{hook_id} 404 No such hook (NOT_FOUND)
-GET /api/v1/admin/platform/hooks/{hook_id}/executions 200 Executions across all applications, newest first
-GET /api/v1/admin/platform/hooks/{hook_id}/executions 400 Limit below 1 (ADMIN_PAGE_LIMIT_INVALID), or end_time before start_time (ADMIN_HOOK_TIME_RANGE_INVALID). ADMIN_INVALID_QUERY: a query parameter is missing or of the wrong type. ADMIN_INVALID_PATH: a path parameter is not valid percent-encoded UTF-8. ADMIN_AUDIT_HEADER_TOO_LONG: x-audit-reason is longer than 512 bytes once percent-decoded or 1536 bytes as sent, or x-request-id or idempotency-key is longer than 128 bytes (checked on reads too). ADMIN_AUDIT_REASON_INVALID: x-audit-reason is repeated, is not percent-encoded UTF-8, or holds a control, format (bidirectional, zero-width) or separator character once decoded (checked on reads too)
-GET /api/v1/admin/platform/hooks/{hook_id}/executions 401 Staff context is missing or invalid
-GET /api/v1/admin/platform/hooks/{hook_id}/executions 403 Signed permission is not core:hooks:read (ADMIN_PERMISSION_DENIED), the caller is not platform staff (ADMIN_SCOPE_DENIED), or the hook belongs to an application (FORBIDDEN)
-GET /api/v1/admin/platform/hooks/{hook_id}/executions 404 No such hook (NOT_FOUND)
-GET /api/v1/admin/platform/hooks/{hook_id}/statistics 200 Execution statistics across all applications
-GET /api/v1/admin/platform/hooks/{hook_id}/statistics 400 end_time before start_time (ADMIN_HOOK_TIME_RANGE_INVALID). ADMIN_INVALID_QUERY: a query parameter is missing or of the wrong type. ADMIN_INVALID_PATH: a path parameter is not valid percent-encoded UTF-8. ADMIN_AUDIT_HEADER_TOO_LONG: x-audit-reason is longer than 512 bytes once percent-decoded or 1536 bytes as sent, or x-request-id or idempotency-key is longer than 128 bytes (checked on reads too). ADMIN_AUDIT_REASON_INVALID: x-audit-reason is repeated, is not percent-encoded UTF-8, or holds a control, format (bidirectional, zero-width) or separator character once decoded (checked on reads too)
-GET /api/v1/admin/platform/hooks/{hook_id}/statistics 401 Staff context is missing or invalid
-GET /api/v1/admin/platform/hooks/{hook_id}/statistics 403 Signed permission is not core:hooks:read (ADMIN_PERMISSION_DENIED), the caller is not platform staff (ADMIN_SCOPE_DENIED), or the hook belongs to an application (FORBIDDEN)
-GET /api/v1/admin/platform/hooks/{hook_id}/statistics 404 No such hook (NOT_FOUND)
-GET /api/v1/admin/platform/plugin-registry/deployments 200 Deployments and their health
-GET /api/v1/admin/platform/plugin-registry/deployments 400 ADMIN_INVALID_QUERY: a query parameter is missing or of the wrong type. ADMIN_AUDIT_HEADER_TOO_LONG: x-audit-reason is longer than 512 bytes once percent-decoded or 1536 bytes as sent, or x-request-id or idempotency-key is longer than 128 bytes (checked on reads too). ADMIN_AUDIT_REASON_INVALID: x-audit-reason is repeated, is not percent-encoded UTF-8, or holds a control, format (bidirectional, zero-width) or separator character once decoded (checked on reads too)
-GET /api/v1/admin/platform/plugin-registry/deployments 403 Signed permission is not core:plugins:read, or the caller is not platform staff
-GET /api/v1/admin/platform/plugin-registry/versions 200 Registered versions, without manifests
-GET /api/v1/admin/platform/plugin-registry/versions 400 ADMIN_INVALID_QUERY: a query parameter is missing or of the wrong type. ADMIN_AUDIT_HEADER_TOO_LONG: x-audit-reason is longer than 512 bytes once percent-decoded or 1536 bytes as sent, or x-request-id or idempotency-key is longer than 128 bytes (checked on reads too). ADMIN_AUDIT_REASON_INVALID: x-audit-reason is repeated, is not percent-encoded UTF-8, or holds a control, format (bidirectional, zero-width) or separator character once decoded (checked on reads too)
-GET /api/v1/admin/platform/plugin-registry/versions 403 Signed permission is not core:plugins:read, or the caller is not platform staff
-GET /api/v1/admin/platform/plugin-registry/versions/{plugin_id}/{version} 200 The version with its signed manifest and assets
-GET /api/v1/admin/platform/plugin-registry/versions/{plugin_id}/{version} 400 ADMIN_INVALID_PATH: a path parameter is not valid percent-encoded UTF-8. ADMIN_AUDIT_HEADER_TOO_LONG: x-audit-reason is longer than 512 bytes once percent-decoded or 1536 bytes as sent, or x-request-id or idempotency-key is longer than 128 bytes (checked on reads too). ADMIN_AUDIT_REASON_INVALID: x-audit-reason is repeated, is not percent-encoded UTF-8, or holds a control, format (bidirectional, zero-width) or separator character once decoded (checked on reads too)
-GET /api/v1/admin/platform/plugin-registry/versions/{plugin_id}/{version} 403 Signed permission is not core:plugins:read, or the caller is not platform staff
-GET /api/v1/admin/platform/plugin-registry/versions/{plugin_id}/{version} 404 No such version
-GET /api/v1/admin/plugin-registry/bindings/{binding_id}/config 200 The binding's state and configuration
-GET /api/v1/admin/plugin-registry/bindings/{binding_id}/config 400 ADMIN_INVALID_PATH: a path parameter is not valid percent-encoded UTF-8. ADMIN_AUDIT_HEADER_TOO_LONG: x-audit-reason is longer than 512 bytes once percent-decoded or 1536 bytes as sent, or x-request-id or idempotency-key is longer than 128 bytes (checked on reads too). ADMIN_AUDIT_REASON_INVALID: x-audit-reason is repeated, is not percent-encoded UTF-8, or holds a control, format (bidirectional, zero-width) or separator character once decoded (checked on reads too)
-GET /api/v1/admin/plugin-registry/bindings/{binding_id}/config 403 Signed permission is not core:plugins:read
-GET /api/v1/admin/plugin-registry/bindings/{binding_id}/config 404 No such binding
-GET /api/v1/admin/plugin-registry/status 200 Desired and observed state of every binding of the staff application
-GET /api/v1/admin/plugin-registry/status 400 ADMIN_AUDIT_HEADER_TOO_LONG: x-audit-reason is longer than 512 bytes once percent-decoded or 1536 bytes as sent, or x-request-id or idempotency-key is longer than 128 bytes (checked on reads too). ADMIN_AUDIT_REASON_INVALID: x-audit-reason is repeated, is not percent-encoded UTF-8, or holds a control, format (bidirectional, zero-width) or separator character once decoded (checked on reads too)
-GET /api/v1/admin/plugin-registry/status 403 Signed permission is not core:plugins:read
-GET /api/v1/admin/plugins 200 Extension plugin instances registered for the staff application
-GET /api/v1/admin/plugins 400 Capability refused the capability_id (BAD_REQUEST). ADMIN_INVALID_QUERY: a query parameter is missing or of the wrong type. ADMIN_AUDIT_HEADER_TOO_LONG: x-audit-reason is longer than 512 bytes once percent-decoded or 1536 bytes as sent, or x-request-id or idempotency-key is longer than 128 bytes (checked on reads too). ADMIN_AUDIT_REASON_INVALID: x-audit-reason is repeated, is not percent-encoded UTF-8, or holds a control, format (bidirectional, zero-width) or separator character once decoded (checked on reads too)
-GET /api/v1/admin/plugins 401 Staff context is missing or invalid
-GET /api/v1/admin/plugins 403 Signed permission is not core:plugins:read (ADMIN_PERMISSION_DENIED), or Capability refused the application (FORBIDDEN)
-GET /api/v1/admin/plugins 500 Capability downstream failed (ADMIN_PLUGIN_LIST_FAILED); its error text is not returned
-GET /api/v1/admin/plugins 502 Capability downstream refused the forwarded staff context as unauthenticated, a deployment error (ADMIN_UPSTREAM_REJECTED_ASSERTION)
-GET /api/v1/admin/plugins 503 Capability downstream is disabled (ADMIN_CAPABILITY_DISABLED) or unavailable (ADMIN_UPSTREAM_UNAVAILABLE)
-GET /api/v1/admin/plugins 504 Capability downstream did not answer in time (ADMIN_UPSTREAM_TIMEOUT)
-GET /api/v1/admin/users/{user_id}/devices 200 Online devices of the user
-GET /api/v1/admin/users/{user_id}/devices 400 Online refused the user id (BAD_REQUEST). ADMIN_INVALID_PATH: a path parameter is not valid percent-encoded UTF-8. ADMIN_AUDIT_HEADER_TOO_LONG: x-audit-reason is longer than 512 bytes once percent-decoded or 1536 bytes as sent, or x-request-id or idempotency-key is longer than 128 bytes (checked on reads too). ADMIN_AUDIT_REASON_INVALID: x-audit-reason is repeated, is not percent-encoded UTF-8, or holds a control, format (bidirectional, zero-width) or separator character once decoded (checked on reads too)
-GET /api/v1/admin/users/{user_id}/devices 401 Staff context is missing or invalid
-GET /api/v1/admin/users/{user_id}/devices 403 Signed permission is not core:users:read (ADMIN_PERMISSION_DENIED), or Online refused the application (FORBIDDEN)
-GET /api/v1/admin/users/{user_id}/devices 500 Online service failed (ADMIN_USER_DEVICES_FAILED); its error text is not returned
-GET /api/v1/admin/users/{user_id}/devices 502 Online service refused the forwarded staff context as unauthenticated, a deployment error (ADMIN_UPSTREAM_REJECTED_ASSERTION)
-GET /api/v1/admin/users/{user_id}/devices 503 Online service is unavailable (ADMIN_UPSTREAM_UNAVAILABLE)
-GET /api/v1/admin/users/{user_id}/devices 504 Online service did not answer in time (ADMIN_UPSTREAM_TIMEOUT)
-GET /api/v1/admin/users/{user_id}/presence 200 Presence of the user; a user never seen online reads as offline
-GET /api/v1/admin/users/{user_id}/presence 400 Online refused the user id (BAD_REQUEST). ADMIN_INVALID_PATH: a path parameter is not valid percent-encoded UTF-8. ADMIN_AUDIT_HEADER_TOO_LONG: x-audit-reason is longer than 512 bytes once percent-decoded or 1536 bytes as sent, or x-request-id or idempotency-key is longer than 128 bytes (checked on reads too). ADMIN_AUDIT_REASON_INVALID: x-audit-reason is repeated, is not percent-encoded UTF-8, or holds a control, format (bidirectional, zero-width) or separator character once decoded (checked on reads too)
-GET /api/v1/admin/users/{user_id}/presence 401 Staff context is missing or invalid
-GET /api/v1/admin/users/{user_id}/presence 403 Signed permission is not core:users:read (ADMIN_PERMISSION_DENIED), or Online refused the application (FORBIDDEN)
-GET /api/v1/admin/users/{user_id}/presence 500 Online service failed (ADMIN_USER_PRESENCE_FAILED); its error text is not returned
-GET /api/v1/admin/users/{user_id}/presence 502 Online service refused the forwarded staff context as unauthenticated, a deployment error (ADMIN_UPSTREAM_REJECTED_ASSERTION)
-GET /api/v1/admin/users/{user_id}/presence 503 Online service is unavailable (ADMIN_UPSTREAM_UNAVAILABLE)
-GET /api/v1/admin/users/{user_id}/presence 504 Online service did not answer in time (ADMIN_UPSTREAM_TIMEOUT)
-GET /api/v1/admin/users/{user_id}/push-traces 200 Push decision traces of the user (kept 24 hours), newest first; empty when the message's trace expired
-GET /api/v1/admin/users/{user_id}/push-traces 400 Limit below 1 (ADMIN_PAGE_LIMIT_INVALID), or Push Proxy refused the user or message id (BAD_REQUEST). ADMIN_INVALID_QUERY: a query parameter is missing or of the wrong type. ADMIN_INVALID_PATH: a path parameter is not valid percent-encoded UTF-8. ADMIN_AUDIT_HEADER_TOO_LONG: x-audit-reason is longer than 512 bytes once percent-decoded or 1536 bytes as sent, or x-request-id or idempotency-key is longer than 128 bytes (checked on reads too). ADMIN_AUDIT_REASON_INVALID: x-audit-reason is repeated, is not percent-encoded UTF-8, or holds a control, format (bidirectional, zero-width) or separator character once decoded (checked on reads too)
-GET /api/v1/admin/users/{user_id}/push-traces 401 Staff context is missing or invalid
-GET /api/v1/admin/users/{user_id}/push-traces 403 Signed permission is not core:users:read (ADMIN_PERMISSION_DENIED), or Push Proxy refused the application (FORBIDDEN)
-GET /api/v1/admin/users/{user_id}/push-traces 500 Push Proxy failed (ADMIN_USER_PUSH_TRACES_FAILED); its error text is not returned
-GET /api/v1/admin/users/{user_id}/push-traces 502 Push Proxy refused the forwarded staff context as unauthenticated, a deployment error (ADMIN_UPSTREAM_REJECTED_ASSERTION)
-GET /api/v1/admin/users/{user_id}/push-traces 503 Push Proxy or its trace store is unavailable (ADMIN_UPSTREAM_UNAVAILABLE)
-GET /api/v1/admin/users/{user_id}/push-traces 504 Push Proxy did not answer in time (ADMIN_UPSTREAM_TIMEOUT)
-POST /api/v1/admin/app/kick-all 200 Snapshotted physical connections of the staff application were confirmed absent by their gateway registries; this does not acknowledge client receipt of KICKED
-POST /api/v1/admin/app/kick-all 400 Online refused the request (BAD_REQUEST). ADMIN_AUDIT_HEADER_TOO_LONG: x-audit-reason is longer than 512 bytes once percent-decoded or 1536 bytes as sent, or x-request-id or idempotency-key is longer than 128 bytes (checked on reads too). ADMIN_AUDIT_REASON_INVALID: x-audit-reason is repeated, is not percent-encoded UTF-8, or holds a control, format (bidirectional, zero-width) or separator character once decoded (checked on reads too)
-POST /api/v1/admin/app/kick-all 401 Staff context is missing or invalid
-POST /api/v1/admin/app/kick-all 403 Signed permission is not core:app:kick (ADMIN_PERMISSION_DENIED), audit reason / idempotency header missing (FORBIDDEN), or Online refused the application (FORBIDDEN)
-POST /api/v1/admin/app/kick-all 500 Online service failed (ADMIN_APP_KICK_FAILED); its error text is not returned
-POST /api/v1/admin/app/kick-all 502 Online service refused the forwarded staff context as unauthenticated, a deployment error (ADMIN_UPSTREAM_REJECTED_ASSERTION)
-POST /api/v1/admin/app/kick-all 503 Online service is unavailable (ADMIN_UPSTREAM_UNAVAILABLE)
-POST /api/v1/admin/app/kick-all 504 Online service did not answer in time (ADMIN_UPSTREAM_TIMEOUT)
+GET /api/v1/admin/medias/uploads/{upload_id} 304 Not modified
+GET /api/v1/admin/medias/uploads/{upload_id} default Gateway or service error
+GET /api/v1/admin/messages/{message_id} 200 Success
+GET /api/v1/admin/messages/{message_id} 304 Not modified
+GET /api/v1/admin/messages/{message_id} default Gateway or service error
+GET /api/v1/admin/messages/{message_id}/attachments/{attachment_id} 200 Success
+GET /api/v1/admin/messages/{message_id}/attachments/{attachment_id} 304 Not modified
+GET /api/v1/admin/messages/{message_id}/attachments/{attachment_id} default Gateway or service error
+GET /api/v1/admin/messages/{message_id}/events 200 Success
+GET /api/v1/admin/messages/{message_id}/events 304 Not modified
+GET /api/v1/admin/messages/{message_id}/events default Gateway or service error
+GET /api/v1/admin/plugin-registry/bindings/{binding_id}/config 200 Success
+GET /api/v1/admin/plugin-registry/bindings/{binding_id}/config 304 Not modified
+GET /api/v1/admin/plugin-registry/bindings/{binding_id}/config default Gateway or service error
+GET /api/v1/admin/plugin-registry/status 200 Success
+GET /api/v1/admin/plugin-registry/status 304 Not modified
+GET /api/v1/admin/plugin-registry/status default Gateway or service error
+GET /api/v1/admin/plugins 200 Success
+GET /api/v1/admin/plugins 304 Not modified
+GET /api/v1/admin/plugins default Gateway or service error
+GET /api/v1/admin/users/{user_id}/devices 200 Success
+GET /api/v1/admin/users/{user_id}/devices 304 Not modified
+GET /api/v1/admin/users/{user_id}/devices default Gateway or service error
+GET /api/v1/admin/users/{user_id}/presence 200 Success
+GET /api/v1/admin/users/{user_id}/presence 304 Not modified
+GET /api/v1/admin/users/{user_id}/presence default Gateway or service error
+GET /api/v1/admin/users/{user_id}/push-traces 200 Success
+GET /api/v1/admin/users/{user_id}/push-traces 304 Not modified
+GET /api/v1/admin/users/{user_id}/push-traces default Gateway or service error
+POST /api/v1/admin/app/kick-all 200 Success
+POST /api/v1/admin/app/kick-all default Gateway or service error
+POST /api/v1/admin/deployment/hooks 200 Success
+POST /api/v1/admin/deployment/hooks default Gateway or service error
+POST /api/v1/admin/deployment/hooks/test 200 Success
+POST /api/v1/admin/deployment/hooks/test default Gateway or service error
+POST /api/v1/admin/deployment/plugin-registry/deployments 200 Success
+POST /api/v1/admin/deployment/plugin-registry/deployments default Gateway or service error
 POST /api/v1/admin/deployment/plugin-registry/uploads 200 Success
 POST /api/v1/admin/deployment/plugin-registry/uploads default Gateway or service error
 POST /api/v1/admin/deployment/plugin-registry/versions 200 Success
 POST /api/v1/admin/deployment/plugin-registry/versions default Gateway or service error
-POST /api/v1/admin/hooks 400 Application hooks need an egress switch this deployment does not have (ADMIN_HOOK_APPLICATION_UNAVAILABLE). ADMIN_INVALID_JSON_BODY: the body is not JSON sent as application/json, or a field is missing or of the wrong type; ADMIN_REQUEST_BODY_TOO_LARGE: the body exceeds the gateway size limit. ADMIN_AUDIT_HEADER_TOO_LONG: x-audit-reason is longer than 512 bytes once percent-decoded or 1536 bytes as sent, or x-request-id or idempotency-key is longer than 128 bytes (checked on reads too). ADMIN_AUDIT_REASON_INVALID: x-audit-reason is repeated, is not percent-encoded UTF-8, or holds a control, format (bidirectional, zero-width) or separator character once decoded (checked on reads too)
-POST /api/v1/admin/hooks 401 Staff context is missing or invalid
-POST /api/v1/admin/hooks 403 Signed permission is not core:hooks:write (ADMIN_PERMISSION_DENIED), or audit reason / idempotency header missing (FORBIDDEN)
-POST /api/v1/admin/medias/cleanup-orphaned-assets 200 Orphaned message assets of the staff application that this pass deleted
-POST /api/v1/admin/medias/cleanup-orphaned-assets 400 dry_run=true is refused before deletion (ADMIN_MEDIA_DRY_RUN_UNSUPPORTED), or Media refused an argument (BAD_REQUEST). ADMIN_INVALID_JSON_BODY: the body is not JSON sent as application/json, or a field is missing or of the wrong type; ADMIN_REQUEST_BODY_TOO_LARGE: the body exceeds the gateway size limit. ADMIN_AUDIT_HEADER_TOO_LONG: x-audit-reason is longer than 512 bytes once percent-decoded or 1536 bytes as sent, or x-request-id or idempotency-key is longer than 128 bytes (checked on reads too). ADMIN_AUDIT_REASON_INVALID: x-audit-reason is repeated, is not percent-encoded UTF-8, or holds a control, format (bidirectional, zero-width) or separator character once decoded (checked on reads too)
-POST /api/v1/admin/medias/cleanup-orphaned-assets 401 Staff context is missing or invalid
-POST /api/v1/admin/medias/cleanup-orphaned-assets 403 Signed permission is not core:medias:write (ADMIN_PERMISSION_DENIED), audit reason / idempotency header missing (FORBIDDEN), or Media refused the Staff application or permission (FORBIDDEN)
-POST /api/v1/admin/medias/cleanup-orphaned-assets 500 Media failed (ADMIN_MEDIA_CLEANUP_FAILED)
-POST /api/v1/admin/medias/cleanup-orphaned-assets 502 Media refused the signed internal context as unauthenticated, a deployment error: Media's key set does not hold the gateway key (ADMIN_UPSTREAM_REJECTED_ASSERTION)
-POST /api/v1/admin/medias/cleanup-orphaned-assets 503 Media service is unavailable (ADMIN_UPSTREAM_UNAVAILABLE)
-POST /api/v1/admin/medias/cleanup-orphaned-assets 504 Media service did not answer in time (ADMIN_UPSTREAM_TIMEOUT)
-POST /api/v1/admin/medias/object-acl 200 ACL applied (`data: true`)
-POST /api/v1/admin/medias/object-acl 400 Media refused an argument (BAD_REQUEST). ADMIN_INVALID_JSON_BODY: the body is not JSON sent as application/json, or a field is missing or of the wrong type; ADMIN_REQUEST_BODY_TOO_LARGE: the body exceeds the gateway size limit. ADMIN_AUDIT_HEADER_TOO_LONG: x-audit-reason is longer than 512 bytes once percent-decoded or 1536 bytes as sent, or x-request-id or idempotency-key is longer than 128 bytes (checked on reads too). ADMIN_AUDIT_REASON_INVALID: x-audit-reason is repeated, is not percent-encoded UTF-8, or holds a control, format (bidirectional, zero-width) or separator character once decoded (checked on reads too)
-POST /api/v1/admin/medias/object-acl 401 Staff context is missing or invalid
-POST /api/v1/admin/medias/object-acl 403 Signed permission is not core:medias:write (ADMIN_PERMISSION_DENIED), audit reason / idempotency header missing (FORBIDDEN), or Media refused the Staff application or permission (FORBIDDEN)
-POST /api/v1/admin/medias/object-acl 404 No such file in the staff application (NOT_FOUND)
-POST /api/v1/admin/medias/object-acl 500 Media ACL transaction failed (ADMIN_MEDIA_OBJECT_ACL_FAILED)
-POST /api/v1/admin/medias/object-acl 502 Media refused the signed internal context as unauthenticated, a deployment error: Media's key set does not hold the gateway key (ADMIN_UPSTREAM_REJECTED_ASSERTION)
-POST /api/v1/admin/medias/object-acl 503 Media service is unavailable (ADMIN_UPSTREAM_UNAVAILABLE)
-POST /api/v1/admin/medias/object-acl 504 Media service did not answer in time (ADMIN_UPSTREAM_TIMEOUT)
+POST /api/v1/admin/hooks 200 Success
+POST /api/v1/admin/hooks default Gateway or service error
+POST /api/v1/admin/medias/cleanup-orphaned-assets 200 Success
+POST /api/v1/admin/medias/cleanup-orphaned-assets default Gateway or service error
+POST /api/v1/admin/medias/object-acl 200 Success
+POST /api/v1/admin/medias/object-acl default Gateway or service error
 POST /api/v1/admin/medias/uploads/abort 200 Success
-POST /api/v1/admin/medias/uploads/abort 400 Media refused an argument (BAD_REQUEST). ADMIN_INVALID_JSON_BODY: the body is not JSON sent as application/json, or a field is missing or of the wrong type; ADMIN_REQUEST_BODY_TOO_LARGE: the body exceeds the gateway size limit. ADMIN_AUDIT_HEADER_TOO_LONG: x-audit-reason is longer than 512 bytes once percent-decoded or 1536 bytes as sent, or x-request-id or idempotency-key is longer than 128 bytes (checked on reads too). ADMIN_AUDIT_REASON_INVALID: x-audit-reason is repeated, is not percent-encoded UTF-8, or holds a control, format (bidirectional, zero-width) or separator character once decoded (checked on reads too)
-POST /api/v1/admin/medias/uploads/abort 401 Staff context is missing or invalid
-POST /api/v1/admin/medias/uploads/abort 403 Signed route permission denied (ADMIN_PERMISSION_DENIED), required write audit headers missing, or Media refused the actor or application (FORBIDDEN)
-POST /api/v1/admin/medias/uploads/abort 404 Media or upload session not found (NOT_FOUND)
-POST /api/v1/admin/medias/uploads/abort 500 Media failed (ADMIN_MEDIA_ABORT_FAILED)
-POST /api/v1/admin/medias/uploads/abort 502 Media rejected the signed assertion (ADMIN_UPSTREAM_REJECTED_ASSERTION)
-POST /api/v1/admin/medias/uploads/abort 503 Media unavailable (ADMIN_UPSTREAM_UNAVAILABLE)
-POST /api/v1/admin/medias/uploads/abort 504 Media timed out (ADMIN_UPSTREAM_TIMEOUT)
+POST /api/v1/admin/medias/uploads/abort default Gateway or service error
 POST /api/v1/admin/medias/uploads/commit-parts 200 Success
-POST /api/v1/admin/medias/uploads/commit-parts 400 Media refused an argument (BAD_REQUEST). ADMIN_INVALID_JSON_BODY: the body is not JSON sent as application/json, or a field is missing or of the wrong type; ADMIN_REQUEST_BODY_TOO_LARGE: the body exceeds the gateway size limit. ADMIN_AUDIT_HEADER_TOO_LONG: x-audit-reason is longer than 512 bytes once percent-decoded or 1536 bytes as sent, or x-request-id or idempotency-key is longer than 128 bytes (checked on reads too). ADMIN_AUDIT_REASON_INVALID: x-audit-reason is repeated, is not percent-encoded UTF-8, or holds a control, format (bidirectional, zero-width) or separator character once decoded (checked on reads too)
-POST /api/v1/admin/medias/uploads/commit-parts 401 Staff context is missing or invalid
-POST /api/v1/admin/medias/uploads/commit-parts 403 Signed route permission denied (ADMIN_PERMISSION_DENIED), required write audit headers missing, or Media refused the actor or application (FORBIDDEN)
-POST /api/v1/admin/medias/uploads/commit-parts 404 Media or upload session not found (NOT_FOUND)
-POST /api/v1/admin/medias/uploads/commit-parts 500 Media failed (ADMIN_MEDIA_COMMIT_FAILED)
-POST /api/v1/admin/medias/uploads/commit-parts 502 Media rejected the signed assertion (ADMIN_UPSTREAM_REJECTED_ASSERTION)
-POST /api/v1/admin/medias/uploads/commit-parts 503 Media unavailable (ADMIN_UPSTREAM_UNAVAILABLE)
-POST /api/v1/admin/medias/uploads/commit-parts 504 Media timed out (ADMIN_UPSTREAM_TIMEOUT)
+POST /api/v1/admin/medias/uploads/commit-parts default Gateway or service error
 POST /api/v1/admin/medias/uploads/complete 200 Success
-POST /api/v1/admin/medias/uploads/complete 400 Media refused an argument (BAD_REQUEST). ADMIN_INVALID_JSON_BODY: the body is not JSON sent as application/json, or a field is missing or of the wrong type; ADMIN_REQUEST_BODY_TOO_LARGE: the body exceeds the gateway size limit. ADMIN_AUDIT_HEADER_TOO_LONG: x-audit-reason is longer than 512 bytes once percent-decoded or 1536 bytes as sent, or x-request-id or idempotency-key is longer than 128 bytes (checked on reads too). ADMIN_AUDIT_REASON_INVALID: x-audit-reason is repeated, is not percent-encoded UTF-8, or holds a control, format (bidirectional, zero-width) or separator character once decoded (checked on reads too)
-POST /api/v1/admin/medias/uploads/complete 401 Staff context is missing or invalid
-POST /api/v1/admin/medias/uploads/complete 403 Signed route permission denied (ADMIN_PERMISSION_DENIED), required write audit headers missing, or Media refused the actor or application (FORBIDDEN)
-POST /api/v1/admin/medias/uploads/complete 404 Media or upload session not found (NOT_FOUND)
-POST /api/v1/admin/medias/uploads/complete 500 Media failed (ADMIN_MEDIA_COMPLETE_FAILED)
-POST /api/v1/admin/medias/uploads/complete 502 Media rejected the signed assertion (ADMIN_UPSTREAM_REJECTED_ASSERTION)
-POST /api/v1/admin/medias/uploads/complete 503 Media unavailable (ADMIN_UPSTREAM_UNAVAILABLE)
-POST /api/v1/admin/medias/uploads/complete 504 Media timed out (ADMIN_UPSTREAM_TIMEOUT)
+POST /api/v1/admin/medias/uploads/complete default Gateway or service error
 POST /api/v1/admin/medias/uploads/initiate 200 Success
-POST /api/v1/admin/medias/uploads/initiate 400 Media refused an argument (BAD_REQUEST). ADMIN_INVALID_JSON_BODY: the body is not JSON sent as application/json, or a field is missing or of the wrong type; ADMIN_REQUEST_BODY_TOO_LARGE: the body exceeds the gateway size limit. ADMIN_AUDIT_HEADER_TOO_LONG: x-audit-reason is longer than 512 bytes once percent-decoded or 1536 bytes as sent, or x-request-id or idempotency-key is longer than 128 bytes (checked on reads too). ADMIN_AUDIT_REASON_INVALID: x-audit-reason is repeated, is not percent-encoded UTF-8, or holds a control, format (bidirectional, zero-width) or separator character once decoded (checked on reads too)
-POST /api/v1/admin/medias/uploads/initiate 401 Staff context is missing or invalid
-POST /api/v1/admin/medias/uploads/initiate 403 Signed route permission denied (ADMIN_PERMISSION_DENIED), required write audit headers missing, or Media refused the actor or application (FORBIDDEN)
-POST /api/v1/admin/medias/uploads/initiate 404 Media or upload session not found (NOT_FOUND)
-POST /api/v1/admin/medias/uploads/initiate 500 Media failed (ADMIN_MEDIA_INITIATE_FAILED)
-POST /api/v1/admin/medias/uploads/initiate 502 Media rejected the signed assertion (ADMIN_UPSTREAM_REJECTED_ASSERTION)
-POST /api/v1/admin/medias/uploads/initiate 503 Media unavailable (ADMIN_UPSTREAM_UNAVAILABLE)
-POST /api/v1/admin/medias/uploads/initiate 504 Media timed out (ADMIN_UPSTREAM_TIMEOUT)
+POST /api/v1/admin/medias/uploads/initiate default Gateway or service error
 POST /api/v1/admin/medias/uploads/presign-parts 200 Success
-POST /api/v1/admin/medias/uploads/presign-parts 400 Media refused an argument (BAD_REQUEST). ADMIN_INVALID_JSON_BODY: the body is not JSON sent as application/json, or a field is missing or of the wrong type; ADMIN_REQUEST_BODY_TOO_LARGE: the body exceeds the gateway size limit. ADMIN_AUDIT_HEADER_TOO_LONG: x-audit-reason is longer than 512 bytes once percent-decoded or 1536 bytes as sent, or x-request-id or idempotency-key is longer than 128 bytes (checked on reads too). ADMIN_AUDIT_REASON_INVALID: x-audit-reason is repeated, is not percent-encoded UTF-8, or holds a control, format (bidirectional, zero-width) or separator character once decoded (checked on reads too)
-POST /api/v1/admin/medias/uploads/presign-parts 401 Staff context is missing or invalid
-POST /api/v1/admin/medias/uploads/presign-parts 403 Signed route permission denied (ADMIN_PERMISSION_DENIED), required write audit headers missing, or Media refused the actor or application (FORBIDDEN)
-POST /api/v1/admin/medias/uploads/presign-parts 404 Media or upload session not found (NOT_FOUND)
-POST /api/v1/admin/medias/uploads/presign-parts 500 Media failed (ADMIN_MEDIA_PRESIGN_FAILED)
-POST /api/v1/admin/medias/uploads/presign-parts 502 Media rejected the signed assertion (ADMIN_UPSTREAM_REJECTED_ASSERTION)
-POST /api/v1/admin/medias/uploads/presign-parts 503 Media unavailable (ADMIN_UPSTREAM_UNAVAILABLE)
-POST /api/v1/admin/medias/uploads/presign-parts 504 Media timed out (ADMIN_UPSTREAM_TIMEOUT)
-POST /api/v1/admin/messages/export 200 Admin message export task accepted
-POST /api/v1/admin/messages/export 400 Blank conversation_id (ADMIN_MESSAGE_EXPORT_CONVERSATION_REQUIRED), start_time or end_time missing (ADMIN_MESSAGE_EXPORT_TIME_RANGE_REQUIRED), end_time not after start_time (ADMIN_MESSAGE_EXPORT_TIME_RANGE_INVALID), or the storage reader refused an argument (BAD_REQUEST). ADMIN_INVALID_JSON_BODY: the body is not JSON sent as application/json, or a field is missing or of the wrong type; ADMIN_REQUEST_BODY_TOO_LARGE: the body exceeds the gateway size limit. ADMIN_AUDIT_HEADER_TOO_LONG: x-audit-reason is longer than 512 bytes once percent-decoded or 1536 bytes as sent, or x-request-id or idempotency-key is longer than 128 bytes (checked on reads too). ADMIN_AUDIT_REASON_INVALID: x-audit-reason is repeated, is not percent-encoded UTF-8, or holds a control, format (bidirectional, zero-width) or separator character once decoded (checked on reads too)
-POST /api/v1/admin/messages/export 401 Token is missing or invalid
-POST /api/v1/admin/messages/export 403 Admin scope or admin context is missing (FORBIDDEN), or the storage reader refused the app scope (FORBIDDEN)
-POST /api/v1/admin/messages/export 500 Storage reader failed (ADMIN_MESSAGE_EXPORT_FAILED); its error text is not returned
-POST /api/v1/admin/messages/export 502 Storage reader refused the gateway as unauthenticated, a deployment error (ADMIN_UPSTREAM_REJECTED_ASSERTION)
-POST /api/v1/admin/messages/export 503 Storage reader is unavailable (ADMIN_UPSTREAM_UNAVAILABLE)
-POST /api/v1/admin/messages/export 504 Storage reader did not answer in time (ADMIN_UPSTREAM_TIMEOUT)
-POST /api/v1/admin/messages/query 200 Admin message query result
-POST /api/v1/admin/messages/query 400 No indexed filter and no time range (ADMIN_MESSAGE_QUERY_FILTER_REQUIRED), or the storage reader refused an argument (BAD_REQUEST). ADMIN_INVALID_JSON_BODY: the body is not JSON sent as application/json, or a field is missing or of the wrong type; ADMIN_REQUEST_BODY_TOO_LARGE: the body exceeds the gateway size limit. ADMIN_AUDIT_HEADER_TOO_LONG: x-audit-reason is longer than 512 bytes once percent-decoded or 1536 bytes as sent, or x-request-id or idempotency-key is longer than 128 bytes (checked on reads too). ADMIN_AUDIT_REASON_INVALID: x-audit-reason is repeated, is not percent-encoded UTF-8, or holds a control, format (bidirectional, zero-width) or separator character once decoded (checked on reads too)
-POST /api/v1/admin/messages/query 401 Token is missing or invalid
-POST /api/v1/admin/messages/query 403 Admin scope or admin context is missing (FORBIDDEN), or the storage reader refused the app scope (FORBIDDEN)
-POST /api/v1/admin/messages/query 500 Storage reader failed (ADMIN_MESSAGE_QUERY_FAILED); its error text is not returned
-POST /api/v1/admin/messages/query 502 Storage reader refused the gateway as unauthenticated, a deployment error (ADMIN_UPSTREAM_REJECTED_ASSERTION)
-POST /api/v1/admin/messages/query 503 Storage reader is unavailable (ADMIN_UPSTREAM_UNAVAILABLE)
-POST /api/v1/admin/messages/query 504 Storage reader did not answer in time (ADMIN_UPSTREAM_TIMEOUT)
-POST /api/v1/admin/messages/write-ledger/query 200 Admin message write ledger query result
-POST /api/v1/admin/messages/write-ledger/query 400 No filter and no updated time range (ADMIN_MESSAGE_WRITE_LEDGER_FILTER_REQUIRED), updated_before earlier than updated_after (ADMIN_MESSAGE_WRITE_LEDGER_TIME_RANGE_INVALID), or the storage reader refused an argument (BAD_REQUEST). ADMIN_INVALID_JSON_BODY: the body is not JSON sent as application/json, or a field is missing or of the wrong type; ADMIN_REQUEST_BODY_TOO_LARGE: the body exceeds the gateway size limit. ADMIN_AUDIT_HEADER_TOO_LONG: x-audit-reason is longer than 512 bytes once percent-decoded or 1536 bytes as sent, or x-request-id or idempotency-key is longer than 128 bytes (checked on reads too). ADMIN_AUDIT_REASON_INVALID: x-audit-reason is repeated, is not percent-encoded UTF-8, or holds a control, format (bidirectional, zero-width) or separator character once decoded (checked on reads too)
-POST /api/v1/admin/messages/write-ledger/query 401 Token is missing or invalid
-POST /api/v1/admin/messages/write-ledger/query 403 Admin scope or admin context is missing (FORBIDDEN), or the storage reader refused the app scope (FORBIDDEN)
-POST /api/v1/admin/messages/write-ledger/query 500 Storage reader failed (ADMIN_MESSAGE_WRITE_LEDGER_QUERY_FAILED); its error text is not returned
-POST /api/v1/admin/messages/write-ledger/query 502 Storage reader refused the gateway as unauthenticated, a deployment error (ADMIN_UPSTREAM_REJECTED_ASSERTION)
-POST /api/v1/admin/messages/write-ledger/query 503 Storage reader is unavailable (ADMIN_UPSTREAM_UNAVAILABLE)
-POST /api/v1/admin/messages/write-ledger/query 504 Storage reader did not answer in time (ADMIN_UPSTREAM_TIMEOUT)
-POST /api/v1/admin/platform/hooks 200 The platform hook was created
-POST /api/v1/admin/platform/hooks 400 Blank name (ADMIN_HOOK_NAME_REQUIRED) or hook_type (ADMIN_HOOK_TYPE_REQUIRED), or Capability refused an argument (BAD_REQUEST). ADMIN_INVALID_JSON_BODY: the body is not JSON sent as application/json, or a field is missing or of the wrong type; ADMIN_REQUEST_BODY_TOO_LARGE: the body exceeds the gateway size limit. ADMIN_AUDIT_HEADER_TOO_LONG: x-audit-reason is longer than 512 bytes once percent-decoded or 1536 bytes as sent, or x-request-id or idempotency-key is longer than 128 bytes (checked on reads too). ADMIN_AUDIT_REASON_INVALID: x-audit-reason is repeated, is not percent-encoded UTF-8, or holds a control, format (bidirectional, zero-width) or separator character once decoded (checked on reads too)
-POST /api/v1/admin/platform/hooks 401 Staff context is missing or invalid
-POST /api/v1/admin/platform/hooks 403 Signed permission is not core:hooks:platform:write (ADMIN_PERMISSION_DENIED), the caller is not platform staff (ADMIN_SCOPE_DENIED), or audit reason / idempotency header missing (FORBIDDEN)
-POST /api/v1/admin/platform/hooks 500 Capability downstream failed, or the name is taken (ADMIN_HOOK_CREATE_FAILED); its error text is not returned
-POST /api/v1/admin/platform/hooks 503 Capability downstream is disabled (ADMIN_CAPABILITY_DISABLED) or unavailable (ADMIN_UPSTREAM_UNAVAILABLE)
-POST /api/v1/admin/platform/hooks 504 Capability downstream did not answer in time (ADMIN_UPSTREAM_TIMEOUT)
-POST /api/v1/admin/platform/hooks/test 200 The target was called once with a sample message; `outcome` is what it answered, a failed call included
-POST /api/v1/admin/platform/hooks/test 400 Neither hook_id nor transport (ADMIN_HOOK_TARGET_REQUIRED), or Capability refused the target (BAD_REQUEST). ADMIN_INVALID_JSON_BODY: the body is not JSON sent as application/json, or a field is missing or of the wrong type; ADMIN_REQUEST_BODY_TOO_LARGE: the body exceeds the gateway size limit. ADMIN_AUDIT_HEADER_TOO_LONG: x-audit-reason is longer than 512 bytes once percent-decoded or 1536 bytes as sent, or x-request-id or idempotency-key is longer than 128 bytes (checked on reads too). ADMIN_AUDIT_REASON_INVALID: x-audit-reason is repeated, is not percent-encoded UTF-8, or holds a control, format (bidirectional, zero-width) or separator character once decoded (checked on reads too)
-POST /api/v1/admin/platform/hooks/test 401 Staff context is missing or invalid
-POST /api/v1/admin/platform/hooks/test 403 Signed permission is not core:hooks:platform:write (ADMIN_PERMISSION_DENIED), the caller is not platform staff (ADMIN_SCOPE_DENIED), or audit reason / idempotency header missing (FORBIDDEN)
-POST /api/v1/admin/platform/hooks/test 404 No such hook (NOT_FOUND)
-POST /api/v1/admin/platform/hooks/test 500 Capability downstream failed (ADMIN_HOOK_TEST_FAILED); its error text is not returned
-POST /api/v1/admin/platform/hooks/test 503 Capability downstream is disabled (ADMIN_CAPABILITY_DISABLED) or unavailable (ADMIN_UPSTREAM_UNAVAILABLE)
-POST /api/v1/admin/platform/hooks/test 504 Capability downstream did not answer in time (ADMIN_UPSTREAM_TIMEOUT)
-POST /api/v1/admin/platform/plugin-registry/deployments 200 The deployment
-POST /api/v1/admin/platform/plugin-registry/deployments 400 The binding does not match the signed artifact (BAD_REQUEST). ADMIN_INVALID_JSON_BODY: the body is not JSON sent as application/json, or a field is missing or of the wrong type; ADMIN_REQUEST_BODY_TOO_LARGE: the body exceeds the gateway size limit. ADMIN_AUDIT_HEADER_TOO_LONG: x-audit-reason is longer than 512 bytes once percent-decoded or 1536 bytes as sent, or x-request-id or idempotency-key is longer than 128 bytes (checked on reads too). ADMIN_AUDIT_REASON_INVALID: x-audit-reason is repeated, is not percent-encoded UTF-8, or holds a control, format (bidirectional, zero-width) or separator character once decoded (checked on reads too)
-POST /api/v1/admin/platform/plugin-registry/deployments 403 Signed permission is not core:plugins:platform:write, or the caller is not platform staff
+POST /api/v1/admin/medias/uploads/presign-parts default Gateway or service error
+POST /api/v1/admin/messages/export 200 Success
+POST /api/v1/admin/messages/export default Gateway or service error
+POST /api/v1/admin/messages/query 200 Success
+POST /api/v1/admin/messages/query default Gateway or service error
+POST /api/v1/admin/messages/write-ledger/query 200 Success
+POST /api/v1/admin/messages/write-ledger/query default Gateway or service error
 POST /api/v1/admin/plugin-admin/{plugin_id}/{permission}/dispatch 200 Success
 POST /api/v1/admin/plugin-admin/{plugin_id}/{permission}/dispatch default Gateway or service error
 POST /api/v1/admin/plugin-admin/{plugin_id}/{permission}/query 200 Success
 POST /api/v1/admin/plugin-admin/{plugin_id}/{permission}/query default Gateway or service error
-POST /api/v1/admin/plugin-registry/dev 200 The binding; `changed` is false when nothing differed
-POST /api/v1/admin/plugin-registry/dev 400 Invalid manifest, deployment or configuration (BAD_REQUEST). ADMIN_INVALID_JSON_BODY: the body is not JSON sent as application/json, or a field is missing or of the wrong type; ADMIN_REQUEST_BODY_TOO_LARGE: the body exceeds the gateway size limit. ADMIN_AUDIT_HEADER_TOO_LONG: x-audit-reason is longer than 512 bytes once percent-decoded or 1536 bytes as sent, or x-request-id or idempotency-key is longer than 128 bytes (checked on reads too). ADMIN_AUDIT_REASON_INVALID: x-audit-reason is repeated, is not percent-encoded UTF-8, or holds a control, format (bidirectional, zero-width) or separator character once decoded (checked on reads too)
-POST /api/v1/admin/plugin-registry/dev 403 Development mode is off, the application is not flagged, or the signed permission is not core:plugins:write for it
-POST /api/v1/admin/users/{user_id}/devices/{device_id}/kick 200 The addressed physical connection was confirmed absent by its gateway registry; a client KICKED-frame acknowledgement is not implied
-POST /api/v1/admin/users/{user_id}/devices/{device_id}/kick 400 Online refused the user or device id (BAD_REQUEST). ADMIN_INVALID_PATH: a path parameter is not valid percent-encoded UTF-8. ADMIN_AUDIT_HEADER_TOO_LONG: x-audit-reason is longer than 512 bytes once percent-decoded or 1536 bytes as sent, or x-request-id or idempotency-key is longer than 128 bytes (checked on reads too). ADMIN_AUDIT_REASON_INVALID: x-audit-reason is repeated, is not percent-encoded UTF-8, or holds a control, format (bidirectional, zero-width) or separator character once decoded (checked on reads too)
-POST /api/v1/admin/users/{user_id}/devices/{device_id}/kick 401 Staff context is missing or invalid
-POST /api/v1/admin/users/{user_id}/devices/{device_id}/kick 403 Signed permission is not core:users:kick (ADMIN_PERMISSION_DENIED), audit reason / idempotency header missing, or the device session belongs to another application (FORBIDDEN)
-POST /api/v1/admin/users/{user_id}/devices/{device_id}/kick 404 Device is not online (NOT_FOUND)
-POST /api/v1/admin/users/{user_id}/devices/{device_id}/kick 500 Online service failed (ADMIN_DEVICE_KICK_FAILED); its error text is not returned
-POST /api/v1/admin/users/{user_id}/devices/{device_id}/kick 502 Online service refused the forwarded staff context as unauthenticated, a deployment error (ADMIN_UPSTREAM_REJECTED_ASSERTION)
-POST /api/v1/admin/users/{user_id}/devices/{device_id}/kick 503 Online service is unavailable (ADMIN_UPSTREAM_UNAVAILABLE)
-POST /api/v1/admin/users/{user_id}/devices/{device_id}/kick 504 Online service did not answer in time (ADMIN_UPSTREAM_TIMEOUT)
-POST /api/v1/admin/users/{user_id}/kick 200 Addressed physical connections were confirmed absent by their gateway registries; newly logged-in connections are not targeted. This is not a client KICKED-frame acknowledgement
-POST /api/v1/admin/users/{user_id}/kick 400 Online refused the user id (BAD_REQUEST). ADMIN_INVALID_PATH: a path parameter is not valid percent-encoded UTF-8. ADMIN_AUDIT_HEADER_TOO_LONG: x-audit-reason is longer than 512 bytes once percent-decoded or 1536 bytes as sent, or x-request-id or idempotency-key is longer than 128 bytes (checked on reads too). ADMIN_AUDIT_REASON_INVALID: x-audit-reason is repeated, is not percent-encoded UTF-8, or holds a control, format (bidirectional, zero-width) or separator character once decoded (checked on reads too)
-POST /api/v1/admin/users/{user_id}/kick 401 Staff context is missing or invalid
-POST /api/v1/admin/users/{user_id}/kick 403 Signed permission is not core:users:kick (ADMIN_PERMISSION_DENIED), audit reason / idempotency header missing (FORBIDDEN), or Online refused the application (FORBIDDEN)
-POST /api/v1/admin/users/{user_id}/kick 500 Online service failed (ADMIN_USER_KICK_FAILED); its error text is not returned
-POST /api/v1/admin/users/{user_id}/kick 502 Online service refused the forwarded staff context as unauthenticated, a deployment error (ADMIN_UPSTREAM_REJECTED_ASSERTION)
-POST /api/v1/admin/users/{user_id}/kick 503 Online service is unavailable (ADMIN_UPSTREAM_UNAVAILABLE)
-POST /api/v1/admin/users/{user_id}/kick 504 Online service did not answer in time (ADMIN_UPSTREAM_TIMEOUT)
-PUT /api/v1/admin/capabilities/app/{capability_id} 200 The switch of the staff application was set
-PUT /api/v1/admin/capabilities/app/{capability_id} 400 Capability refused the capability id (BAD_REQUEST). ADMIN_INVALID_JSON_BODY: the body is not JSON sent as application/json, or a field is missing or of the wrong type; ADMIN_REQUEST_BODY_TOO_LARGE: the body exceeds the gateway size limit. ADMIN_INVALID_PATH: a path parameter is not valid percent-encoded UTF-8. ADMIN_AUDIT_HEADER_TOO_LONG: x-audit-reason is longer than 512 bytes once percent-decoded or 1536 bytes as sent, or x-request-id or idempotency-key is longer than 128 bytes (checked on reads too). ADMIN_AUDIT_REASON_INVALID: x-audit-reason is repeated, is not percent-encoded UTF-8, or holds a control, format (bidirectional, zero-width) or separator character once decoded (checked on reads too)
-PUT /api/v1/admin/capabilities/app/{capability_id} 401 Staff context is missing or invalid
-PUT /api/v1/admin/capabilities/app/{capability_id} 403 Signed permission is not core:capabilities:write (ADMIN_PERMISSION_DENIED), audit reason / idempotency header missing (FORBIDDEN), or Capability refused the application (FORBIDDEN)
-PUT /api/v1/admin/capabilities/app/{capability_id} 500 Capability downstream failed (ADMIN_CAPABILITY_SWITCH_FAILED); its error text is not returned
-PUT /api/v1/admin/capabilities/app/{capability_id} 502 Capability downstream refused the forwarded staff context as unauthenticated, a deployment error (ADMIN_UPSTREAM_REJECTED_ASSERTION)
-PUT /api/v1/admin/capabilities/app/{capability_id} 503 Capability downstream is disabled (ADMIN_CAPABILITY_DISABLED) or unavailable (ADMIN_UPSTREAM_UNAVAILABLE)
-PUT /api/v1/admin/capabilities/app/{capability_id} 504 Capability downstream did not answer in time (ADMIN_UPSTREAM_TIMEOUT)
-PUT /api/v1/admin/hooks/{hook_id} 200 The hook configuration after the update
-PUT /api/v1/admin/hooks/{hook_id} 400 Capability refused an argument (BAD_REQUEST). ADMIN_INVALID_JSON_BODY: the body is not JSON sent as application/json, or a field is missing or of the wrong type; ADMIN_REQUEST_BODY_TOO_LARGE: the body exceeds the gateway size limit. ADMIN_INVALID_PATH: a path parameter is not valid percent-encoded UTF-8. ADMIN_AUDIT_HEADER_TOO_LONG: x-audit-reason is longer than 512 bytes once percent-decoded or 1536 bytes as sent, or x-request-id or idempotency-key is longer than 128 bytes (checked on reads too). ADMIN_AUDIT_REASON_INVALID: x-audit-reason is repeated, is not percent-encoded UTF-8, or holds a control, format (bidirectional, zero-width) or separator character once decoded (checked on reads too)
-PUT /api/v1/admin/hooks/{hook_id} 401 Staff context is missing or invalid
-PUT /api/v1/admin/hooks/{hook_id} 403 Signed permission is not core:hooks:write (ADMIN_PERMISSION_DENIED), audit reason / idempotency header missing (FORBIDDEN), or the hook belongs to another application (FORBIDDEN)
-PUT /api/v1/admin/hooks/{hook_id} 404 No such hook (NOT_FOUND)
-PUT /api/v1/admin/hooks/{hook_id} 500 Capability downstream failed or hook governance is disabled there (ADMIN_HOOK_UPDATE_FAILED); its error text is not returned
-PUT /api/v1/admin/hooks/{hook_id} 502 Capability downstream refused the forwarded staff context as unauthenticated, a deployment error (ADMIN_UPSTREAM_REJECTED_ASSERTION)
-PUT /api/v1/admin/hooks/{hook_id} 503 Capability downstream is disabled (ADMIN_CAPABILITY_DISABLED) or unavailable (ADMIN_UPSTREAM_UNAVAILABLE)
-PUT /api/v1/admin/hooks/{hook_id} 504 Capability downstream did not answer in time (ADMIN_UPSTREAM_TIMEOUT)
-PUT /api/v1/admin/hooks/{hook_id}/status 200 The hook was enabled or disabled
-PUT /api/v1/admin/hooks/{hook_id}/status 400 Capability refused the hook id (BAD_REQUEST). ADMIN_INVALID_JSON_BODY: the body is not JSON sent as application/json, or a field is missing or of the wrong type; ADMIN_REQUEST_BODY_TOO_LARGE: the body exceeds the gateway size limit. ADMIN_INVALID_PATH: a path parameter is not valid percent-encoded UTF-8. ADMIN_AUDIT_HEADER_TOO_LONG: x-audit-reason is longer than 512 bytes once percent-decoded or 1536 bytes as sent, or x-request-id or idempotency-key is longer than 128 bytes (checked on reads too). ADMIN_AUDIT_REASON_INVALID: x-audit-reason is repeated, is not percent-encoded UTF-8, or holds a control, format (bidirectional, zero-width) or separator character once decoded (checked on reads too)
-PUT /api/v1/admin/hooks/{hook_id}/status 401 Staff context is missing or invalid
-PUT /api/v1/admin/hooks/{hook_id}/status 403 Signed permission is not core:hooks:write (ADMIN_PERMISSION_DENIED), audit reason / idempotency header missing (FORBIDDEN), or the hook belongs to another application (FORBIDDEN)
-PUT /api/v1/admin/hooks/{hook_id}/status 404 No such hook (NOT_FOUND)
-PUT /api/v1/admin/hooks/{hook_id}/status 500 Capability downstream failed or hook governance is disabled there (ADMIN_HOOK_STATUS_FAILED); its error text is not returned
-PUT /api/v1/admin/hooks/{hook_id}/status 502 Capability downstream refused the forwarded staff context as unauthenticated, a deployment error (ADMIN_UPSTREAM_REJECTED_ASSERTION)
-PUT /api/v1/admin/hooks/{hook_id}/status 503 Capability downstream is disabled (ADMIN_CAPABILITY_DISABLED) or unavailable (ADMIN_UPSTREAM_UNAVAILABLE)
-PUT /api/v1/admin/hooks/{hook_id}/status 504 Capability downstream did not answer in time (ADMIN_UPSTREAM_TIMEOUT)
-PUT /api/v1/admin/platform/hooks/{hook_id} 200 The platform hook after the update
-PUT /api/v1/admin/platform/hooks/{hook_id} 400 Capability refused an argument (BAD_REQUEST). ADMIN_INVALID_JSON_BODY: the body is not JSON sent as application/json, or a field is missing or of the wrong type; ADMIN_REQUEST_BODY_TOO_LARGE: the body exceeds the gateway size limit. ADMIN_INVALID_PATH: a path parameter is not valid percent-encoded UTF-8. ADMIN_AUDIT_HEADER_TOO_LONG: x-audit-reason is longer than 512 bytes once percent-decoded or 1536 bytes as sent, or x-request-id or idempotency-key is longer than 128 bytes (checked on reads too). ADMIN_AUDIT_REASON_INVALID: x-audit-reason is repeated, is not percent-encoded UTF-8, or holds a control, format (bidirectional, zero-width) or separator character once decoded (checked on reads too)
-PUT /api/v1/admin/platform/hooks/{hook_id} 401 Staff context is missing or invalid
-PUT /api/v1/admin/platform/hooks/{hook_id} 403 Signed permission is not core:hooks:platform:write (ADMIN_PERMISSION_DENIED), the caller is not platform staff (ADMIN_SCOPE_DENIED), audit reason / idempotency header missing (FORBIDDEN), or the hook belongs to an application (FORBIDDEN)
-PUT /api/v1/admin/platform/hooks/{hook_id} 404 No such hook (NOT_FOUND)
-PUT /api/v1/admin/platform/hooks/{hook_id}/status 200 The platform hook's status
-PUT /api/v1/admin/platform/hooks/{hook_id}/status 400 ADMIN_INVALID_JSON_BODY: the body is not JSON sent as application/json, or a field is missing or of the wrong type; ADMIN_REQUEST_BODY_TOO_LARGE: the body exceeds the gateway size limit. ADMIN_INVALID_PATH: a path parameter is not valid percent-encoded UTF-8. ADMIN_AUDIT_HEADER_TOO_LONG: x-audit-reason is longer than 512 bytes once percent-decoded or 1536 bytes as sent, or x-request-id or idempotency-key is longer than 128 bytes (checked on reads too). ADMIN_AUDIT_REASON_INVALID: x-audit-reason is repeated, is not percent-encoded UTF-8, or holds a control, format (bidirectional, zero-width) or separator character once decoded (checked on reads too)
-PUT /api/v1/admin/platform/hooks/{hook_id}/status 401 Staff context is missing or invalid
-PUT /api/v1/admin/platform/hooks/{hook_id}/status 403 Signed permission is not core:hooks:platform:write (ADMIN_PERMISSION_DENIED), the caller is not platform staff (ADMIN_SCOPE_DENIED), audit reason / idempotency header missing (FORBIDDEN), or the hook belongs to an application (FORBIDDEN)
-PUT /api/v1/admin/platform/hooks/{hook_id}/status 404 No such hook (NOT_FOUND)
-PUT /api/v1/admin/platform/plugin-registry/dev-apps/{app_id} 200 The flag is set; clearing it removes the application's development bindings
-PUT /api/v1/admin/platform/plugin-registry/dev-apps/{app_id} 400 ADMIN_INVALID_JSON_BODY: the body is not JSON sent as application/json, or a field is missing or of the wrong type; ADMIN_REQUEST_BODY_TOO_LARGE: the body exceeds the gateway size limit. ADMIN_INVALID_PATH: a path parameter is not valid percent-encoded UTF-8. ADMIN_AUDIT_HEADER_TOO_LONG: x-audit-reason is longer than 512 bytes once percent-decoded or 1536 bytes as sent, or x-request-id or idempotency-key is longer than 128 bytes (checked on reads too). ADMIN_AUDIT_REASON_INVALID: x-audit-reason is repeated, is not percent-encoded UTF-8, or holds a control, format (bidirectional, zero-width) or separator character once decoded (checked on reads too)
-PUT /api/v1/admin/platform/plugin-registry/dev-apps/{app_id} 403 Development mode is off, or the signed permission is not core:plugins:platform:write
-PUT /api/v1/admin/platform/plugin-registry/versions/{plugin_id}/{version}/state 200 The version after the change
-PUT /api/v1/admin/platform/plugin-registry/versions/{plugin_id}/{version}/state 400 ADMIN_INVALID_JSON_BODY: the body is not JSON sent as application/json, or a field is missing or of the wrong type; ADMIN_REQUEST_BODY_TOO_LARGE: the body exceeds the gateway size limit. ADMIN_INVALID_PATH: a path parameter is not valid percent-encoded UTF-8. ADMIN_AUDIT_HEADER_TOO_LONG: x-audit-reason is longer than 512 bytes once percent-decoded or 1536 bytes as sent, or x-request-id or idempotency-key is longer than 128 bytes (checked on reads too). ADMIN_AUDIT_REASON_INVALID: x-audit-reason is repeated, is not percent-encoded UTF-8, or holds a control, format (bidirectional, zero-width) or separator character once decoded (checked on reads too)
-PUT /api/v1/admin/platform/plugin-registry/versions/{plugin_id}/{version}/state 403 Signed permission is not core:plugins:platform:write, or the caller is not platform staff
-PUT /api/v1/admin/platform/plugin-registry/versions/{plugin_id}/{version}/state 404 No such version
-PUT /api/v1/admin/plugin-registry/bindings/{binding_id}/config 200 The binding after the write
-PUT /api/v1/admin/plugin-registry/bindings/{binding_id}/config 400 Invalid configuration or unknown release (BAD_REQUEST). ADMIN_INVALID_JSON_BODY: the body is not JSON sent as application/json, or a field is missing or of the wrong type; ADMIN_REQUEST_BODY_TOO_LARGE: the body exceeds the gateway size limit. ADMIN_INVALID_PATH: a path parameter is not valid percent-encoded UTF-8. ADMIN_AUDIT_HEADER_TOO_LONG: x-audit-reason is longer than 512 bytes once percent-decoded or 1536 bytes as sent, or x-request-id or idempotency-key is longer than 128 bytes (checked on reads too). ADMIN_AUDIT_REASON_INVALID: x-audit-reason is repeated, is not percent-encoded UTF-8, or holds a control, format (bidirectional, zero-width) or separator character once decoded (checked on reads too)
-PUT /api/v1/admin/plugin-registry/bindings/{binding_id}/config 403 Signed permission is not core:plugins:write
+POST /api/v1/admin/plugin-registry/dev 200 Success
+POST /api/v1/admin/plugin-registry/dev default Gateway or service error
+POST /api/v1/admin/users/{user_id}/devices/{device_id}/kick 200 Success
+POST /api/v1/admin/users/{user_id}/devices/{device_id}/kick default Gateway or service error
+POST /api/v1/admin/users/{user_id}/kick 200 Success
+POST /api/v1/admin/users/{user_id}/kick default Gateway or service error
+PUT /api/v1/admin/capabilities/app/{capability_id} 200 Success
+PUT /api/v1/admin/capabilities/app/{capability_id} default Gateway or service error
+PUT /api/v1/admin/deployment/hooks/{hook_id} 200 Success
+PUT /api/v1/admin/deployment/hooks/{hook_id} default Gateway or service error
+PUT /api/v1/admin/deployment/hooks/{hook_id}/status 200 Success
+PUT /api/v1/admin/deployment/hooks/{hook_id}/status default Gateway or service error
+PUT /api/v1/admin/deployment/plugin-registry/dev-apps/{app_id} 200 Success
+PUT /api/v1/admin/deployment/plugin-registry/dev-apps/{app_id} default Gateway or service error
+PUT /api/v1/admin/deployment/plugin-registry/versions/{plugin_id}/{version}/state 200 Success
+PUT /api/v1/admin/deployment/plugin-registry/versions/{plugin_id}/{version}/state default Gateway or service error
+PUT /api/v1/admin/hooks/{hook_id} 200 Success
+PUT /api/v1/admin/hooks/{hook_id} default Gateway or service error
+PUT /api/v1/admin/hooks/{hook_id}/status 200 Success
+PUT /api/v1/admin/hooks/{hook_id}/status default Gateway or service error
+PUT /api/v1/admin/plugin-registry/bindings/{binding_id}/config 200 Success
+PUT /api/v1/admin/plugin-registry/bindings/{binding_id}/config default Gateway or service error

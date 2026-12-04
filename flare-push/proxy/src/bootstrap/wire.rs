@@ -5,7 +5,10 @@ use std::sync::Arc;
 use flare_im_core_service_kit::metrics::PushProxyMetrics;
 use flare_im_core_service_kit::push_trace::PushTraceRecorder;
 use flare_im_core_service_kit::redis_connection::{RedisConnectionLimits, SharedRedisConnection};
-use flare_im_server_runtime::SignedContextVerifier;
+use flare_im_core_service_kit::staff_context::{
+    RpcContextLayer, management_rpc_layer, management_rpc_verifier,
+};
+use flare_im_server_runtime::auth::KeySet;
 use flare_im_server_runtime::error::Result;
 use flare_im_server_runtime::mq::kafka::KafkaProducerBuilder;
 use flare_im_server_runtime::mq::nats::NatsProducerBuilder;
@@ -23,6 +26,7 @@ pub struct ApplicationContext {
     pub handler: PushServiceHandler,
     /// 管理员查推送决策链（`PushAdminService`）。
     pub admin_handler: PushAdminHandler,
+    pub admin_context: RpcContextLayer,
 }
 
 /// 从应用配置构建应用上下文
@@ -58,30 +62,25 @@ pub async fn initialize(config: PushProxyConfig) -> Result<ApplicationContext> {
         delivery_refusal,
     )
     .with_receipts(trace, Arc::new(PushProxyMetrics::new()));
-    let admin_handler = PushAdminHandler::new(
-        Some(Arc::new(PushTraceStore::new(push_redis))),
-        staff_verifier(&config),
-    );
+    let admin_handler = PushAdminHandler::new(Some(Arc::new(PushTraceStore::new(push_redis))));
+    let keys = KeySet::from_sources(
+        config.internal_ctx_public_keys.as_ref().map(|key| key.expose()),
+        None,
+    )
+    .map_err(|error| {
+        flare_im_server_runtime::flare_err!(
+            flare_im_server_runtime::error::ErrorCode::ConfigurationError,
+            format!("invalid Push Proxy management key set: {error}")
+        )
+    })?
+    .unwrap_or_else(KeySet::empty);
+    let admin_context =
+        management_rpc_layer("flare.push.v1.PushAdminService", management_rpc_verifier(keys))?;
     Ok(ApplicationContext {
         handler,
         admin_handler,
+        admin_context,
     })
-}
-
-/// 管理员入口的验签器：Cell 公钥集，Staff 钉死 `kid=gateway`（与 Online 相同）。配不出来时只关掉
-/// 管理员查询（一律回未认证），推送入口照常。
-fn staff_verifier(config: &PushProxyConfig) -> Option<SignedContextVerifier> {
-    match flare_im_core_service_kit::staff_context::admin_staff_verifier_from_sources(
-        "push-proxy",
-        config.internal_ctx_public_keys.as_ref().map(|s| s.expose()),
-        Some(config.internal_ctx_public_key.expose()),
-    ) {
-        Ok(verifier) => Some(verifier),
-        Err(error) => {
-            tracing::error!(error = %error, "push trace admin queries disabled: staff context verifier unavailable");
-            None
-        }
-    }
 }
 
 const PROVENANCE_PATH: &str = "services.push_proxy.event_provenance_mode";

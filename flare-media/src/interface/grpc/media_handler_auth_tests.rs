@@ -13,7 +13,8 @@ use crate::domain::{
 use ed25519_dalek::SigningKey;
 use ed25519_dalek::pkcs8::{EncodePrivateKey, EncodePublicKey};
 use flare_grpc_proto::media::media_service_client::MediaServiceClient;
-use flare_grpc_proto::media::{GetFileInfoRequest, UploadFileMetadata};
+use flare_grpc_proto::media::{AdminCleanupAssetsRequest, GetFileInfoRequest, UploadFileMetadata,
+    media_inventory_admin_service_client::MediaInventoryAdminServiceClient};
 use flare_im_core_service_kit::clients::{MediaCaller, MediaServiceClientWrapper};
 use flare_im_server_runtime::context::Context;
 use flare_im_server_runtime::{
@@ -35,7 +36,11 @@ fn keys(seed: u8) -> (SignedContextSigner, SignedContextVerifier) {
         .unwrap();
     (
         SignedContextSigner::from_private_key(&private).unwrap(),
-        SignedContextVerifier::from_public_key(&public).unwrap(),
+        {
+            let mut keys = flare_im_server_runtime::KeySet::single(&public).unwrap();
+            keys.insert(flare_im_server_runtime::auth::kid::ADMIN_GATEWAY, &public).unwrap();
+            SignedContextVerifier::from_key_set(keys)
+        },
     )
 }
 
@@ -83,8 +88,9 @@ async fn serve_with(
     );
     let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
     let address = listener.local_addr().unwrap();
+    let inventory = crate::interface::grpc::authenticated_inventory_service(handler.clone(), verifier.clone()).unwrap();
     tokio::spawn(
-        tonic::transport::Server::builder()
+        tonic::transport::Server::builder().add_service(inventory)
             .add_service(authenticated_media_service(handler, verifier))
             .serve_with_incoming(tonic::transport::server::TcpIncoming::from(listener)),
     );
@@ -235,7 +241,7 @@ async fn employee_service_or_system_ids_never_act_as_the_im_owner() {
         let impostor = if actor == SignedActorType::Staff {
             h.signer
                 .clone()
-                .with_kid("gateway")
+                .with_kid(flare_im_server_runtime::auth::kid::ADMIN_GATEWAY)
                 .unwrap()
                 .sign(
                     &SignedContextIdentity::new(actor, "owner", "app-a", "staff-owner-test")
@@ -323,10 +329,10 @@ async fn orphan_cleanup_requires_exact_signed_staff_permission_and_stays_in_its_
     let app_a = Context::root().with_app_id("app-a");
     h.metadata.save_metadata(&app_a, &orphan).await.unwrap();
     let cleanup = |signed: Option<String>, legacy_app: &str| {
-        let request = raw(
-            CleanupOrphanedAssetsRequest {
-                limit: 10,
-                dry_run: false,
+        let request = management_request(
+            AdminCleanupAssetsRequest {
+                limit: Some(10),
+                dry_run: Some(false),
             },
             signed.as_deref(),
             legacy_app,
@@ -334,8 +340,8 @@ async fn orphan_cleanup_requires_exact_signed_staff_permission_and_stays_in_its_
         );
         let channel = h.channel.clone();
         async move {
-            MediaServiceClient::new(channel)
-                .cleanup_orphaned_assets(request)
+            MediaInventoryAdminServiceClient::new(channel)
+                .cleanup_assets(request)
                 .await
                 .map(|response| response.into_inner().file_ids)
                 .map_err(|status| status.code())
@@ -389,14 +395,20 @@ async fn orphan_cleanup_requires_exact_signed_staff_permission_and_stays_in_its_
     );
 }
 
+fn management_request<T>(body: T, signed: Option<&str>, app: &str, user: &str) -> Request<T> {
+    let mut request = raw(body, signed, app, user);
+    request.metadata_mut().insert("idempotency-key", uuid::Uuid::new_v4().to_string().parse().unwrap());
+    request
+}
+
 fn staff_token(signer: &SignedContextSigner, app: &str, permission: &str) -> String {
     signer
         .clone()
-        .with_kid("gateway")
+        .with_kid(flare_im_server_runtime::auth::kid::ADMIN_GATEWAY)
         .unwrap()
         .sign(
             &SignedContextIdentity::new(SignedActorType::Staff, "admin", app, "staff-test")
-                .with_staff_grant(None, Some(permission.into()), 1),
+                .with_staff_grant(None, Some(permission.into()), 1).with_reason("management test"),
         )
         .unwrap()
 }

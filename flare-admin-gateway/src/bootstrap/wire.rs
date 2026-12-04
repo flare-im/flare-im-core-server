@@ -26,14 +26,30 @@ use super::config::AdminGatewaySection;
 
 pub(super) const PACKAGE_SERVICE: &str = "flare.capability.v1.PluginPackageAdminService";
 const PLUGIN_INVOCATION_ADMIN_SERVICE: &str = "flare.capability.v1.PluginInvocationAdminService";
+const CAPABILITY_ADMIN_SERVICE: &str = "flare.capability.v1.CapabilityAdminService";
+const HOOK_MANAGEMENT_SERVICE: &str = "flare.capability.v1.HookManagementService";
+const REGISTRY_ADMIN_SERVICE: &str = "flare.capability.v1.PluginRegistryAdminService";
+const STORAGE_ADMIN_SERVICE: &str = "flare.storage.v1.StorageAdminService";
+const MEDIA_ADMIN_SERVICE: &str = "flare.media.v1.MediaAdminService";
+const MEDIA_INVENTORY_ADMIN_SERVICE: &str = "flare.media.v1.MediaInventoryAdminService";
 const CONVERSATION_ADMIN_SERVICE: &str = "flare.conversation.v1.ConversationAdminService";
+const PUSH_ADMIN_SERVICE: &str = "flare.push.v1.PushAdminService";
+const ONLINE_ADMIN_SERVICE: &str = "flare.signaling.online.v1.OnlineAdminService";
 
-pub(crate) fn management_routes() -> anyhow::Result<Routes> {
+pub fn management_routes() -> anyhow::Result<Routes> {
     Routes::load(FILE_DESCRIPTOR_SET, descriptor_digest(FILE_DESCRIPTOR_SET)).map(|routes| {
         routes.for_services(&[
             PACKAGE_SERVICE,
             PLUGIN_INVOCATION_ADMIN_SERVICE,
             CONVERSATION_ADMIN_SERVICE,
+            STORAGE_ADMIN_SERVICE,
+            MEDIA_ADMIN_SERVICE,
+            MEDIA_INVENTORY_ADMIN_SERVICE,
+            PUSH_ADMIN_SERVICE,
+            ONLINE_ADMIN_SERVICE,
+            CAPABILITY_ADMIN_SERVICE,
+            HOOK_MANAGEMENT_SERVICE,
+            REGISTRY_ADMIN_SERVICE,
             INSPECT_SERVICE,
         ])
     })
@@ -43,7 +59,7 @@ fn invalid_config(message: impl Into<String>) -> flare_im_server_runtime::error:
     ErrorBuilder::new(ErrorCode::ConfigurationError, message.into()).build_error()
 }
 
-pub(super) async fn router(
+pub async fn router(
     service: &AdminGatewaySection,
     registry: &Registry,
     channels: &GrpcChannelResolver,
@@ -68,7 +84,15 @@ pub(super) async fn router(
     let (signer, verifier) =
         SignedContextSigner::local_pair(private_key.expose(), kid::ADMIN_GATEWAY)
             .map_err(|_| invalid_config("invalid admin gateway rpc_signing_key"))?;
-    let catalog = management_routes().map_err(|error| invalid_config(error.to_string()))?;
+    let max_body_size = service
+        .max_body_size
+        .unwrap_or_else(|| GatewayScope::Admin.default_max_body_size());
+    let catalog = management_routes()
+        .map_err(|error| invalid_config(error.to_string()))?
+        .with_limits(
+            max_body_size,
+            service.grpc.request_timeout_secs.map(Duration::from_secs),
+        );
     let budget = Budget::new(
         "package_uploads",
         BudgetConfig {
@@ -100,46 +124,88 @@ pub(super) async fn router(
     };
     let channel = channels.resolve(authority).await.map_err(invalid_config)?;
     let grpc = service.grpc.downstream(GatewayScope::Admin, registry);
-    let conversation_authority = if registry.static_mode() {
-        &grpc.conversation_static_fallback
-    } else {
-        &grpc.conversation_service_url
-    };
-    let conversation = channels
-        .resolve(conversation_authority)
-        .await
-        .map_err(invalid_config)?;
+    let downstreams = [
+        (
+            CONVERSATION_ADMIN_SERVICE,
+            "conversation",
+            grpc.conversation_service_url,
+            grpc.conversation_static_fallback,
+        ),
+        (
+            STORAGE_ADMIN_SERVICE,
+            "storage-reader",
+            grpc.storage_reader_service_url,
+            grpc.storage_reader_static_fallback,
+        ),
+        (
+            MEDIA_ADMIN_SERVICE,
+            "media",
+            grpc.media_service_url,
+            grpc.media_static_fallback,
+        ),
+        (
+            PUSH_ADMIN_SERVICE,
+            "push-proxy",
+            grpc.push_proxy_service_url,
+            grpc.push_proxy_static_fallback,
+        ),
+        (
+            ONLINE_ADMIN_SERVICE,
+            "signaling-online",
+            grpc.online_service_url,
+            grpc.online_static_fallback,
+        ),
+    ];
+    let mut upstreams = HashMap::from([
+        (PACKAGE_SERVICE.to_owned(), channel.clone()),
+        (PLUGIN_INVOCATION_ADMIN_SERVICE.to_owned(), channel.clone()),
+        (CAPABILITY_ADMIN_SERVICE.to_owned(), channel.clone()),
+        (HOOK_MANAGEMENT_SERVICE.to_owned(), channel.clone()),
+        (REGISTRY_ADMIN_SERVICE.to_owned(), channel),
+    ]);
     let request_timeout_secs = service
         .grpc
         .request_timeout_secs
         .unwrap_or_else(|| GatewayScope::Admin.default_request_timeout_secs());
+    let mut inspected = vec![GatewayUpstream {
+        name: "capability".to_owned(),
+        route: downstream.service_url,
+        static_fallback: Some(downstream.static_fallback),
+        connect_timeout_secs: service.grpc.connect_timeout_secs,
+        request_timeout_secs,
+    }];
+    for (rpc_service, name, route, fallback) in downstreams {
+        let configured = if registry.static_mode() {
+            &fallback
+        } else {
+            &route
+        };
+        let channel = channels.resolve(configured).await.map_err(invalid_config)?;
+        if rpc_service == MEDIA_ADMIN_SERVICE {
+            upstreams.insert(MEDIA_INVENTORY_ADMIN_SERVICE.to_owned(), channel.clone());
+        }
+        upstreams.insert(rpc_service.to_owned(), channel);
+        inspected.push(GatewayUpstream {
+            name: name.to_owned(),
+            route,
+            static_fallback: Some(fallback),
+            connect_timeout_secs: service.grpc.connect_timeout_secs,
+            request_timeout_secs,
+        });
+    }
     let inspection = inspection_channel(
         &catalog,
         InspectionConfig {
             service: "flare-admin-gateway",
             listen: address,
             request_timeout_secs,
-            max_body_size: service
-                .max_body_size
-                .unwrap_or_else(|| GatewayScope::Admin.default_max_body_size())
-                as u64,
+            max_body_size: max_body_size as u64,
             issuer_count: u32::try_from(service.issuers.len()).unwrap_or(u32::MAX),
         },
-        [GatewayUpstream {
-            name: "capability".to_owned(),
-            route: downstream.service_url.clone(),
-            static_fallback: Some(downstream.static_fallback.clone()),
-            connect_timeout_secs: service.grpc.connect_timeout_secs,
-            request_timeout_secs,
-        }, GatewayUpstream {
-            name: "conversation".to_owned(),
-            route: grpc.conversation_service_url,
-            static_fallback: Some(grpc.conversation_static_fallback),
-            connect_timeout_secs: service.grpc.connect_timeout_secs,
-            request_timeout_secs,
-        }],
+        inspected,
         verifier,
     );
+    upstreams.insert(INSPECT_SERVICE.to_owned(), inspection);
     let inspection_budget = Budget::new(
         "inspection",
         BudgetConfig {
@@ -162,6 +228,17 @@ pub(super) async fn router(
         },
     )
     .map_err(|error| invalid_config(error.to_string()))?;
+    let management_commands = Budget::new(
+        "management_commands",
+        BudgetConfig {
+            max_in_flight: 16,
+            requests_per_second: 32,
+            burst: 32,
+            failure_threshold: 5,
+            open_for: Duration::from_secs(2),
+        },
+    )
+    .map_err(|error| invalid_config(error.to_string()))?;
     let gateway = Gateway::new(
         catalog,
         HashMap::from([(
@@ -169,17 +246,13 @@ pub(super) async fn router(
             AudienceConfig {
                 auth: Arc::new(auth),
                 signer,
-                upstreams: HashMap::from([
-                    (PACKAGE_SERVICE.to_owned(), channel.clone()),
-                    (PLUGIN_INVOCATION_ADMIN_SERVICE.to_owned(), channel),
-                    (CONVERSATION_ADMIN_SERVICE.to_owned(), conversation),
-                    (INSPECT_SERVICE.to_owned(), inspection),
-                ]),
+                upstreams,
                 budgets: HashMap::from([
                     ("package_uploads".to_owned(), budget),
                     ("plugin_admin".to_owned(), plugin_admin_budget),
                     ("inspection".to_owned(), inspection_budget),
                     ("management_reads".to_owned(), management_reads),
+                    ("management_commands".to_owned(), management_commands),
                 ]),
             },
         )]),
@@ -344,8 +417,11 @@ mode = "static"
 [registry.static.core]
 capability = "http://{address}"
 conversation = "http://{address}"
+storage_reader = "http://{address}"
+media = "http://{address}"
+push_proxy = "http://{address}"
+signaling_online = "http://{address}"
 [services.admin_gateway]
-ctx_public_key = "env:PUBLIC_KEY"
 rpc_signing_key = "env:PRIVATE_KEY"
 [[services.admin_gateway.issuers]]
 kid = "test"
@@ -382,16 +458,9 @@ deployment_scope = false
         let service = tree.service().unwrap();
         let registry = &tree.runtime().registry;
         let channels = GrpcChannelResolver::new(ConsulAgent::new(), registry);
-        let app = Router::new()
-            .nest(
-                "/api/v1/admin",
-                Router::new().route("/test", axum::routing::get(|| async {})),
-            )
-            .fallback_service(
-                router(&service, registry, &channels, address)
-                    .await
-                    .unwrap(),
-            );
+        let app = router(&service, registry, &channels, address)
+            .await
+            .unwrap();
         let issuer = SignedContextSigner::from_private_key(&private)
             .unwrap()
             .with_kid("test")

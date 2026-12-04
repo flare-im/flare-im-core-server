@@ -1,9 +1,6 @@
 //! `flare.capability.v1.CapabilityService` gRPC 实现（生产护栏：超时、限流、Staff 上下文、审计）。
 //!
-//! 管理 RPC 只认 admin-gateway 转发的 Staff `x-flare-ctx`（网关 admin 分区按 `kid=gateway` 签），
-//! 按 RPC 族复核签名里的权限码：目录读 `core:capabilities:read`，应用开关
-//! `core:capabilities:write`，插件诊断读 `core:plugins:read`，
-//! Hook 治理 `core:hooks:read` / `core:hooks:write` / `core:hooks:platform:write`。
+//! Registry workloads use control tickets. Plugin staff calls use verified management contexts.
 
 use std::sync::Arc;
 use std::sync::atomic::{AtomicU64, Ordering};
@@ -11,27 +8,17 @@ use std::sync::atomic::{AtomicU64, Ordering};
 use flare_grpc_proto::capability::capability_service_server::CapabilityService;
 use flare_grpc_proto::capability::plugin_invocation_admin_service_server::PluginInvocationAdminService;
 use flare_grpc_proto::capability::{
-    CapabilityDescriptor as ProtoDescriptor, CapabilityDispatchResult as ProtoDispatchResult,
+    CapabilityDispatchResult as ProtoDispatchResult,
     DispatchCapabilityRequest, DispatchCapabilityResponse, GenericRequest, GenericResponse,
-    ListCapabilitiesRequest, ListCapabilitiesResponse, ListRegisteredPluginsRequest,
-    ListRegisteredPluginsResponse, SetAppCapabilitySwitchRequest, SetAppCapabilitySwitchResponse,
 };
 use flare_grpc_proto::capability::{PluginAdminAnswer, PluginAdminCall};
 use flare_grpc_proto::flare::gateway::v1::JsonValue;
 use flare_im_core_contracts::app::normalize_app_id;
 use flare_im_core_service_kit::audit_effects::durable::StaffAudit;
-use flare_im_core_service_kit::staff_context::{VerifiedStaff, require_staff, require_staff_any};
+use flare_im_core_service_kit::staff_context::{VerifiedStaff, require_staff};
 use flare_im_server_runtime::SignedContextVerifier;
-use flare_im_server_runtime::auth::core_admin::permission::{
-    CAPABILITIES_READ, CAPABILITIES_WRITE, HOOKS_PLATFORM_WRITE, HOOKS_READ, HOOKS_WRITE,
-    PLUGINS_READ,
-};
 use tonic::{Request, Response, Status};
 
-use super::administer::{
-    HookAdministrator, PLATFORM_WRITE_OPERATIONS, READ_OPERATIONS, WRITE_OPERATIONS,
-    dispatch_hook_administer,
-};
 use super::dispatch_origin::{require_user_binding, verify_dispatch_origin};
 use crate::application::commands::dispatch_context;
 use crate::application::handlers::command::admin_dispatch::{
@@ -40,7 +27,6 @@ use crate::application::handlers::command::admin_dispatch::{
 };
 use crate::application::handlers::command::capability_dispatch::dispatch_capability_command;
 use crate::application::handlers::command::plugin_route_book::PluginRouteBook;
-use crate::application::queries::list_registered_capabilities;
 use crate::domain::aggregate::capability::CapabilityDispatchCommand;
 use crate::domain::ports::capability::CapabilityPolicyBackend;
 use crate::infrastructure::adapters::capability::{
@@ -48,9 +34,8 @@ use crate::infrastructure::adapters::capability::{
 };
 use crate::infrastructure::adapters::capability_runtime_config::CapabilityRuntimeConfig;
 use crate::infrastructure::postgres_write::capability_audit::PostgresCapabilityAuditLog;
-use crate::interface::grpc::hooks::HookServiceServer;
 use crate::interface::grpc::shared::grpc_context::{
-    capability_error_to_status, trace_id_from_request,
+    capability_error_to_status,
 };
 
 /// 可观测计数（后续可对接 Prometheus / OTel）。
@@ -64,6 +49,10 @@ pub struct CapabilityInvocationMetrics {
 }
 
 impl CapabilityInvocationMetrics {
+    pub(crate) fn record_app_switch(&self) {
+        self.policy_app_switch.fetch_add(1, Ordering::Relaxed);
+    }
+
     pub fn snapshot(&self) -> CapabilityMetricsSnapshot {
         CapabilityMetricsSnapshot {
             dispatch_ok: self.dispatch_ok.load(Ordering::Relaxed),
@@ -93,12 +82,11 @@ pub struct CapabilityGrpcServer {
     rate_limiter: Option<Arc<DispatchRateLimiter>>,
     metrics: Arc<CapabilityInvocationMetrics>,
     /// Hook 配置等治理命令（CQRS 写模型）；无 DB 时不挂载。
-    hook_governance: Option<Arc<HookServiceServer>>,
     /// 远端插件调用的装配：授权快照、票据签名、卡片与共享状态。
     plugin_routes: Arc<PluginRouteBook>,
     /// Dispatch requires cell-signed identity (any component key).
     dispatch_verifier: Option<SignedContextVerifier>,
-    /// The same key set with Staff pinned to `kid=gateway`: the admin RPCs.
+    /// Staff management RPCs verify the Core management gateway's dedicated key.
     pub(super) staff_verifier: Option<SignedContextVerifier>,
     /// The plugin registry operations of `Administer`; without a database they are refused.
     pub(super) plugin_registry: Option<Arc<super::plugin_registry::PluginRegistryApi>>,
@@ -116,8 +104,7 @@ impl CapabilityGrpcServer {
         audit: Option<Arc<PostgresCapabilityAuditLog>>,
         rate_limiter: Option<Arc<DispatchRateLimiter>>,
         metrics: Arc<CapabilityInvocationMetrics>,
-        hook_governance: Option<Arc<HookServiceServer>>,
-        plugin_routes: Arc<PluginRouteBook>,
+            plugin_routes: Arc<PluginRouteBook>,
         dispatch_verifier: Option<SignedContextVerifier>,
         staff_verifier: Option<SignedContextVerifier>,
     ) -> Self {
@@ -128,13 +115,16 @@ impl CapabilityGrpcServer {
             audit,
             rate_limiter,
             metrics,
-            hook_governance,
             plugin_routes,
             dispatch_verifier,
             staff_verifier,
             plugin_registry: None,
             control_verifier: None,
         }
+    }
+
+    pub(crate) fn management_metrics(&self) -> Arc<CapabilityInvocationMetrics> {
+        self.metrics.clone()
     }
 
     pub fn metrics(&self) -> CapabilityMetricsSnapshot {
@@ -245,13 +235,6 @@ impl CapabilityGrpcServer {
         require_staff(request, &verifier, &code)
     }
 
-    fn staff<T>(&self, request: &Request<T>, permission: &str) -> Result<VerifiedStaff, Status> {
-        let verifier = self
-            .staff_verifier
-            .as_ref()
-            .ok_or_else(|| Status::unauthenticated("staff context verifier not configured"))?;
-        require_staff(request, verifier, permission)
-    }
 
     pub fn runtime_config(&self) -> Arc<CapabilityRuntimeConfig> {
         Arc::clone(&self.runtime)
@@ -332,22 +315,6 @@ impl PluginInvocationAdminService for CapabilityGrpcServer {
     }
 }
 
-fn domain_descriptor_to_proto(
-    d: crate::domain::aggregate::capability::CapabilityDescriptor,
-) -> ProtoDescriptor {
-    ProtoDescriptor {
-        capability_id: d.capability_id,
-        plugin_id: d.plugin_id,
-        version: d.version,
-        scope: d.scope,
-        visibility: d.visibility,
-        permissions: d.permissions,
-        message_types: d.message_types,
-        timeout_ms: d.timeout_ms,
-        description: d.description,
-    }
-}
-
 fn require_canonical_dispatch_app_id(app_id: &str) -> Result<String, Status> {
     let normalized = normalize_app_id(app_id);
     if normalized != app_id {
@@ -388,18 +355,6 @@ fn dispatch_command(
 
 #[tonic::async_trait]
 impl CapabilityService for CapabilityGrpcServer {
-    async fn list_capabilities(
-        &self,
-        request: Request<ListCapabilitiesRequest>,
-    ) -> Result<Response<ListCapabilitiesResponse>, Status> {
-        let _staff = self.staff(&request, CAPABILITIES_READ)?;
-        let capabilities = list_registered_capabilities()
-            .into_iter()
-            .map(domain_descriptor_to_proto)
-            .collect();
-        Ok(Response::new(ListCapabilitiesResponse { capabilities }))
-    }
-
     async fn dispatch(
         &self,
         request: Request<DispatchCapabilityRequest>,
@@ -500,121 +455,15 @@ impl CapabilityService for CapabilityGrpcServer {
         }))
     }
 
-    async fn set_app_capability_switch(
-        &self,
-        request: Request<SetAppCapabilitySwitchRequest>,
-    ) -> Result<Response<SetAppCapabilitySwitchResponse>, Status> {
-        let staff = self.staff(&request, CAPABILITIES_WRITE)?;
-        let trace = staff
-            .trace_id
-            .clone()
-            .or_else(|| trace_id_from_request(&request));
-        let r = request.into_inner();
-        staff.require_app(&r.app_id)?;
-        if r.app_id.is_empty() || r.capability_id.is_empty() {
-            return Err(Status::invalid_argument("app_id, capability_id required"));
-        }
-        self.policy
-            .set_app_capability(&r.app_id, &r.capability_id, r.enabled)
-            .staff_audit(&staff.ctx, "flare-capability")
-            .await
-            .map_err(capability_error_to_status)?;
-
-        self.metrics
-            .policy_app_switch
-            .fetch_add(1, Ordering::Relaxed);
-        if let Some(ref a) = self.audit {
-            a.record_policy_event(
-                "app_switch",
-                &r.app_id,
-                Some(staff.actor_id.as_str()),
-                None,
-                Some(r.capability_id.as_str()),
-                serde_json::json!({ "enabled": r.enabled }),
-                trace.as_deref(),
-            )
-            .await;
-        }
-
-        Ok(Response::new(SetAppCapabilitySwitchResponse {
-            message: "app capability switch updated".into(),
-        }))
-    }
-
-    /// Diagnostics: the plugins Core may call for this application, as its authorized snapshot
-    /// says. Nothing writes this view; a deployment reaches it through the registry and a grant.
-    async fn list_registered_plugins(
-        &self,
-        request: Request<ListRegisteredPluginsRequest>,
-    ) -> Result<Response<ListRegisteredPluginsResponse>, Status> {
-        let staff = self.staff(&request, PLUGINS_READ)?;
-        let r = request.into_inner();
-        staff.require_app(&r.app_id)?;
-        if r.app_id.is_empty() {
-            return Err(Status::invalid_argument("app_id required"));
-        }
-        let instances = self
-            .plugin_routes
-            .instances(r.app_id.as_str(), r.capability_id.as_str())
-            .await
-            .map_err(|_| Status::unavailable("plugin authorization is unavailable"))?;
-        Ok(Response::new(ListRegisteredPluginsResponse {
-            instances: instances
-                .into_iter()
-                .map(|i| flare_grpc_proto::capability::RegisteredPluginInstance {
-                    plugin_id: i.plugin_id,
-                    capability_id: i.capability_id,
-                    grpc_authority: i.grpc_authority,
-                    plugin_version: i.plugin_version,
-                    api_version: i.api_version,
-                    manifest_sha256: i.manifest_sha256,
-                    declared_operations: i.declared_operations,
-                    ..Default::default()
-                })
-                .collect(),
-        }))
-    }
-
     async fn administer(
         &self,
         request: Request<GenericRequest>,
     ) -> Result<Response<GenericResponse>, Status> {
-        // The operation decides the code before anything is dispatched: reads need
-        // core:hooks:read, writes core:hooks:write or core:hooks:platform:write (the dispatch
-        // holds each to its scope), a test call the platform code; an unknown operation is
-        // refused with the read code so it cannot probe for a weaker gate.
         let operation = request.get_ref().operation.as_str();
         if let Some(spec) = super::plugin_registry::spec_of(operation) {
             return self.administer_registry(request, spec).await;
         }
-        let codes: &[&str] = if WRITE_OPERATIONS.contains(&operation) {
-            &[HOOKS_WRITE, HOOKS_PLATFORM_WRITE]
-        } else if PLATFORM_WRITE_OPERATIONS.contains(&operation) {
-            &[HOOKS_PLATFORM_WRITE]
-        } else if READ_OPERATIONS.contains(&operation) {
-            &[HOOKS_READ]
-        } else {
-            self.staff(&request, HOOKS_READ)?;
-            return Err(Status::unimplemented(format!(
-                "unknown administer operation: {operation}"
-            )));
-        };
-        let verifier = self
-            .staff_verifier
-            .as_ref()
-            .ok_or_else(|| Status::unauthenticated("staff context verifier not configured"))?;
-        let staff = require_staff_any(&request, verifier, codes)?;
-        let Some(ref gov) = self.hook_governance else {
-            return Err(Status::failed_precondition(
-                "hook governance disabled: configure database_url for HookService",
-            ));
-        };
-        dispatch_hook_administer(
-            gov.as_ref(),
-            request.into_inner(),
-            &HookAdministrator::from_staff(&staff),
-        )
-        .await
+        Err(Status::unimplemented("unknown registry operation"))
     }
 }
 

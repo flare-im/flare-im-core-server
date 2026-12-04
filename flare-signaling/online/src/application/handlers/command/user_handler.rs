@@ -9,7 +9,7 @@ use std::collections::HashMap;
 use crate::application::handlers::command::{DeviceKick, UserService};
 use crate::domain::aggregate::Connection;
 use crate::domain::aggregate::UserPresence;
-use crate::domain::write_repo::ConversationRepository;
+use crate::domain::write_repo::{ConversationRepository, staff_kick::StaffKick};
 use flare_im_server_runtime::error::Result;
 
 #[derive(Clone)]
@@ -72,6 +72,10 @@ impl<R: ConversationRepository + Send + Sync> OnlineUserHandler<R> {
 
     pub async fn kick_app(&self, app_id: &str, reason: &str) -> Result<u32> {
         self.inner.kick_app(app_id, reason).await
+    }
+
+    pub async fn staff_kick(&self, command: StaffKick<'_>) -> Result<Vec<String>> {
+        self.inner.staff_kick(command).await
     }
 
     pub async fn get_device(

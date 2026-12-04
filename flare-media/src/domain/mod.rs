@@ -60,7 +60,7 @@ impl MediaDomainConfig {
     }
 }
 
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Default, serde::Serialize, serde::Deserialize)]
 pub enum MediaAssetStatus {
     #[default]
     Pending,
@@ -103,7 +103,7 @@ pub enum FileAccessType {
     Private,
 }
 
-#[derive(Debug, Clone)]
+#[derive(Debug, Clone, serde::Serialize, serde::Deserialize)]
 pub struct MediaFileMetadata {
     /// Established by authenticated upload context; absent for unaudited legacy data.
     pub owner_id: Option<String>,
@@ -312,6 +312,23 @@ pub enum UploadSessionStatus {
     Aborted,
 }
 
+/// Verified command identity and a fingerprint of its signed reason and request.
+#[derive(Clone)]
+pub struct StaffMediaCommand {
+    pub scope: String,
+    pub actor: String,
+    pub operation: &'static str,
+    pub key: String,
+    pub fingerprint: [u8; 32],
+}
+
+#[derive(Debug, Clone, serde::Serialize, serde::Deserialize)]
+pub struct StaffUploadCommit {
+    pub fingerprint: [u8; 32],
+    pub part_numbers: Vec<u32>,
+    pub uploaded_size: i64,
+}
+
 #[derive(Debug, Clone, serde::Serialize, serde::Deserialize)]
 pub struct UploadSession {
     pub upload_id: String,
@@ -368,6 +385,8 @@ pub struct UploadSession {
     /// 在租期内得到可重试的拒绝，所以并发的两次完成只登记一次。
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub completion: Option<CompletionClaim>,
+    #[serde(default, skip_serializing_if = "HashMap::is_empty")]
+    pub staff_commits: HashMap<String, StaffUploadCommit>,
 }
 
 /// 直传完成的领取记录：完成用的幂等键与租期。完成失败时由领取者凭幂等键交还；领取者

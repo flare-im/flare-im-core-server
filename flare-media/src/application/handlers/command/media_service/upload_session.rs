@@ -122,6 +122,7 @@ impl MediaService {
         object_key: &str,
         file_id: &str,
         file_size: i64,
+        staff: Option<&crate::domain::StaffMediaCommand>,
     ) -> Result<MediaFileMetadata> {
         let mut metadata_map = Self::direct_upload_metadata_map(session, bucket, object_key);
         let empty = [];
@@ -197,7 +198,14 @@ impl MediaService {
             storage_path: Some(object_key.to_string()),
         };
 
-        self.save_and_cache(ctx, &metadata).await?;
+        if let Some(command) = staff {
+            self.staff_metadata()?.save_staff_upload(ctx, &metadata, command).await?;
+            if let Some(cache) = &self.metadata_cache {
+                cache.cache_metadata(ctx, &metadata).await.ok();
+            }
+        } else {
+            self.save_and_cache(ctx, &metadata).await?;
+        }
         self.usage
             .media_stored(require_app(ctx)?, usage_bytes(file_size));
 

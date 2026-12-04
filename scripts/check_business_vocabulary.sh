@@ -7,7 +7,7 @@ set -euo pipefail
 ROOT="$(cd "$(dirname "$0")/.." && pwd)"
 cd "$ROOT"
 
-allowed_files='^(flare-admin-gateway/assets/swagger-ui/swagger-ui-bundle\.js|scripts/check_business_vocabulary\.sh)$'
+allowed_files='^(flare-api-gateway/assets/swagger-ui/swagger-ui-bundle\.js|scripts/check_business_vocabulary\.sh)$'
 
 files="$(git ls-files | grep -Ev "$allowed_files" || true)"
 names="$(printf '%s\n' "$files" | grep -i social || true)"

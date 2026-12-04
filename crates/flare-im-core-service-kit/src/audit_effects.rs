@@ -26,6 +26,7 @@ use flare_im_server_runtime::mq::producer::Producer;
 use flare_im_server_runtime::{SignedActorType, VerifiedContext};
 use serde::Serialize;
 
+pub mod target;
 pub mod durable;
 pub mod write_proof;
 

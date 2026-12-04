@@ -12,23 +12,23 @@
 use std::fmt::Write as _;
 
 /// 每一段转义后的上限（字节，不含截断标记）。
-pub(super) const MAX_SEGMENT_BYTES: usize = 256;
+const MAX_SEGMENT_BYTES: usize = 256;
 
 /// 已转义的审计目标。只能经 [`AuditTarget::id`] 或 [`AuditTarget::pair`] 构造，审计函数也只收
 /// 这个类型，因此未转义的原值进不了 `admin_audit` 事件。
 #[derive(Debug, Clone, PartialEq, Eq)]
-pub(super) struct AuditTarget(String);
+pub struct AuditTarget(String);
 
 impl AuditTarget {
     /// 单个标识：会话、用户、应用或文件。
-    pub(super) fn id(raw: &str) -> Self {
+    pub fn id(raw: &str) -> Self {
         let mut escaped = String::new();
         push_segment(&mut escaped, raw);
         Self(escaped)
     }
 
     /// 两段的复合目标，例如踢设备的 `用户/设备`。
-    pub(super) fn pair(first: &str, second: &str) -> Self {
+    pub fn pair(first: &str, second: &str) -> Self {
         let mut escaped = String::new();
         push_segment(&mut escaped, first);
         escaped.push('/');
@@ -36,7 +36,7 @@ impl AuditTarget {
         Self(escaped)
     }
 
-    pub(super) fn as_str(&self) -> &str {
+    pub fn as_str(&self) -> &str {
         &self.0
     }
 }

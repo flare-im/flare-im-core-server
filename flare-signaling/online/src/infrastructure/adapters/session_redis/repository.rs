@@ -520,6 +520,17 @@ impl RedisConversationRepository {
 }
 
 impl ConversationRepository for RedisConversationRepository {
+    async fn plan_staff_kick(
+        &self,
+        command: &crate::domain::write_repo::staff_kick::StaffKick<'_>,
+    ) -> Result<crate::domain::write_repo::staff_kick::KickPlan> {
+        self.persist_staff_kick(command).await
+    }
+
+    async fn confirm_staff_kick(&self, command_id: &str) -> Result<bool> {
+        self.advance_command(command_id).await
+    }
+
     async fn save_connection(&self, session: &Connection) -> Result<()> {
         let mut conn = self.connection().await?;
         let key = Self::connection_key(session.app_id(), session.user_id().as_str());
@@ -1162,6 +1173,8 @@ return 1
 
 #[path = "kick_commands.rs"]
 mod kick_commands;
+#[path = "staff_kick.rs"]
+mod staff_kick;
 
 #[cfg(test)]
 mod admission_tests;

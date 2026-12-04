@@ -57,6 +57,16 @@ impl UploadSessionStore for MemoryUploadSessionStore {
         Ok(())
     }
 
+    async fn create_staff_session(&self, session: &UploadSession) -> Result<bool> {
+        match self.sessions.write().await.entry(session.upload_id.clone()) {
+            std::collections::hash_map::Entry::Vacant(entry) => {
+                entry.insert(Entry::new(session));
+                Ok(true)
+            }
+            std::collections::hash_map::Entry::Occupied(_) => Ok(false),
+        }
+    }
+
     async fn get_session(&self, upload_id: &str) -> Result<Option<UploadSession>> {
         let guard = self.sessions.read().await;
         let now = Utc::now();
@@ -165,6 +175,7 @@ mod tests {
             created_at: expires_at,
             updated_at: expires_at,
             completion: None,
+            staff_commits: Default::default(),
         }
     }
 

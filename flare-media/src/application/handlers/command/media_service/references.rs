@@ -163,30 +163,37 @@ impl MediaService {
                 );
                 continue;
             };
-            let asset = claim.asset();
-            let file_id = asset.file_id.clone();
-            let removed_bytes = usage_bytes(asset.file_size);
-            let storage_path = asset
-                .storage_path()
-                .map(|s| s.to_string())
-                .or_else(|| asset.metadata.get(STORAGE_PATH_METADATA_KEY).cloned())
-                .unwrap_or_else(|| asset.file_id.clone());
-
-            // 对象删除失败时丢弃认领（回滚），元数据原样保留供下次重试；删除对象是幂等的。
-            if let Some(repo) = &self.object_repo {
-                repo.delete_object(&storage_path).await?;
-            }
-            if let Some(local) = &self.local_store {
-                local.delete(&storage_path).await?;
-            }
-            claim.commit().await?;
-            self.usage.media_removed(app, removed_bytes);
-            if let Some(cache) = &self.metadata_cache {
-                cache.invalidate(ctx, &file_id).await?;
-            }
+            let file_id = self.delete_claimed_orphan(ctx, app, claim).await?;
             cleaned.push(file_id);
         }
 
         Ok(cleaned)
     }
+    pub(super) async fn delete_claimed_orphan(
+        &self, ctx: &Context, app: &str, claim: Box<dyn crate::domain::write_repo::OrphanAssetClaim>,
+    ) -> Result<String> {
+        let asset = claim.asset();
+        let file_id = asset.file_id.clone();
+        let removed_bytes = usage_bytes(asset.file_size);
+        let storage_path = asset.storage_path().unwrap_or(&asset.file_id).to_owned();
+        // The object's stable key permits retries if storage succeeds before a transaction aborts.
+        if let Some(repo) = &self.object_repo {
+            repo.delete_object(&storage_path).await?;
+        }
+        if let Some(local) = &self.local_store {
+            local.delete(&storage_path).await?;
+        }
+        claim.commit().await?;
+        self.usage.media_removed(app, removed_bytes);
+        self.invalidate_orphan(ctx, &file_id).await?;
+        Ok(file_id)
+    }
+
+    pub(super) async fn invalidate_orphan(&self, ctx: &Context, file_id: &str) -> Result<()> {
+        if let Some(cache) = &self.metadata_cache {
+            cache.invalidate(ctx, file_id).await?;
+        }
+        Ok(())
+    }
+
 }

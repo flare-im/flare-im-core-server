@@ -35,8 +35,8 @@ impl MediaObjectRepository for Objects {
     async fn presign_object(&self, _: &str, _: i64) -> Result<String> {
         Ok("https://objects.invalid/image?signature=temporary".into())
     }
-    async fn presign_put_object(&self, _: &str, _: &str, _: i64, _: i64) -> Result<String> {
-        Ok("https://objects.invalid/staging?signature=put".into())
+    async fn presign_put_object(&self, key: &str, _: &str, _: i64, _: i64) -> Result<String> {
+        Ok(format!("https://objects.invalid/{key}?signature=put"))
     }
     async fn stat_object(&self, key: &str) -> Result<Option<ObjectStat>> {
         Ok(self.0.lock().unwrap().get(key).map(|bytes| ObjectStat {
@@ -73,9 +73,9 @@ fn staff<T>(payload: T, app: &str, actor: &str) -> Request<T> {
         "core:medias:write",
     )
 }
-fn init(bytes: &[u8], mime: &str) -> AdminInitiateDirectUploadRequest {
-    AdminInitiateDirectUploadRequest {
-        purpose: 1,
+fn init(bytes: &[u8], mime: &str) -> AdminImageUploadRequest {
+    AdminImageUploadRequest {
+        purpose: "avatar".into(),
         file_name: "avatar.png".into(),
         mime_type: mime.into(),
         file_size: bytes.len() as i64,
@@ -115,8 +115,11 @@ async fn check(pool: Arc<PgPool>, root: PathBuf) {
     let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
     let address = listener.local_addr().unwrap();
     let running = Running(tokio::spawn(async move {
+        let verifier = keys().1;
+        let inventory = crate::interface::grpc::authenticated_inventory_service(handler.clone(), verifier.clone()).unwrap();
         tonic::transport::Server::builder()
-            .add_service(authenticated_media_service(handler, keys().1))
+            .add_service(inventory)
+            .add_service(authenticated_media_service(handler, verifier))
             .serve_with_incoming(tonic::transport::server::TcpIncoming::from(listener))
             .await
             .unwrap();
@@ -126,10 +129,11 @@ async fn check(pool: Arc<PgPool>, root: PathBuf) {
             .unwrap()
             .connect_lazy(),
     );
+    let mut admin = MediaInventoryAdminServiceClient::connect(format!("http://{address}")).await.unwrap();
     let bytes = png(2, 2);
     assert_eq!(
-        client
-            .admin_initiate_direct_upload(signed(
+        admin
+            .initiate_image_upload(signed(
                 init(&bytes, "image/png"),
                 "app-a",
                 SignedActorType::User,
@@ -141,16 +145,18 @@ async fn check(pool: Arc<PgPool>, root: PathBuf) {
             .code(),
         Code::PermissionDenied
     );
-    let session = client
-        .admin_initiate_direct_upload(staff(init(&bytes, "image/png"), "app-a", "employee"))
+    let session = admin
+        .initiate_image_upload(staff(init(&bytes, "image/png"), "app-a", "employee"))
         .await
         .unwrap()
         .into_inner();
+    let staging_key = session.upload_url.strip_prefix("https://objects.invalid/").unwrap()
+        .split_once('?').unwrap().0.to_owned();
     for (app, actor) in [("app-b", "employee"), ("app-a", "other-employee")] {
         assert!(
-            client
-                .complete_direct_upload(staff(
-                    CompleteDirectUploadRequest {
+            admin
+                .complete_image_upload(staff(
+                    AdminUploadId {
                         upload_id: session.upload_id.clone()
                     },
                     app,
@@ -165,10 +171,10 @@ async fn check(pool: Arc<PgPool>, root: PathBuf) {
         .0
         .lock()
         .unwrap()
-        .insert(session.object_key.clone(), bytes.clone());
-    let result = client
-        .complete_direct_upload(staff(
-            CompleteDirectUploadRequest {
+        .insert(staging_key.clone(), bytes.clone());
+    let result = admin
+        .complete_image_upload(staff(
+            AdminUploadId {
                 upload_id: session.upload_id.clone(),
             },
             "app-a",
@@ -178,7 +184,7 @@ async fn check(pool: Arc<PgPool>, root: PathBuf) {
         .unwrap()
         .into_inner();
     assert_eq!(result.file_id, session.file_id);
-    assert!(result.url.is_empty() && result.cdn_url.is_empty());
+    assert_eq!(result.app_id, "app-a");
     let asset = store
         .load_metadata(&Context::root().with_app_id("app-a"), &session.file_id)
         .await
@@ -194,7 +200,7 @@ async fn check(pool: Arc<PgPool>, root: PathBuf) {
         .0
         .lock()
         .unwrap()
-        .insert(session.object_key, b"later browser overwrite".to_vec());
+        .insert(staging_key, b"later browser overwrite".to_vec());
     assert_eq!(
         objects
             .0
@@ -242,20 +248,22 @@ async fn check(pool: Arc<PgPool>, root: PathBuf) {
         (png(4, 3), "image/png"),
         (b"not an image".to_vec(), "image/png"),
     ] {
-        let session = client
-            .admin_initiate_direct_upload(staff(init(&bytes, mime), "app-a", "employee"))
+        let session = admin
+            .initiate_image_upload(staff(init(&bytes, mime), "app-a", "employee"))
             .await
             .unwrap()
             .into_inner();
+        let staging_key = session.upload_url.strip_prefix("https://objects.invalid/").unwrap()
+            .split_once('?').unwrap().0.to_owned();
         objects
             .0
             .lock()
             .unwrap()
-            .insert(session.object_key.clone(), bytes);
+            .insert(staging_key.clone(), bytes);
         assert_eq!(
-            client
-                .complete_direct_upload(staff(
-                    CompleteDirectUploadRequest {
+            admin
+                .complete_image_upload(staff(
+                    AdminUploadId {
                         upload_id: session.upload_id.clone()
                     },
                     "app-a",
@@ -267,9 +275,9 @@ async fn check(pool: Arc<PgPool>, root: PathBuf) {
             Code::InvalidArgument
         );
         assert!(!present(&store, "app-a", &session.file_id).await);
-        client
-            .abort_direct_upload(staff(
-                AbortDirectUploadRequest {
+        admin
+            .abort_image_upload(staff(
+                AdminUploadId {
                     upload_id: session.upload_id,
                 },
                 "app-a",
@@ -277,7 +285,7 @@ async fn check(pool: Arc<PgPool>, root: PathBuf) {
             ))
             .await
             .unwrap();
-        assert!(!objects.0.lock().unwrap().contains_key(&session.object_key));
+        assert!(!objects.0.lock().unwrap().contains_key(&staging_key));
     }
     assert_eq!(effects(&pool).await.len(), 1);
     // A failed audit INSERT rolls back registration; abort cleans both staged and final bytes.
@@ -287,20 +295,22 @@ async fn check(pool: Arc<PgPool>, root: PathBuf) {
     .execute(&*pool)
     .await
     .unwrap();
-    let session = client
-        .admin_initiate_direct_upload(staff(init(&bytes, "image/png"), "app-a", "employee"))
+    let session = admin
+        .initiate_image_upload(staff(init(&bytes, "image/png"), "app-a", "employee"))
         .await
         .unwrap()
         .into_inner();
+    let staging_key = session.upload_url.strip_prefix("https://objects.invalid/").unwrap()
+        .split_once('?').unwrap().0.to_owned();
     objects
         .0
         .lock()
         .unwrap()
-        .insert(session.object_key.clone(), bytes);
+        .insert(staging_key.clone(), bytes);
     assert!(
-        client
-            .complete_direct_upload(staff(
-                CompleteDirectUploadRequest {
+        admin
+            .complete_image_upload(staff(
+                AdminUploadId {
                     upload_id: session.upload_id.clone()
                 },
                 "app-a",
@@ -317,9 +327,9 @@ async fn check(pool: Arc<PgPool>, root: PathBuf) {
             .unwrap()
             .is_some()
     );
-    client
-        .abort_direct_upload(staff(
-            AbortDirectUploadRequest {
+    admin
+        .abort_image_upload(staff(
+            AdminUploadId {
                 upload_id: session.upload_id,
             },
             "app-a",
@@ -327,9 +337,9 @@ async fn check(pool: Arc<PgPool>, root: PathBuf) {
         ))
         .await
         .unwrap();
-    let final_key = session.object_key.strip_prefix("staging/").unwrap();
+    let final_key = staging_key.strip_prefix("staging/").unwrap();
     assert!(!objects.0.lock().unwrap().contains_key(final_key));
-    assert!(!objects.0.lock().unwrap().contains_key(&session.object_key));
+    assert!(!objects.0.lock().unwrap().contains_key(&staging_key));
     assert_eq!(effects(&pool).await.len(), 1);
     drop(running);
 }
