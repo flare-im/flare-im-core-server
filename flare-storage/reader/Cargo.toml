@@ -44,6 +44,7 @@ moka = { workspace = true, features = ["future"] }
 prometheus = { workspace = true }
 
 [dev-dependencies]
+flare-im-core-service-kit = { workspace = true, features = ["test-support"] }
 tokio-stream = { workspace = true }
 ed25519-dalek = { version = "2", features = ["pkcs8", "pem"] }
 

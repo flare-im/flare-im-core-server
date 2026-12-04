@@ -118,7 +118,7 @@ pub(super) async fn kick_app_takes_the_staff_kick_code_or_the_scheduler_assertio
         online
             .handle_kick_app(signed(
                 kick_app_req("app-a"),
-                PROJECTION_WORKER_SUBJECT,
+                TEST_PROJECTOR,
                 "app-a",
                 "control",
                 CORE_PROJECTION_AUDIENCE,

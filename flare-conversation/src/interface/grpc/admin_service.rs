@@ -157,7 +157,7 @@ mod tests {
     use chrono::Utc;
     use ed25519_dalek::SigningKey;
     use ed25519_dalek::pkcs8::{EncodePrivateKey, EncodePublicKey};
-    use flare_im_core_service_kit::control_auth::{CORE_PROJECTION_AUDIENCE, PLATFORM_ISSUER};
+    use flare_im_core_service_kit::control_auth::{CORE_PROJECTION_AUDIENCE, fixtures::ISSUER as TEST_ISSUER};
     use flare_im_server_runtime::auth::{KeySet, kid};
     use flare_im_server_runtime::error::Result as FlareResult;
     use flare_im_server_runtime::{SignedActorType, SignedContextIdentity, SignedContextSigner};
@@ -400,7 +400,7 @@ mod tests {
         let (private, _) = pem([63; 32]);
         let assertion = flare_im_server_runtime::TokenService::from_ed25519_private_key(
             &private,
-            PLATFORM_ISSUER,
+            TEST_ISSUER,
             60,
         )
         .unwrap()
@@ -420,7 +420,7 @@ mod tests {
         );
         let control = flare_im_server_runtime::TokenService::from_ed25519_private_key(
             &private,
-            PLATFORM_ISSUER,
+            TEST_ISSUER,
             60,
         )
         .unwrap()

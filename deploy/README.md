@@ -22,7 +22,7 @@ cd flare-im-core
 cp deploy/.env.example deploy/.env
 # 至少填 FLARE_TOKEN_SECRET：openssl rand -base64 48 | tr -d '\n' | head -c 64
 # 以及三项 Ed25519 密钥 FLARE_CORE_INTERNAL_CTX_SIGNING_KEY / FLARE_CORE_INTERNAL_CTX_PUBLIC_KEY /
-# FLARE_CORE_PLATFORM_PUBLIC_KEY，生成方法写在 .env.example 里
+# 按 config/README.md 为工作负载配置各接收方的签发方登记表
 
 python3 deploy/compose.py --env-file deploy/.env \
   -f deploy/docker-compose.yml \
@@ -90,12 +90,13 @@ make dev-reset
 `AppProjectionService.UpsertApp` 投影默认应用 `"0"`，和控制面投影应用走同一个入口：
 
 ```bash
-FLARE_CORE_DEV_PLATFORM_PRIVATE_KEY="$(cat <开发平台私钥.pem>)" \
+FLARE_CORE_DEV_CONTROL_PRIVATE_KEY="$(cat <开发签发方私钥.pem>)" \
+FLARE_CORE_DEV_CONTROL_ISSUER=local-control FLARE_CORE_DEV_CONTROL_SUBJECT=app-provisioner \
 FLARE_CORE_DEV_CAPABILITY_URL=http://127.0.0.1:50110 \
 make dev-app
 ```
 
-私钥要和 Capability 的 `FLARE_CORE_PLATFORM_PUBLIC_KEY` 成对；只用于开发环境，生产应用只由控制面投影。
+公钥须登记到 Capability 的 `control_issuers`，并授权工作负载调用 `UpsertApp`。该命令只用于开发环境。
 
 ### 改账号密码
 

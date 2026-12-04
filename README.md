@@ -134,6 +134,20 @@ The open-source Core boundary defines three public integration contracts:
 
 The Core distribution includes the gateways, the shared gateway toolkit, these contracts, a guide to building a console and a CLI for basic provisioning. Operators build their own console and own staff identities, roles and approvals. The [management gateway boundary](flare-admin-gateway/README.md#boundary) describes the integration.
 
+### Plugin package registration requirements
+
+Enable `services.capability.plugin.package_registration_enabled` and set
+`package_staging` to a configured `resources.object_storage` entry. Use a private,
+S3-compatible bucket with a lifecycle rule for the `plugin-packages/` prefix.
+When clients use a different S3 origin, set `package_staging_public_endpoint` to
+that origin. Core's local deployment does not install a staging store.
+
+Without registration enabled, requests return 503
+`CORE_PLUGIN_PACKAGE_REGISTRATION_UNAVAILABLE`. Retry after deployment
+configuration changes. A temporary staging-store failure returns 503
+`CORE_PLUGIN_PACKAGE_STAGING_UNAVAILABLE` and can be retried with backoff.
+Enabling registration without a valid staging resource is a startup configuration error.
+
 ## Service topology
 
 ```mermaid

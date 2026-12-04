@@ -58,6 +58,7 @@ uuid = { workspace = true }
 [features]
 default = []
 discovery = []
+test-support = []
 
 [lints.rust]
 async_fn_in_trait = "allow"

@@ -10,7 +10,7 @@ use flare_im_core_service_kit::config::{
     CoreProduct, JetStreamTopologySpec, PostgresInstanceConfig, ServiceMetrics,
 };
 use flare_im_server_runtime_config::{
-    ConfigError, ConfigTree, Nats, Postgres, Problems, Redis, Registry, ResourceRef, Secret,
+    ConfigError, ConfigTree, Nats, ObjectStorage, ObjectStorageResource, Postgres, Problems, Redis, Registry, ResourceRef, Secret,
     ServiceSection, Tier, Validate, ValidateContext, collect,
 };
 use serde::Deserialize;
@@ -55,9 +55,9 @@ pub struct CapabilitySection {
     /// Cell 私钥：资源桥、卡片路由读与实时推送以本 Cell 身份签名。
     #[serde(default)]
     pub internal_ctx_private_key: Option<Secret>,
-    /// 平台 worker 控制断言的公钥；没有时应用投影与构建分布 RPC fail closed。
+    /// Explicit issuer grants for control-plane workload tickets.
     #[serde(default)]
-    pub platform_public_key: Option<Secret>,
+    pub control_issuers: Vec<flare_im_core_service_kit::control_auth::ControlIssuerConfig>,
     #[serde(default)]
     pub runtime: CapabilityRuntimeSettings,
     #[serde(default)]
@@ -90,6 +90,14 @@ pub struct PluginSettings {
     /// 注册表信任的发布者公钥：JSON `[{"key_id","publisher_id","public_key_base64"}]`；不写则拒绝所有包。
     #[serde(default)]
     pub publisher_keys: Option<Secret>,
+    /// Package registration is opt-in. The staging bucket is private, with an expiry rule.
+    #[serde(default)]
+    pub package_registration_enabled: bool,
+    #[serde(default)]
+    pub package_staging: Option<ResourceRef<ObjectStorage>>,
+    /// Browser-reachable S3 origin for signing PUTs when different from the service endpoint.
+    #[serde(default)]
+    pub package_staging_public_endpoint: Option<String>,
     /// 插件配置密文的密钥：`<kid>:<base64 32 bytes>`，逗号分隔（第一把封存）。
     #[serde(default)]
     pub config_key: Option<Secret>,
@@ -139,6 +147,9 @@ impl Default for PluginSettings {
             web_bundles: default_web_bundles(),
             payment_provider: None,
             publisher_keys: None,
+            package_registration_enabled: false,
+            package_staging: None,
+            package_staging_public_endpoint: None,
             config_key: None,
             call_signing_key: None,
             call_key_id: None,
@@ -174,6 +185,14 @@ impl Validate for PluginSettings {
     fn validate(&self, cx: &ValidateContext<'_>, out: &mut Problems) {
         if self.development && cx.deployment.tier == Tier::Production {
             out.push("development", "is not allowed with tier = \"production\"");
+        }
+        if self.package_registration_enabled && self.package_staging.is_none() {
+            out.push("package_staging", "is required when package_registration_enabled is true");
+        }
+        if let Some(endpoint) = self.package_staging_public_endpoint.as_deref()
+            && !flare_im_core_capability_core::plugin::runtime::valid_grpc_authority(endpoint)
+        {
+            out.push("package_staging_public_endpoint", "must be an http(s):// origin");
         }
         if let Some(provider) = &self.payment_provider
             && !valid_operation(provider.trim())
@@ -256,6 +275,7 @@ pub struct CapabilityConfig {
     pub audit_nats_url: Option<String>,
     /// `None`：MQ 后端不是 nats，插件消息事件不投递。
     pub plugin_events: Option<PluginEventsMq>,
+    pub package_staging: Option<ObjectStorageResource>,
 }
 
 /// An optional reference that failed to resolve is `None`; an absent one is `Some(None)`.
@@ -280,6 +300,12 @@ impl CapabilityConfig {
                 .audit_nats
                 .as_ref()
                 .map(|r| p.take(flare_im_core_service_kit::config::nats_url(tree, r)));
+            let package_staging = if service.plugin.package_registration_enabled {
+                let reference = service.plugin.package_staging.as_ref()?;
+                Some(p.take(tree.resource(reference))?)
+            } else {
+                None
+            };
             let product = product?;
             let plugin_events = if product.mq_uses_kafka() {
                 None
@@ -307,6 +333,7 @@ impl CapabilityConfig {
                 notice_publishers,
                 audit_nats_url: resolved(audit_nats_url)?,
                 plugin_events,
+                package_staging,
                 service,
             })
         })
@@ -510,6 +537,20 @@ postgres = "capability"
                 .and_then(|tree| CapabilityConfig::load(&tree));
         std::fs::remove_dir_all(&dir).unwrap();
         result
+    }
+
+    #[test]
+    fn plugin_package_registration_requires_a_staging_resource_when_enabled() {
+        let disabled = load("plugin = { package_registration_enabled = false }", "development").unwrap();
+        assert!(disabled.package_staging.is_none());
+
+        for config in [
+            "plugin = { package_registration_enabled = true }",
+            r#"plugin = { package_registration_enabled = true, package_staging = "unknown" }"#,
+        ] {
+            let error = load(config, "development").unwrap_err().to_string();
+            assert!(error.contains("package_staging") || error.contains("unknown object_storage resource"), "{error}");
+        }
     }
 
     #[test]

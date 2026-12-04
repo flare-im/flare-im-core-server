@@ -9,7 +9,7 @@
 //! - `UpsertClientPolicy`：按 version 幂等写 `app_client_policy`；水位前进时在同一事务里排队
 //!   `flare.access` / `flare.release` 通知，由后台中继发出。
 //!
-//! 所有投影 RPC 均验证平台公钥（`FLARE_CORE_PLATFORM_PUBLIC_KEY`）签的 worker 控制断言并绑定应用；
+//! 所有投影 RPC 均验证登记签发方的控制票据、工作负载的操作授权及应用范围。
 //! 内网监听不构成授权。员工不经这里：他们的 Staff 上下文只到 admin-gateway 与管理 RPC。
 
 use std::collections::HashMap;
@@ -23,7 +23,7 @@ use flare_grpc_proto::control::{
 };
 use flare_im_core_contracts::domain::app::{ClientBuildPolicy, ClientBuildRange};
 use flare_im_core_service_kit::control_auth::{
-    PlatformActorKind, PlatformAssertionVerifier, require_platform_assertion,
+    ControlTicketVerifier, CORE_PROJECTION_AUDIENCE, require_control_ticket,
 };
 use flare_im_server_runtime::auth::credential_snapshot::{
     CredentialKeyRecord, CredentialSnapshot, MAX_CREDENTIAL_KEYS,
@@ -103,13 +103,13 @@ fn client_policy_record(req: ClientPolicyUpsert) -> Result<ClientPolicyRecord, S
 
 pub struct AppProjectionGrpcServer<R: AppProjectionRepository + 'static> {
     repository: Arc<R>,
-    control_verifier: Option<PlatformAssertionVerifier>,
+    control_verifier: Option<ControlTicketVerifier>,
     notices: Option<Arc<dyn AppNotices>>,
     reconcile: Option<Arc<ReconcileSignal>>,
 }
 
 impl<R: AppProjectionRepository + 'static> AppProjectionGrpcServer<R> {
-    pub fn new(repository: Arc<R>, control_verifier: Option<PlatformAssertionVerifier>) -> Self {
+    pub fn new(repository: Arc<R>, control_verifier: Option<ControlTicketVerifier>) -> Self {
         Self {
             repository,
             control_verifier,
@@ -148,8 +148,8 @@ impl<R: AppProjectionRepository + 'static> AppProjectionService for AppProjectio
         &self,
         request: Request<flare_grpc_proto::control::PluginsProjectionUpsert>,
     ) -> Result<Response<ProjectionAck>, Status> {
-        let actor = require_platform_assertion(&request, self.control_verifier.as_ref())?;
-        actor.require_kind(PlatformActorKind::ProjectionWorker)?;
+        let actor = require_control_ticket(&request, self.control_verifier.as_ref(), CORE_PROJECTION_AUDIENCE, "/flare.control.v1.AppProjectionService/UpsertPlugins")?;
+
         actor.require_app(&request.get_ref().app_id)?;
         let wire = request.into_inner();
         let now = chrono::Utc::now().timestamp_millis();
@@ -192,8 +192,8 @@ impl<R: AppProjectionRepository + 'static> AppProjectionService for AppProjectio
         &self,
         request: Request<CredentialsProjectionUpsert>,
     ) -> Result<Response<ProjectionAck>, Status> {
-        let actor = require_platform_assertion(&request, self.control_verifier.as_ref())?;
-        actor.require_kind(PlatformActorKind::ProjectionWorker)?;
+        let actor = require_control_ticket(&request, self.control_verifier.as_ref(), CORE_PROJECTION_AUDIENCE, "/flare.control.v1.AppProjectionService/UpsertCredentials")?;
+
         actor.require_app(&request.get_ref().app_id)?;
         let snapshot = credentials_snapshot(request.into_inner())?;
         let outcome = self
@@ -210,8 +210,8 @@ impl<R: AppProjectionRepository + 'static> AppProjectionService for AppProjectio
         &self,
         request: Request<ClientPolicyUpsert>,
     ) -> Result<Response<ProjectionAck>, Status> {
-        let actor = require_platform_assertion(&request, self.control_verifier.as_ref())?;
-        actor.require_kind(PlatformActorKind::ProjectionWorker)?;
+        let actor = require_control_ticket(&request, self.control_verifier.as_ref(), CORE_PROJECTION_AUDIENCE, "/flare.control.v1.AppProjectionService/UpsertClientPolicy")?;
+
         actor.require_app(&request.get_ref().app_id)?;
         let record = client_policy_record(request.into_inner())?;
         let outcome = apply_client_policy(self.repository.as_ref(), &record)
@@ -226,8 +226,8 @@ impl<R: AppProjectionRepository + 'static> AppProjectionService for AppProjectio
         &self,
         request: Request<AppProjectionUpsert>,
     ) -> Result<Response<ProjectionAck>, Status> {
-        let actor = require_platform_assertion(&request, self.control_verifier.as_ref())?;
-        actor.require_kind(PlatformActorKind::ProjectionWorker)?;
+        let actor = require_control_ticket(&request, self.control_verifier.as_ref(), CORE_PROJECTION_AUDIENCE, "/flare.control.v1.AppProjectionService/UpsertApp")?;
+
         actor.require_app(&request.get_ref().app_id)?;
         let record = AppProjectionRecord::try_from(request.get_ref())
             .map_err(|e| Status::invalid_argument(e.to_string()))?;
@@ -244,8 +244,8 @@ impl<R: AppProjectionRepository + 'static> AppProjectionService for AppProjectio
         &self,
         request: Request<FeatureFlagsProjectionUpsert>,
     ) -> Result<Response<ProjectionAck>, Status> {
-        let actor = require_platform_assertion(&request, self.control_verifier.as_ref())?;
-        actor.require_kind(PlatformActorKind::ProjectionWorker)?;
+        let actor = require_control_ticket(&request, self.control_verifier.as_ref(), CORE_PROJECTION_AUDIENCE, "/flare.control.v1.AppProjectionService/UpsertFeatureFlags")?;
+
         let app_id = &request.get_ref().app_id;
         if app_id == "*" {
             if actor.app_id != "*" {
@@ -265,13 +265,13 @@ impl<R: AppProjectionRepository + 'static> AppProjectionService for AppProjectio
         &self,
         request: Request<RoleBundleProjectionUpsert>,
     ) -> Result<Response<ProjectionAck>, Status> {
-        let actor = require_platform_assertion(&request, self.control_verifier.as_ref())?;
-        actor.require_kind(PlatformActorKind::ProjectionWorker)?;
+        let actor = require_control_ticket(&request, self.control_verifier.as_ref(), CORE_PROJECTION_AUDIENCE, "/flare.control.v1.AppProjectionService/UpsertRoleBundle")?;
+
         if actor.app_id != "*" {
             return Err(Status::permission_denied("control app mismatch"));
         }
         Err(Status::unimplemented(
-            "flare-im-core does not consume role bundle projections; the business projection receiver serves the gateway admin partition",
+            "flare-im-core does not consume role bundle projections; the business projection receiver serves the staff gateway",
         ))
     }
 
@@ -279,8 +279,8 @@ impl<R: AppProjectionRepository + 'static> AppProjectionService for AppProjectio
         &self,
         request: Request<GetVersionsRequest>,
     ) -> Result<Response<ProjectionVersions>, Status> {
-        let actor = require_platform_assertion(&request, self.control_verifier.as_ref())?;
-        actor.require_kind(PlatformActorKind::ProjectionWorker)?;
+        let actor = require_control_ticket(&request, self.control_verifier.as_ref(), CORE_PROJECTION_AUDIENCE, "/flare.control.v1.AppProjectionService/GetVersions")?;
+
         let ids = request.into_inner().app_ids;
         if ids.len() > 512 {
             return Err(Status::invalid_argument("too many projection apps"));
@@ -489,7 +489,7 @@ mod tests {
             .verifying_key()
             .to_public_key_pem(Default::default())
             .unwrap();
-        let verifier = PlatformAssertionVerifier::from_public_key(&public).unwrap();
+        let verifier = flare_im_core_service_kit::control_auth::fixtures::verifier(&public).unwrap();
         (
             repo.clone(),
             AppProjectionGrpcServer::new(repo, Some(verifier)),
@@ -500,7 +500,7 @@ mod tests {
         signed_request(
             payload,
             app_id,
-            flare_im_core_service_kit::control_auth::PROJECTION_WORKER_SUBJECT,
+            flare_im_core_service_kit::control_auth::fixtures::PROJECTION_SUBJECT,
             flare_im_core_service_kit::control_auth::CORE_PROJECTION_AUDIENCE,
         )
     }
@@ -758,7 +758,7 @@ mod tests {
         let private = key.to_pkcs8_pem(Default::default()).unwrap();
         let signer = flare_im_server_runtime::TokenService::from_ed25519_private_key(
             &private,
-            flare_im_core_service_kit::control_auth::PLATFORM_ISSUER,
+            flare_im_core_service_kit::control_auth::fixtures::ISSUER,
             60,
         )
         .unwrap();
@@ -843,7 +843,7 @@ mod tests {
             signed_request(
                 client_policy("app-a", 1, 1),
                 "app-a",
-                flare_im_core_service_kit::control_auth::SCHEDULER_SUBJECT,
+                flare_im_core_service_kit::control_auth::fixtures::SCHEDULER_SUBJECT,
                 flare_im_core_service_kit::control_auth::CORE_PROJECTION_AUDIENCE,
             ),
         ];
@@ -1032,7 +1032,7 @@ mod tests {
                 .upsert_app(signed_request(
                     body,
                     "app-a",
-                    flare_im_core_service_kit::control_auth::PROJECTION_WORKER_SUBJECT,
+                    flare_im_core_service_kit::control_auth::fixtures::PROJECTION_SUBJECT,
                     "flare-core-admin"
                 ))
                 .await

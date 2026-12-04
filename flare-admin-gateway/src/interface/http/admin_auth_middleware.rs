@@ -1,4 +1,4 @@
-//! The admin boundary (v4 R3-2): one Staff `x-flare-ctx`, signed by the business gateway admin
+//! The admin boundary (v4 R3-2): one Staff `x-flare-ctx`, signed by the staff gateway admin
 //! partition with the Cell key registered as `kid=gateway`, is the only identity on
 //! `/api/v1/admin/**`.
 //!
@@ -607,7 +607,7 @@ mod tests {
             status_of(
                 &authorize_admin_request(
                     &Method::POST,
-                    "/platform/plugin-registry/versions",
+                    "/platform/plugin-registry/deployments",
                     &write_headers,
                     &tenant_staff
                 )
@@ -619,7 +619,7 @@ mod tests {
         assert!(
             authorize_admin_request(
                 &Method::POST,
-                "/platform/plugin-registry/versions",
+                "/platform/plugin-registry/deployments",
                 &write_headers,
                 &platform_staff
             )

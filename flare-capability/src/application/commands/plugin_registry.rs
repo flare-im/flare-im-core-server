@@ -11,18 +11,27 @@ use crate::domain::aggregate::plugin::{
     PluginVersionDetail, RegistryResult, RuntimePatch, VersionStateChange, WebBundleApproval,
     WebBundleAttachment, WebBundleRef,
 };
+use crate::domain::ports::plugin_package::{
+    PackageError, PackageReference, PackageStaging, PackageUpload, RegistrationEvidence,
+};
 use crate::domain::write_repo::plugin_registry::PluginRegistryRepository;
 
 pub struct PluginRegistryCommands {
     repository: Arc<dyn PluginRegistryRepository>,
     trust: Arc<PublisherTrustStore>,
+    staging: Option<Arc<dyn PackageStaging>>,
 }
 
 impl PluginRegistryCommands {
-    pub fn new(repository: Arc<dyn PluginRegistryRepository>, trust: PublisherTrustStore) -> Self {
+    pub fn new(
+        repository: Arc<dyn PluginRegistryRepository>,
+        trust: PublisherTrustStore,
+        staging: Option<Arc<dyn PackageStaging>>,
+    ) -> Self {
         Self {
             repository,
             trust: Arc::new(trust),
+            staging,
         }
     }
 
@@ -45,14 +54,40 @@ impl PluginRegistryCommands {
         .map_err(|_| PluginRegistryError::Unavailable)?
     }
 
-    /// What a package holds, nothing stored: the caller's own checks run on this.
-    pub async fn verify(&self, package: Vec<u8>) -> RegistryResult<PluginVersionDetail> {
-        Ok(self.open(package).await?.preview())
+    pub async fn prepare_package(&self, reference: &PackageReference) -> Result<PackageUpload, PackageError> {
+        self.staging.as_ref().ok_or(PackageError::Disabled)?.prepare(reference).await
     }
 
-    pub async fn register(&self, package: Vec<u8>) -> RegistryResult<PluginVersionDetail> {
-        let version = self.open(package).await?;
-        self.repository.register_version(&version).await
+    async fn open_staged(&self, reference: &PackageReference) -> Result<NewPluginVersion, PackageError> {
+        let bytes = self.staging.as_ref().ok_or(PackageError::Disabled)?.read(reference).await?;
+        use sha2::{Digest, Sha256};
+        if bytes.len() != reference.size_bytes() as usize
+            || hex::encode(Sha256::digest(&bytes)) != reference.sha256()
+        {
+            return Err(PackageError::ContentMismatch);
+        }
+        self.open(bytes).await.map_err(PackageError::Registry)
+    }
+
+    pub async fn verify_package(&self, reference: &PackageReference) -> Result<PluginVersionDetail, PackageError> {
+        Ok(self.open_staged(reference).await?.preview())
+    }
+
+    pub async fn register_package(
+        &self,
+        reference: &PackageReference,
+        evidence: &RegistrationEvidence,
+    ) -> Result<PluginVersionDetail, PackageError> {
+        if self.staging.is_none() {
+            return Err(PackageError::Disabled);
+        }
+        if let Some(receipt) = self.repository.package_registration_receipt(reference, evidence)
+            .await.map_err(PackageError::Registry)?
+        {
+            return Ok(receipt);
+        }
+        let version = self.open_staged(reference).await?;
+        self.repository.register_version(&version, reference, evidence).await.map_err(PackageError::Registry)
     }
 
     pub async fn set_state(

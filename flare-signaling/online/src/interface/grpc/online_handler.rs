@@ -9,7 +9,7 @@ use tokio_stream::wrappers::ReceiverStream;
 use tonic::{Request, Response, Status};
 
 use flare_im_core_service_kit::control_auth::{
-    PlatformActorKind, PlatformAssertionVerifier, require_platform_assertion,
+    ControlTicketVerifier, CORE_PROJECTION_AUDIENCE, KICK_APP_OPERATION, require_control_ticket,
 };
 use flare_im_core_service_kit::staff_context::{VerifiedStaff, require_staff, require_staff_any};
 use flare_im_server_runtime::auth::core_admin::permission::{APP_KICK, USERS_KICK, USERS_READ};
@@ -49,8 +49,8 @@ where
     query_handler: Arc<OnlineQueryHandler<CR>>,
     user_handler: Arc<OnlineUserHandler<CR>>,
     presence_watcher_handler: Arc<OnlinePresenceWatcherHandler<PW>>,
-    /// 平台公钥（`FLARE_CORE_PLATFORM_PUBLIC_KEY`）：只验 `KickApp` 的调度器断言。
-    control_verifier: Option<PlatformAssertionVerifier>,
+    /// 签发方登记表只验证 `KickApp` 工作负载的控制票据。
+    control_verifier: Option<ControlTicketVerifier>,
     /// Cell 公钥集：用户态 RPC 的签名上下文。
     identity_verifier: Option<SignedContextVerifier>,
     /// Cell 公钥集，Staff 钉死 `kid=gateway`：admin-gateway 转发的员工上下文。
@@ -108,7 +108,7 @@ where
         }
     }
 
-    pub fn with_control_verifier(mut self, verifier: Option<PlatformAssertionVerifier>) -> Self {
+    pub fn with_control_verifier(mut self, verifier: Option<ControlTicketVerifier>) -> Self {
         self.control_verifier = verifier;
         self
     }
@@ -520,7 +520,7 @@ where
         request: Request<KickAppRequest>,
     ) -> Result<Response<KickAppResponse>, Status> {
         // 两条分支：admin-gateway 转发的 Staff 上下文（`core:app:kick`，签名应用须等于请求
-        // 应用），或平台调度器的控制断言（`FLARE_CORE_PLATFORM_PUBLIC_KEY`，应用须等于请求应用）。
+        // 应用），或登记调度工作负载的控制票据（应用须等于请求应用）。
         // 带 `x-flare-ctx` 的调用走 Staff 分支，否则走调度器分支；两边各自 fail closed。
         let app_id = request.get_ref().app_id.clone();
         let mut audit_ctx = None;
@@ -530,8 +530,8 @@ where
             audit_ctx = Some(staff.ctx.clone());
             tracing::info!(actor_id = %staff.actor_id, app_id = %staff.app_id, request_id = %staff.request_id, "staff kick_app authorized");
         } else {
-            let actor = require_platform_assertion(&request, self.control_verifier.as_ref())?;
-            actor.require_kind(PlatformActorKind::Scheduler)?;
+            let actor = require_control_ticket(&request, self.control_verifier.as_ref(), CORE_PROJECTION_AUDIENCE, KICK_APP_OPERATION)?;
+
             actor.require_app(&app_id)?;
             if request.get_ref().expected_app_version.is_none() {
                 return Err(Status::invalid_argument(

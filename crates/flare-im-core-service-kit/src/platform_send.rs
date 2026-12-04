@@ -3,7 +3,7 @@ use flare_im_server_runtime::{SignedActorType, auth::SignedContextClaims};
 pub const SYSTEM_MESSAGE_SCOPE: &str = "platform.messages.send";
 /// The Platform API's conversation roster read (`ListConversationParticipants` only).
 pub const CONVERSATION_READ_SCOPE: &str = "platform.conversations.read";
-/// Distinct from the business gateway's Staff context and the Cell's legacy/user signer.
+/// Distinct from the staff gateway's Staff context and the Cell's legacy/user signer.
 pub const PLATFORM_API_KID: &str = flare_im_server_runtime::auth::kid::API_GATEWAY;
 /// Signed request correlation on the private unified Gateway -> Core HTTP hop.
 pub const ORIGIN_CONTEXT_HEADER: &str = "x-flare-origin-ctx";

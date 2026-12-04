@@ -1039,7 +1039,7 @@ fn pem_pair(seed: u8) -> (String, String) {
     )
 }
 
-/// The IM Server gateway admin partition, as the signer of the staff context: it holds the Cell
+/// The IM Server staff gateway, as the signer of the staff context: it holds the Cell
 /// key registered as `kid=gateway`. The verifier the Admin Gateway (and every stand-in
 /// downstream) gets is built by the production constructor from a key-set spec that also holds
 /// a hook key, so a Staff context signed with the wrong component key is refused by kid.

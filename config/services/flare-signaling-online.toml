@@ -26,8 +26,8 @@ internal_ctx_private_key = "env:FLARE_CORE_INTERNAL_CTX_PRIVATE_KEY"
 internal_ctx_public_key = "env:FLARE_CORE_INTERNAL_CTX_PUBLIC_KEY"
 # internal_ctx_public_keys = "env:FLARE_CORE_INTERNAL_CTX_PUBLIC_KEYS"
 
-# 平台公钥：只验 KickApp 的调度器断言，不配时 KickApp 失败关闭（部署注入）。
-# platform_public_key = "env:FLARE_CORE_PLATFORM_PUBLIC_KEY"
+# 调度工作负载由部署登记，未登记时控制票据请求失败关闭。
+# control_issuers = []
 # 审计 NATS：配了才发踢线等命令的审计事件。
 # audit_nats = "audit"
 # 受信集成方（签名 Service actor id）。

@@ -393,7 +393,6 @@ fn app_plugin_hook_endpoints() -> Vec<AdminEndpointDescriptor> {
         admin_endpoint("/api/v1/admin/platform/hooks/{hook_id}/statistics"),
         admin_endpoint("/api/v1/admin/platform/hooks/{hook_id}/executions"),
         admin_endpoint("/api/v1/admin/platform/plugin-registry/versions"),
-        admin_write_endpoint("POST", "/api/v1/admin/platform/plugin-registry/versions"),
         admin_endpoint("/api/v1/admin/platform/plugin-registry/versions/{plugin_id}/{version}"),
         admin_write_endpoint(
             "PUT",

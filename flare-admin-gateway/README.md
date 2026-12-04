@@ -71,7 +71,6 @@ GET  /api/v1/admin/platform/plugin-registry/deployments
 POST /api/v1/admin/platform/plugin-registry/deployments
 PUT  /api/v1/admin/platform/plugin-registry/dev-apps/{app_id}
 GET  /api/v1/admin/platform/plugin-registry/versions
-POST /api/v1/admin/platform/plugin-registry/versions
 GET  /api/v1/admin/platform/plugin-registry/versions/{plugin_id}/{version}
 PUT  /api/v1/admin/platform/plugin-registry/versions/{plugin_id}/{version}/state
 GET  /api/v1/admin/plugin-registry/bindings/{binding_id}/config
@@ -126,3 +125,12 @@ Example:
 ```
 
 Typical `write_state` values include `broker_accepted`, `archive_persisted`, `storage_persisted`, `wal_cleaned`, `ack_published`, as well as failure states such as `wal_cleanup_failed` and `ack_publish_failed`.
+
+### Uploading plugin packages
+
+Use `POST /api/v1/admin/deployment/plugin-registry/uploads` to obtain a
+presigned PUT URL. Upload the package to that URL using the returned headers, then call
+`POST /api/v1/admin/deployment/plugin-registry/versions` with the package
+reference. Registration requires an audit reason and an idempotency key.
+Configure the external HTTP issuer and the Core gateway's downstream signing
+key. See the [staging deployment requirements](../README.md#plugin-package-registration-requirements).

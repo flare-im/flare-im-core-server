@@ -8,3 +8,5 @@ pub mod plugin_runtime;
 pub mod realtime_delivery;
 pub mod resource_access;
 pub mod service_dispatch;
+
+pub mod plugin_package;

@@ -22,8 +22,7 @@ use flare_im_core_service_kit::{
     app_notice::AppNotice,
     app_runtime::{AppRuntimeCache, AppRuntimeCacheOptions, AppRuntimeSource, PgAppRuntimeSource},
     control_auth::{
-        CORE_PROJECTION_AUDIENCE, PLATFORM_ISSUER, PROJECTION_WORKER_SUBJECT,
-        PlatformAssertionVerifier,
+        CORE_PROJECTION_AUDIENCE, fixtures::{ISSUER as TEST_ISSUER, PROJECTION_SUBJECT as TEST_PROJECTOR},
     },
 };
 use futures_util::{FutureExt, StreamExt};
@@ -54,7 +53,7 @@ impl Worker {
         let token = self
             .signer
             .generate_with_ed25519(
-                PROJECTION_WORKER_SUBJECT,
+                TEST_PROJECTOR,
                 Some(app),
                 "control",
                 CORE_PROJECTION_AUDIENCE,
@@ -105,12 +104,12 @@ async fn start(pool: &PgPool) -> anyhow::Result<(Server, Worker)> {
     let public = key.verifying_key().to_public_key_pem(Default::default())?;
     let signer = flare_im_server_runtime::TokenService::from_ed25519_private_key(
         &private,
-        PLATFORM_ISSUER,
+        TEST_ISSUER,
         60,
     )?;
     let service = AppProjectionGrpcServer::new(
         Arc::new(PostgresAppProjectionRepository::new(Arc::new(pool.clone()))),
-        Some(PlatformAssertionVerifier::from_public_key(&public)?),
+        Some(flare_im_core_service_kit::control_auth::fixtures::verifier(&public)?),
     );
     let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await?;
     let address = listener.local_addr()?;

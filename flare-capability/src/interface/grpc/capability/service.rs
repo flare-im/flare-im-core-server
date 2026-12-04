@@ -101,8 +101,8 @@ pub struct CapabilityGrpcServer {
     /// The plugin registry operations of `Administer`; without a database they are refused.
     pub(super) plugin_registry: Option<Arc<super::plugin_registry::PluginRegistryApi>>,
     /// Verifies the platform worker on those operations, the same assertion as the projection.
-    pub(super) platform_verifier:
-        Option<flare_im_core_service_kit::control_auth::PlatformAssertionVerifier>,
+    pub(super) control_verifier:
+        Option<flare_im_core_service_kit::control_auth::ControlTicketVerifier>,
 }
 
 impl CapabilityGrpcServer {
@@ -131,7 +131,7 @@ impl CapabilityGrpcServer {
             dispatch_verifier,
             staff_verifier,
             plugin_registry: None,
-            platform_verifier: None,
+            control_verifier: None,
         }
     }
 
@@ -243,7 +243,7 @@ impl CapabilityGrpcServer {
     /// plugin's staff codes (`plugin:<pluginId>:<permission>`); `dispatch_admin` then requires the
     /// exact code the operation declares, which needs the app's manifest. Like every other admin
     /// gate (`verify_staff_metadata`), it carries the one bounded `x-flare-staff-reauth` proof the
-    /// admin partition forwarded, for the plugin to check; a malformed or repeated one is
+    /// staff gateway forwarded, for the plugin to check; a malformed or repeated one is
     /// UNAUTHENTICATED.
     fn plugin_staff<T>(
         &self,

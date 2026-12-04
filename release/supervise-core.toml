@@ -38,7 +38,7 @@ required_env_unless = [
   { name = "FLARE_CORE__REGISTRY__ADVERTISE_HOST", when_env = "FLARE_CORE__REGISTRY__MODE", equals = "static" },
 ]
 # The platform's and the console's signing and encryption keys never enter Core: Core holds only
-# FLARE_CORE_PLATFORM_PUBLIC_KEY (worker and scheduler assertions).
+# the control-ticket issuer registries (projection and scheduling).
 forbidden_env = [
   "FLARE_CONSOLE_IAM_SIGNING_KEY", "FLARE_CONSOLE_PLATFORM_SIGNING_KEY",
   "FLARE_CONSOLE_STAFF_MFA_ENCRYPTION_KEY", "FLARE_CONSOLE_STAFF_MAIL_ENCRYPTION_KEY",
@@ -61,10 +61,9 @@ args = ["--config", "/etc/flare/config"]
 # (gateway lost) and push binding revocations it reports to Push Proxy
 # (services.signaling_online.push_proxy, on by default). The platform public key verifies only
 # the scheduler's KickApp assertion and the audit NATS records kicks: each is on once the
-# deployment sets its reference (FLARE_CORE__SERVICES__SIGNALING_ONLINE__PLATFORM_PUBLIC_KEY=
-# env:FLARE_CORE_PLATFORM_PUBLIC_KEY, ...__AUDIT_NATS=audit).
+# deployment sets its reference (FLARE_CORE__SERVICES__SIGNALING_ONLINE__CONTROL_ISSUERS, ...__AUDIT_NATS=audit).
 inherit_env = [
-  "FLARE_CORE_INTERNAL_CTX_PUBLIC_KEY", "FLARE_CORE_INTERNAL_CTX_PUBLIC_KEYS", "FLARE_CORE_PLATFORM_PUBLIC_KEY",
+  "FLARE_CORE_INTERNAL_CTX_PUBLIC_KEY", "FLARE_CORE_INTERNAL_CTX_PUBLIC_KEYS", "FLARE_CORE_CONTROL_ISSUER_PUBLIC_KEY",
   "FLARE_CORE_AUDIT_NATS_URL", "FLARE_CORE_INTERNAL_CTX_PRIVATE_KEY",
 ]
 required_env = ["FLARE_CORE_INTERNAL_CTX_PUBLIC_KEY", "FLARE_CORE_INTERNAL_CTX_PRIVATE_KEY"]
@@ -90,13 +89,13 @@ args = ["--config", "/etc/flare/config"]
 # state events; the FLARE_CORE_PLUGIN_* keys sign and verify the calls to plugin hosts. The Cell
 # private key signs the reads Capability makes as this Cell (the card's route, the plugin resource
 # bridge's reads for the invoking user) and the im.realtime.deliver pushes. Each key is on once the
-# deployment sets its reference under services.capability (platform_public_key,
+# deployment sets its reference under services.capability (control_issuers,
 # internal_ctx_private_key, audit_nats) or services.capability.plugin (ctx_private_key,
 # call_signing_key, call_public_keys, publisher_keys, config_key, runtime_public_keys); the plugin
 # endpoints, call_key_id, payment_provider, web_bundles and notice_publishers are plain
 # FLARE_CORE__SERVICES__CAPABILITY__... overrides.
 inherit_env = [
-  "FLARE_CORE_INTERNAL_CTX_PUBLIC_KEY", "FLARE_CORE_INTERNAL_CTX_PUBLIC_KEYS", "FLARE_CORE_PLATFORM_PUBLIC_KEY",
+  "FLARE_CORE_INTERNAL_CTX_PUBLIC_KEY", "FLARE_CORE_INTERNAL_CTX_PUBLIC_KEYS", "FLARE_CORE_CONTROL_ISSUER_PUBLIC_KEY",
   "FLARE_CORE_AUDIT_NATS_URL", "FLARE_CORE_INTERNAL_CTX_PRIVATE_KEY",
   "FLARE_CORE_CAPABILITY_CTX_PRIVATE_KEY",
   "FLARE_CORE_PLUGIN_CALL_SIGNING_KEY", "FLARE_CORE_PLUGIN_CALL_PUBLIC_KEYS",
@@ -295,10 +294,10 @@ FLARE_CORE__SERVICES__SIGNALING_GATEWAY__APP_POLICY = "strict"
 name = "admin-gateway"
 command = "/usr/local/bin/flare-admin-gateway"
 args = ["--config", "/etc/flare/config"]
-# Started only when the deployment enables the Core admin surface (the business gateway admin
+# Started only when the deployment enables the Core admin surface (the staff gateway admin
 # partition is its only caller).
 enabled_if_env = "FLARE_CORE_ADMIN_GATEWAY_ENABLED"
-# Verifies the Staff context the business gateway admin partition signs (Cell key set, Staff
+# Verifies the Staff context the staff gateway signs (Cell key set, Staff
 # pinned to kid=gateway); re-signs the verified staff as kid=admin-gateway for Media. The ops
 # read route needs observability.ops_read_token; the reference is set here only, because every
 # child resolves the observability section.

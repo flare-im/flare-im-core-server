@@ -203,7 +203,7 @@ use crate::infrastructure::postgres_read::PgMessageStorage;
 use crate::infrastructure::postgres_read::base::PostgresBaseStorage;
 use ed25519_dalek::SigningKey;
 use ed25519_dalek::pkcs8::{EncodePrivateKey, EncodePublicKey};
-use flare_im_core_service_kit::control_auth::{CORE_PROJECTION_AUDIENCE, PLATFORM_ISSUER};
+use flare_im_core_service_kit::control_auth::{CORE_PROJECTION_AUDIENCE, fixtures::ISSUER as TEST_ISSUER};
 use flare_im_server_runtime::auth::{KeySet, kid};
 use flare_im_server_runtime::{SignedContextIdentity, SignedContextSigner};
 
@@ -337,7 +337,7 @@ async fn admin_retrieval_requires_the_forwarded_staff_context() {
     let unsigned = [("x-app-id", "app-a"), ("x-user-id", "employee-1")];
     let platform = flare_im_server_runtime::TokenService::from_ed25519_private_key(
         &pem([49; 32]).0,
-        PLATFORM_ISSUER,
+        TEST_ISSUER,
         60,
     )
     .unwrap();

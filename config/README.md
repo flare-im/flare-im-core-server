@@ -122,3 +122,31 @@ with `registry.namespace`).
 - `hooks*.toml` are static hook registry data that Message Ingest reads from
   `services.message_ingest.hook_config` (`hooks.toml` links to the active profile, see
   `scripts/lib/hooks_profile.sh`).
+
+
+## Control-plane workload issuers
+
+Capability and Online use a separate trust registry for workload tickets. Each
+grant identifies the authenticated subject, audience and exact operation. Use
+`apps = ["*"]` to cover named applications and `deployment_scope = true`
+when a grant may cover the entire deployment. Unregistered subjects, audiences
+and operations are rejected.
+
+```toml
+[[services.capability.control_issuers]]
+issuer = "local-control"
+public_key = "file:/etc/flare/local-control.pub"
+
+[[services.capability.control_issuers.grants]]
+subject = "app-provisioner"
+audience = "flare-core-projection"
+operations = ["/flare.control.v1.AppProjectionService/UpsertApp"]
+apps = ["0"]
+```
+
+Use `services.signaling_online.control_issuers` to grant
+`/flare.signaling.online.v1.OnlineService/KickApp` to a scheduler. That grant
+uses the projection audience and a named application scope. Client build counts
+use the separate read-only `flare-core-build-stats` audience. Package staging
+and registration use their exact `flare.capability.v1.PluginPackageAdminService`
+RPC names with a deployment-wide grant.

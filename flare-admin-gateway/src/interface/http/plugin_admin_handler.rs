@@ -3,7 +3,7 @@
 //! through Capability `dispatch_admin` (`CapabilityService.Administer`,
 //! `flare.plugin.v1.admin.query` / `.dispatch`).
 //!
-//! The admin partition signs `plugin:<plugin_id>:<permission>` for these routes (the shared route
+//! The staff gateway signs `plugin:<plugin_id>:<permission>` for these routes (the shared route
 //! table's per-plugin code, `core_admin::route_permission`) and the middleware has checked it,
 //! with the operator's stated reason in the same signed context. Capability checks that the
 //! operation is an admin operation of that mode declaring exactly this permission, that an
@@ -233,7 +233,7 @@ pub async fn query_plugin_admin(
         ("plugin_id" = String, Path, description = "Plugin id"),
         ("permission" = String, Path, description = "The staff permission the operation declares (admin.permissions id); the signed permission must be plugin:<plugin_id>:<permission>"),
         ("x-flare-staff-reauth" = Option<String>, Header, description = "Optional independent Staff reauthentication JWT; exactly one header, at most 8192 bytes. Passed only as private transport metadata; never place it in input or a command journal."),
-        ("x-audit-reason" = String, Header, description = "Operator reason as percent-encoded UTF-8 (encodeURIComponent; plain ASCII may be sent as is), at most 512 bytes decoded and 1536 bytes as sent; recorded decoded in the audit log; the plugin receives the one the admin partition signed into the staff context"),
+        ("x-audit-reason" = String, Header, description = "Operator reason as percent-encoded UTF-8 (encodeURIComponent; plain ASCII may be sent as is), at most 512 bytes decoded and 1536 bytes as sent; recorded decoded in the audit log; the plugin receives the one the staff gateway signed into the staff context"),
         ("idempotency-key" = Option<String>, Header, description = "Required unless x-request-id is present; the command id of the staff member's intent is derived from it, so a retry under the same key runs the plugin command once"),
         ("x-request-id" = Option<String>, Header, description = "Required unless idempotency-key is present"),
     ),

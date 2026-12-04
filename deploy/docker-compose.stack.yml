@@ -2,7 +2,7 @@
 #
 #   export FLARE_TOKEN_SECRET="$(openssl rand -base64 48 | tr -d '\n' | head -c 64)"
 #   # also required: FLARE_CORE_INTERNAL_CTX_SIGNING_KEY, FLARE_CORE_INTERNAL_CTX_PUBLIC_KEY,
-#   # FLARE_CORE_PLATFORM_PUBLIC_KEY and the FLARE_CORE_WRITE_PROOF_* pair (Ed25519; how to
+#   # the control issuer registries and the FLARE_CORE_WRITE_PROOF_* pair (Ed25519; how to
 #   # generate them is in deploy/.env.example)
 #   docker compose -f deploy/docker-compose.yml -f deploy/docker-compose.nats.yml \
 #                  -f deploy/docker-compose.stack.yml up -d
@@ -156,8 +156,8 @@ services:
       # 指向服务自己——注册成功、健康检查也过，跨服务调用却全部 tcp connect error。
       FLARE_CORE__REGISTRY__ADVERTISE_HOST: signaling-online
       # 平台公钥只验 KickApp 的调度器断言；员工经 admin-gateway 转发的 Staff 上下文用 Cell 公钥验。
-      FLARE_CORE_PLATFORM_PUBLIC_KEY: ${FLARE_CORE_PLATFORM_PUBLIC_KEY:?set FLARE_CORE_PLATFORM_PUBLIC_KEY to the platform Ed25519 public key}
-      FLARE_CORE__SERVICES__SIGNALING_ONLINE__PLATFORM_PUBLIC_KEY: env:FLARE_CORE_PLATFORM_PUBLIC_KEY
+      FLARE_CORE_CONTROL_ISSUER_PUBLIC_KEY: ${FLARE_CORE_CONTROL_ISSUER_PUBLIC_KEY:-}
+      FLARE_CORE__SERVICES__SIGNALING_ONLINE__CONTROL_ISSUERS: ${FLARE_CORE__SERVICES__SIGNALING_ONLINE__CONTROL_ISSUERS:-[]}
       FLARE_CORE__SERVICES__SIGNALING_ONLINE__TRUSTED_INTEGRATION_PRINCIPALS: *trusted-principals
       FLARE_CORE_INTERNAL_CTX_PUBLIC_KEY: ${FLARE_CORE_INTERNAL_CTX_PUBLIC_KEY:?set FLARE_CORE_INTERNAL_CTX_PUBLIC_KEY to the Cell Ed25519 public key}
       # 网关失联时被清扫的设备交接给推送、踢线与身份吊销时吊销推送绑定，都经 Push Proxy 上报
@@ -308,8 +308,8 @@ services:
       FLARE_CORE__REGISTRY__ADVERTISE_HOST: capability
       FLARE_CORE_INTERNAL_CTX_PUBLIC_KEY: ${FLARE_CORE_INTERNAL_CTX_PUBLIC_KEY:?set the Cell Ed25519 public key}
       # 平台公钥只验应用投影的 worker 断言。
-      FLARE_CORE_PLATFORM_PUBLIC_KEY: ${FLARE_CORE_PLATFORM_PUBLIC_KEY:?set FLARE_CORE_PLATFORM_PUBLIC_KEY to the platform Ed25519 public key}
-      FLARE_CORE__SERVICES__CAPABILITY__PLATFORM_PUBLIC_KEY: env:FLARE_CORE_PLATFORM_PUBLIC_KEY
+      FLARE_CORE_CONTROL_ISSUER_PUBLIC_KEY: ${FLARE_CORE_CONTROL_ISSUER_PUBLIC_KEY:-}
+      FLARE_CORE__SERVICES__CAPABILITY__CONTROL_ISSUERS: ${FLARE_CORE__SERVICES__CAPABILITY__CONTROL_ISSUERS:-[]}
       FLARE_CORE__SERVICES__CAPABILITY__TRUSTED_INTEGRATION_PRINCIPALS: *trusted-principals
       # 哪些业务服务能发布应用配置通知、各自的 topic 命名空间（`服务=前缀,前缀[,*]`，`*` 允许发给全部应用）。
       # 空：AppNoticeService 拒绝所有发布者，插件目录通知不受影响。

@@ -14,3 +14,5 @@ pub mod realtime_push;
 pub mod redis_app_notices;
 pub mod redis_connection_builds;
 pub mod resource_access;
+
+pub mod plugin_package_s3;

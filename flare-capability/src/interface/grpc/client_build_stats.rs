@@ -1,7 +1,7 @@
-//! `flare.control.v1.ClientBuildStatsService` gRPC 实现：平台读一个应用在各接入网关上的（平台，构建）
+//! `flare.control.v1.ClientBuildStatsService` gRPC 实现：控制面读取应用在各接入网关上的（平台，构建）
 //! 在线连接数（版本分布）。
 //!
-//! 鉴权：平台 worker 的控制断言（`FLARE_CORE_PLATFORM_PUBLIC_KEY`，主体 `flare-platform-worker`），
+//! 鉴权：登记签发方与读权限工作负载的控制票据，
 //! audience 是只读的 `flare-core-build-stats`（`CORE_BUILD_STATS_AUDIENCE`），与写投影的
 //! `flare-core-projection` 互不通用。令牌只能针对一个应用：应用必须正是请求的 `app_id`，平台级 `*`
 //! 拒绝。数据来自网关每 30s 写进 token_store Redis 的快照，最多滞后一个上报周期。
@@ -13,8 +13,8 @@ use flare_grpc_proto::control::{
     ConnectionBuildCount, ConnectionBuilds, GetConnectionBuildsRequest,
 };
 use flare_im_core_service_kit::control_auth::{
-    CORE_BUILD_STATS_AUDIENCE, PlatformActorKind, PlatformAssertionVerifier,
-    require_platform_assertion_for,
+    CORE_BUILD_STATS_AUDIENCE, ControlTicketVerifier,
+    CONNECTION_BUILDS_OPERATION, require_control_ticket,
 };
 use tonic::{Request, Response, Status};
 
@@ -25,13 +25,13 @@ use crate::domain::ports::connection_builds::{
 #[derive(Clone)]
 pub struct ClientBuildStatsGrpcServer {
     source: Arc<dyn ConnectionBuildSource>,
-    control_verifier: Option<PlatformAssertionVerifier>,
+    control_verifier: Option<ControlTicketVerifier>,
 }
 
 impl ClientBuildStatsGrpcServer {
     pub fn new(
         source: Arc<dyn ConnectionBuildSource>,
-        control_verifier: Option<PlatformAssertionVerifier>,
+        control_verifier: Option<ControlTicketVerifier>,
     ) -> Self {
         Self {
             source,
@@ -64,12 +64,13 @@ impl ClientBuildStatsService for ClientBuildStatsGrpcServer {
         &self,
         request: Request<GetConnectionBuildsRequest>,
     ) -> Result<Response<ConnectionBuilds>, Status> {
-        let actor = require_platform_assertion_for(
+        let actor = require_control_ticket(
             &request,
             self.control_verifier.as_ref(),
             CORE_BUILD_STATS_AUDIENCE,
+            CONNECTION_BUILDS_OPERATION,
         )?;
-        actor.require_kind(PlatformActorKind::ProjectionWorker)?;
+
         let app_id = request.into_inner().app_id;
         if !flare_im_core_contracts::domain::app::is_valid_app_id(&app_id)
             || app_id != flare_im_core_contracts::app::normalize_app_id(&app_id)
@@ -142,7 +143,7 @@ mod tests {
             .verifying_key()
             .to_public_key_pem(Default::default())
             .unwrap();
-        let verifier = PlatformAssertionVerifier::from_public_key(&public).unwrap();
+        let verifier = flare_im_core_service_kit::control_auth::fixtures::verifier(&public).unwrap();
         (
             source.clone(),
             ClientBuildStatsGrpcServer::new(source, Some(verifier)),
@@ -163,7 +164,7 @@ mod tests {
         let private = key.to_pkcs8_pem(Default::default()).unwrap();
         let signer = flare_im_server_runtime::TokenService::from_ed25519_private_key(
             &private,
-            flare_im_core_service_kit::control_auth::PLATFORM_ISSUER,
+            flare_im_core_service_kit::control_auth::fixtures::ISSUER,
             60,
         )
         .unwrap();
@@ -183,7 +184,7 @@ mod tests {
         }
     }
 
-    const WORKER: &str = flare_im_core_service_kit::control_auth::PROJECTION_WORKER_SUBJECT;
+    const WORKER: &str = flare_im_core_service_kit::control_auth::fixtures::PROJECTION_SUBJECT;
 
     #[tokio::test]
     async fn the_distribution_maps_the_older_total_to_a_flagged_row() {
@@ -257,14 +258,14 @@ mod tests {
             .get_connection_builds(signed(
                 ask("t1"),
                 "t1",
-                flare_im_core_service_kit::control_auth::SCHEDULER_SUBJECT,
+                flare_im_core_service_kit::control_auth::fixtures::SCHEDULER_SUBJECT,
             ))
             .await
             .unwrap_err();
         assert_eq!(status.code(), tonic::Code::PermissionDenied);
 
         let status = server
-            .get_connection_builds(signed(ask("bad id"), "*", WORKER))
+            .get_connection_builds(signed(ask("bad id"), "t1", WORKER))
             .await
             .unwrap_err();
         assert_eq!(status.code(), tonic::Code::InvalidArgument);

@@ -1,8 +1,8 @@
 //! 本机开发用的控制面：让 `capability_link_preview` 在没有控制面的开源栈上走完整个生命周期。
 //!
-//! 核心的远程插件调用只认控制面下发、平台签名、带租约的插件授权投影
+//! 核心的远程插件调用使用控制面下发、带租约的插件授权投影
 //! （`AppProjectionService.UpsertPlugins`）。
-//! 商业部署里这件事由平台做；开源栈没有平台，本样例在本机扮演它：
+//! 本样例模拟控制面的投影工作负载：
 //!
 //! - `project`：签发并推送一份插件授权投影（可撤销、可设短租约）。
 //!
@@ -10,12 +10,12 @@
 //!
 //! - `dispatch`：以终端用户身份调 `CapabilityService.Dispatch`；
 //!
-//! 核心照常验签：它只信任部署时配置给它的平台公钥（`FLARE_CORE_PLATFORM_PUBLIC_KEY`）与 Cell
+//! 核心照常验签：它只信任部署时配置给它的控制签发方公钥与 Cell
 //! 公钥，本样例不打开任何开关、不跳过任何校验。私钥只从文件读（PKCS#8 PEM），不进命令行、
 //! 不回显。只用于开发与冒烟，见 `scripts/smoke_plugin_lifecycle.sh`。
 //!
 //! ```text
-//! capability_dev_control project  --capability URL --platform-key FILE --app T --version N
+//! capability_dev_control project  --capability URL --control-key FILE --app T --version N
 //!                                 --manifest FILE [--lease-secs S] [--revoked]
 //! capability_dev_control dispatch --capability URL --cell-key FILE --app T --user U
 //!                                 --operation OP --payload JSON
@@ -45,8 +45,8 @@ type Result<T> = std::result::Result<T, Box<dyn std::error::Error>>;
 
 /// 平台发给核心的控制断言（见 flare-im-core-service-kit `control_auth`）：投影 worker 的身份、
 /// 投影受众、`control` 用途，有效期不超过 60 秒。
-const PLATFORM_ISSUER: &str = "flare-platform";
-const PROJECTION_WORKER: &str = "flare-platform-worker";
+const CONTROL_ISSUER: &str = "local-control";
+const PROJECTION_WORKER: &str = "plugin-projector";
 const PROJECTION_AUDIENCE: &str = "flare-core-projection";
 const CONTROL_USE: &str = "control";
 const ASSERTION_TTL_SECS: u64 = 30;
@@ -101,9 +101,9 @@ fn read_key(path: &str) -> Result<String> {
     Ok(material.trim().to_owned())
 }
 
-/// 平台签名器：注册凭据与控制断言都由平台的 Ed25519 私钥签，签发者 `flare-platform`。
-fn platform_signer(path: &str) -> Result<TokenService> {
-    TokenService::from_ed25519_private_key(&read_key(path)?, PLATFORM_ISSUER, ASSERTION_TTL_SECS)
+/// 夹具签名器：使用部署登记的测试签发方 `local-control`。
+fn control_signer(path: &str) -> Result<TokenService> {
+    TokenService::from_ed25519_private_key(&read_key(path)?, CONTROL_ISSUER, ASSERTION_TTL_SECS)
         .map_err(|_| format!("{path} is not an Ed25519 PKCS#8 private key").into())
 }
 
@@ -212,7 +212,7 @@ async fn project(options: &Options) -> Result<()> {
         &manifest_json,
         chrono::Utc::now().timestamp_millis(),
     )?;
-    let assertion = platform_signer(options.get("platform-key")?)?.generate_with_ed25519(
+    let assertion = control_signer(options.get("control-key")?)?.generate_with_ed25519(
         PROJECTION_WORKER,
         Some(app),
         CONTROL_USE,

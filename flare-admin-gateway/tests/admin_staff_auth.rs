@@ -12,7 +12,7 @@ use ed25519_dalek::SigningKey;
 use ed25519_dalek::pkcs8::{EncodePrivateKey, EncodePublicKey};
 use flare_admin_gateway::interface::http::create_admin_router;
 use flare_im_core_service_kit::audit_effects::AuditEffects;
-use flare_im_core_service_kit::control_auth::{CORE_PROJECTION_AUDIENCE, PLATFORM_ISSUER};
+use flare_im_core_service_kit::control_auth::{CORE_PROJECTION_AUDIENCE, fixtures::ISSUER as TEST_ISSUER};
 use flare_im_core_service_kit::staff_context::admin_staff_verifier_from_sources;
 use flare_im_server_runtime::auth::kid;
 use flare_im_server_runtime::{
@@ -34,7 +34,7 @@ async fn platform_assertions_in_authorization_are_not_an_identity() {
     let h = harness(true).await;
     let key = SigningKey::from_bytes(&[91; 32]);
     let private = key.to_pkcs8_pem(Default::default()).unwrap();
-    let platform = TokenService::from_ed25519_private_key(&private, PLATFORM_ISSUER, 60).unwrap();
+    let platform = TokenService::from_ed25519_private_key(&private, TEST_ISSUER, 60).unwrap();
     let admin = platform
         .generate_with_ed25519(EMPLOYEE, Some(APP), "admin", "flare-core-admin")
         .unwrap();
@@ -162,7 +162,7 @@ async fn permission_and_scope_mismatches_are_403_with_typed_reasons() {
 
 /// Until per-component keys exist a deployment holds one Cell key, registered as `legacy`:
 /// a staff context naming `kid=gateway` resolves to that key and passes; a context without a
-/// kid is `legacy`, which the Staff pin does not accept, so the admin partition must set the
+/// kid is `legacy`, which the Staff pin does not accept, so the staff gateway must set the
 /// gateway kid on every deployment.
 #[tokio::test]
 async fn a_single_key_deployment_verifies_the_gateway_kid_with_its_only_key() {

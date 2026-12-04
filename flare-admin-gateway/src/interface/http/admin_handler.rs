@@ -1029,12 +1029,6 @@ fn app_plugin_routes() -> Vec<AdminGatewayRoute> {
             "capability",
         ),
         ops_route(
-            "POST",
-            "/api/v1/admin/platform/plugin-registry/versions",
-            "admin-plugin",
-            "capability",
-        ),
-        ops_route(
             "GET",
             "/api/v1/admin/platform/plugin-registry/versions/{plugin_id}/{version}",
             "admin-plugin",

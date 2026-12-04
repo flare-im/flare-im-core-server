@@ -143,14 +143,23 @@ mod capability_extension {
                 plugin_routes.as_ref(),
                 development,
             );
+            let staging: Option<Arc<dyn crate::domain::ports::plugin_package::PackageStaging>> =
+                if let Some(resource) = &config.package_staging {
+                    Some(Arc::new(crate::infrastructure::adapters::plugin_package_s3::S3PackageStaging::new(
+                        resource, section.plugin.package_staging_public_endpoint.as_deref(),
+                    ).await))
+                } else {
+                    None
+                };
             capability_grpc = capability_grpc.with_plugin_registry(
                 repository,
                 crate::bootstrap::config::plugin_publishers::publisher_trust(
                     section.plugin.publisher_keys.as_ref().map(|k| k.expose()),
                 )?,
-                super::platform_verifier(section)?,
+                super::control_verifier(section)?,
                 development,
                 reconciler,
+                staging,
             );
         }
 
@@ -1170,8 +1179,8 @@ pub(crate) async fn initialize(
         plugin_routes::lifecycle_worker(&plugin_routes, capability_runtime.plugin_call_timeout);
 
     // 应用投影只在有库时可用：没有库就没有 `apps` 表可写，控制面推送会得到 Unimplemented 的路由缺席错误。
-    // 投影只认平台 worker 的控制断言（platform_public_key）；员工不经这里。
-    let platform_verifier = platform_verifier(section)?;
+    // 应用投影只接受登记的工作负载票据。
+    let control_verifier = control_verifier(section)?;
     let plugin_reconciler = capability_grpc.plugin_reconciler();
     let app_projection_repository = db_pool
         .as_ref()
@@ -1181,13 +1190,13 @@ pub(crate) async fn initialize(
         AppNoticeRelay::new(Arc::new(PostgresAppNoticeOutbox { pool }), notices)
     });
     let app_projection = app_projection_repository.as_ref().map(|repository| {
-        AppProjectionGrpcServer::new(Arc::clone(repository), platform_verifier.clone())
+        AppProjectionGrpcServer::new(Arc::clone(repository), control_verifier.clone())
             .with_notices(notices.clone())
             .with_reconcile_signal(plugin_reconciler.as_ref().map(|worker| worker.signal()))
     });
     // 在线构建分布：网关每 30s 写进 token_store Redis，这里汇总；鉴权与投影接收端相同。
     let client_build_stats = connection_build_stats(config)?.map(|source| {
-        crate::interface::grpc::ClientBuildStatsGrpcServer::new(source, platform_verifier.clone())
+        crate::interface::grpc::ClientBuildStatsGrpcServer::new(source, control_verifier.clone())
     });
     // 管理员只读与投影接收端读同一张 `apps` 表；开关读同一个策略后端。只认 admin-gateway
     // 转发的 Staff 上下文（Cell 公钥集，Staff 钉死 kid=gateway）。
@@ -1274,26 +1283,15 @@ async fn plugin_route_book(
     ))
 }
 
-/// 平台 worker 控制断言的验签器（`platform_public_key`）；没配时投影 RPC fail closed。
-fn platform_verifier(
+/// Control-plane admission from the configured issuer registry.
+fn control_verifier(
     section: &CapabilitySection,
-) -> Result<Option<flare_im_core_service_kit::control_auth::PlatformAssertionVerifier>> {
-    let platform_verifier = section
-        .platform_public_key
-        .as_ref()
-        .map(|key| {
-            flare_im_core_service_kit::control_auth::PlatformAssertionVerifier::from_public_key(
-                key.expose(),
-            )
-            .map_err(|_| {
-                flare_im_server_runtime::error::FlareError::system("invalid platform_public_key")
-            })
-        })
-        .transpose()?;
-    if platform_verifier.is_none() {
-        tracing::warn!("platform public key missing; app projection RPCs fail closed");
+) -> Result<Option<flare_im_core_service_kit::control_auth::ControlTicketVerifier>> {
+    let control_verifier = flare_im_core_service_kit::control_auth::ControlTicketVerifier::from_config(&section.control_issuers)?;
+    if control_verifier.is_none() {
+        tracing::warn!("control ticket issuers are missing; projection RPCs fail closed");
     }
-    Ok(platform_verifier)
+    Ok(control_verifier)
 }
 
 fn app_notice_service(

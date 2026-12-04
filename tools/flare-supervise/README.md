@@ -120,7 +120,7 @@ receive `FLARE_CORE_AUDIT_NATS_URL` for management effect events. The six usage
 producers (Message Ingest, Storage Writer, Push Worker, Media and the API and
 signaling gateways) receive `FLARE_CORE_USAGE_*` for the usage window events described
 in `docs/usage-events.md`. Only Online and
-Capability inherit `FLARE_CORE_PLATFORM_PUBLIC_KEY`, which verifies the platform's
+Capability and Online receive the public keys referenced by their control issuer registries, which verify
 scheduler and projection worker assertions; no Core service verifies an employee
 with it, and the platform signing keys are forbidden in the supervisor environment.
 Online also inherits the Cell private key: it signs the device handoffs and push

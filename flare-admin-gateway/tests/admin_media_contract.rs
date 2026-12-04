@@ -212,7 +212,7 @@ async fn media_calls_carry_only_the_original_signed_staff_context() {
             assert_eq!(claims.actor_type, SignedActorType::Staff, "{}", call.method);
             assert_eq!(claims.app_id, app, "{}", call.method);
             assert_eq!(claims.actor_id, EMPLOYEE, "{}", call.method);
-            // The request id is the one the admin partition signed, not a header.
+            // The request id is the one the staff gateway signed, not a header.
             assert_eq!(claims.request_id, "req-staff-1", "{}", call.method);
             assert_eq!(claims.kid, kid::GATEWAY, "{}", call.method);
             assert_eq!(call.signed_context[0], token);

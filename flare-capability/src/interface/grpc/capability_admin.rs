@@ -161,7 +161,7 @@ mod tests {
     use ed25519_dalek::SigningKey;
     use ed25519_dalek::pkcs8::{EncodePrivateKey, EncodePublicKey};
     use flare_im_core_contracts::domain::app::{AppCoreQuota, AppQuota};
-    use flare_im_core_service_kit::control_auth::{CORE_PROJECTION_AUDIENCE, PLATFORM_ISSUER};
+    use flare_im_core_service_kit::control_auth::{CORE_PROJECTION_AUDIENCE, fixtures::ISSUER as TEST_ISSUER};
     use flare_im_server_runtime::auth::{KeySet, kid};
     use flare_im_server_runtime::{SignedActorType, SignedContextIdentity, SignedContextSigner};
     use tonic::Code;
@@ -298,7 +298,7 @@ mod tests {
         // 平台断言放在 authorization 里不是身份。
         let platform = flare_im_server_runtime::TokenService::from_ed25519_private_key(
             &pem([55; 32]).0,
-            PLATFORM_ISSUER,
+            TEST_ISSUER,
             60,
         )
         .unwrap();

@@ -143,6 +143,17 @@ Core Server 是成员资格、可见性、最终顺序与持久 ACK 的权威。
 
 Core 的交付范围包括网关、通用网关工具包、三份契约、自建控制台指南和最小开通 CLI。使用方自建控制台，维护员工身份、角色与审批，接入方式见[管理网关边界](flare-admin-gateway/README.zh-CN.md#边界)。
 
+### 插件包登记的部署要求
+
+在 `services.capability.plugin` 开启 `package_registration_enabled`，
+并把 `package_staging` 指向 `resources.object_storage` 中的私有 S3 兼容暂存桶。
+给 `plugin-packages/` 前缀配置对象过期策略。客户端使用独立 S3 地址时，配置
+`package_staging_public_endpoint`。Core 本地部署包不默认组装暂存服务。
+
+未启用登记时返回 503 `CORE_PLUGIN_PACKAGE_REGISTRATION_UNAVAILABLE`，待部署启用后再试。
+已配置的暂存区临时故障返回 503 `CORE_PLUGIN_PACKAGE_STAGING_UNAVAILABLE`，可退避重试。
+开启登记却缺少有效暂存资源时，启动报配置错误。
+
 ## 服务拓扑
 
 ```mermaid

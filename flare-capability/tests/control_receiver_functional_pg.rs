@@ -12,7 +12,7 @@ use flare_grpc_proto::control::{
 };
 use flare_im_core_service_kit::{
     app_runtime::{AppRuntimeSource, PgAppRuntimeSource},
-    control_auth::*,
+    control_auth::{*, fixtures::{ISSUER as TEST_ISSUER, PROJECTION_SUBJECT as TEST_PROJECTOR, SCHEDULER_SUBJECT}},
     credential_projection::PostgresCredentialReader,
 };
 use flare_im_server_runtime::auth::credential_verifier::LocalCredentialReader;
@@ -79,12 +79,12 @@ async fn exercise(pool: &PgPool) -> anyhow::Result<()> {
     let public = key.verifying_key().to_public_key_pem(Default::default())?;
     let signer = flare_im_server_runtime::TokenService::from_ed25519_private_key(
         &private,
-        PLATFORM_ISSUER,
+        TEST_ISSUER,
         60,
     )?;
     let service = AppProjectionGrpcServer::new(
         Arc::new(PostgresAppProjectionRepository::new(Arc::new(pool.clone()))),
-        Some(PlatformAssertionVerifier::from_public_key(&public)?),
+        Some(flare_im_core_service_kit::control_auth::fixtures::verifier(&public)?),
     );
     let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await?;
     let address = listener.local_addr()?;
@@ -124,7 +124,7 @@ async fn exercise(pool: &PgPool) -> anyhow::Result<()> {
                 &signer,
                 runtime("owned-a", control::AppStatus::Active, 1),
                 "owned-b",
-                PROJECTION_WORKER_SUBJECT
+                TEST_PROJECTOR
             ))
             .await
             .unwrap_err()
@@ -157,7 +157,7 @@ async fn exercise(pool: &PgPool) -> anyhow::Result<()> {
             &signer,
             runtime("owned-a", control::AppStatus::Active, 5),
             "owned-a",
-            PROJECTION_WORKER_SUBJECT,
+            TEST_PROJECTOR,
         ))
         .await?
         .into_inner();
@@ -177,7 +177,7 @@ async fn exercise(pool: &PgPool) -> anyhow::Result<()> {
             &signer,
             runtime("owned-b", control::AppStatus::Active, 7),
             "owned-b",
-            PROJECTION_WORKER_SUBJECT,
+            TEST_PROJECTOR,
         ))
         .await?;
     let suspended = client
@@ -185,7 +185,7 @@ async fn exercise(pool: &PgPool) -> anyhow::Result<()> {
             &signer,
             runtime("owned-a", control::AppStatus::Suspended, 6),
             "owned-a",
-            PROJECTION_WORKER_SUBJECT,
+            TEST_PROJECTOR,
         ))
         .await?
         .into_inner();
@@ -204,7 +204,7 @@ async fn exercise(pool: &PgPool) -> anyhow::Result<()> {
             &signer,
             runtime("owned-a", control::AppStatus::Active, 5),
             "owned-a",
-            PROJECTION_WORKER_SUBJECT,
+            TEST_PROJECTOR,
         ))
         .await?
         .into_inner();
@@ -226,7 +226,7 @@ async fn exercise(pool: &PgPool) -> anyhow::Result<()> {
                 app_ids: vec!["owned-a".into(), "owned-b".into()],
             },
             "*",
-            PROJECTION_WORKER_SUBJECT,
+            TEST_PROJECTOR,
         ))
         .await?
         .into_inner()
@@ -257,7 +257,7 @@ async fn exercise(pool: &PgPool) -> anyhow::Result<()> {
             &signer,
             a.clone(),
             "owned-a",
-            PROJECTION_WORKER_SUBJECT,
+            TEST_PROJECTOR,
         ))
         .await?;
     client
@@ -265,7 +265,7 @@ async fn exercise(pool: &PgPool) -> anyhow::Result<()> {
             &signer,
             snapshot("owned-b", 8, "BBBBBBBBBBBB"),
             "owned-b",
-            PROJECTION_WORKER_SUBJECT,
+            TEST_PROJECTOR,
         ))
         .await?;
     let reader = PostgresCredentialReader::new(pool.clone());
@@ -279,7 +279,7 @@ async fn exercise(pool: &PgPool) -> anyhow::Result<()> {
                 keys: vec![],
             },
             "owned-a",
-            PROJECTION_WORKER_SUBJECT,
+            TEST_PROJECTOR,
         ))
         .await?
         .into_inner();
@@ -288,7 +288,7 @@ async fn exercise(pool: &PgPool) -> anyhow::Result<()> {
     assert!(reader.lookup("AAAAAAAAAAAA").await?.is_none());
     assert_eq!(reader.lookup("BBBBBBBBBBBB").await?.unwrap().version(), 8);
     let stale = client
-        .upsert_credentials(request(&signer, a, "owned-a", PROJECTION_WORKER_SUBJECT))
+        .upsert_credentials(request(&signer, a, "owned-a", TEST_PROJECTOR))
         .await?
         .into_inner();
     assert!(!stale.accepted);

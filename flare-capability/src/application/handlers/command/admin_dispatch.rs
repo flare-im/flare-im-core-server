@@ -1,5 +1,5 @@
 //! `dispatch_admin`: an app staff member invokes an admin operation of a plugin from the console
-//! (console → gateway admin partition → admin-gateway → `CapabilityService.Administer`).
+//! (console → staff gateway → admin-gateway → `CapabilityService.Administer`).
 //!
 //! The Staff context is verified upstream for one concrete application with a permission code of
 //! this plugin, and carries the reason the staff member stated when they gave one. Here the
@@ -350,7 +350,7 @@ fn required_staff_permission(
         ));
     }
     // A change the manifest asks a reason for comes with the one the staff member stated (the
-    // admin partition signed it into the Staff context).
+    // staff gateway signed it into the Staff context).
     if declared.requires_reason && staff.reason.is_none() {
         return Err(denied("operation requires the staff member's reason"));
     }

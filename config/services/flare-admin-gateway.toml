@@ -16,3 +16,12 @@ ctx_public_key = "env:FLARE_CORE_INTERNAL_CTX_PUBLIC_KEY"
 # 每次下游调用的超时（秒），缺省 5，超时回 504。
 # grpc = { request_timeout_secs = 5 }
 # capability = false   # 关掉应用运行时、能力、插件、Hook 治理这条下游，这些路由回 503
+
+# Per deployment: configure trusted external HTTP signers and the separate downstream signing key.
+# rpc_signing_key = "env:FLARE_CORE_INTERNAL_CTX_PRIVATE_KEY"
+# [[services.admin_gateway.issuers]]
+# kid = "operator-gateway"
+# public_key = "file:/etc/flare/operator-gateway.pem"
+# permission_prefixes = ["core:"]
+# apps = ["*"]
+# deployment_scope = true

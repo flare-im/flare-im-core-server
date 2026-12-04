@@ -1612,6 +1612,7 @@ dependencies = [
  "flare-im-server-runtime",
  "flare-im-server-runtime-base",
  "flare-im-server-runtime-config",
+ "flare-im-server-runtime-gateway",
  "flare-im-server-runtime-lifecycle",
  "flare-proto",
  "prost",
@@ -1619,6 +1620,7 @@ dependencies = [
  "serde",
  "serde_json",
  "tokio",
+ "tokio-stream",
  "tonic",
  "tower",
  "tower-http",
@@ -1669,6 +1671,8 @@ dependencies = [
  "aes-gcm",
  "anyhow",
  "async-trait",
+ "aws-config",
+ "aws-sdk-s3",
  "base64",
  "chrono",
  "dashmap",
@@ -1682,6 +1686,7 @@ dependencies = [
  "flare-im-server-runtime",
  "flare-im-server-runtime-base",
  "flare-im-server-runtime-config",
+ "flare-im-server-runtime-gateway",
  "flare-im-server-runtime-lifecycle",
  "flare-orchestrator",
  "flare-proto",
@@ -1694,6 +1699,7 @@ dependencies = [
  "prost",
  "prost-types",
  "redis 0.32.7",
+ "reqwest",
  "semver",
  "serde",
  "serde_json",
@@ -2072,6 +2078,41 @@ dependencies = [
 ]
 
 [[package]]
+name = "flare-im-server-runtime-gateway"
+version = "1.1.1"
+dependencies = [
+ "anyhow",
+ "async-trait",
+ "axum",
+ "base64",
+ "bytes",
+ "flare-grpc-proto",
+ "flare-im-server-runtime-base",
+ "flare-im-server-runtime-infra",
+ "flare-im-server-runtime-transport",
+ "form_urlencoded",
+ "futures-util",
+ "http",
+ "hyper-util",
+ "percent-encoding",
+ "prometheus",
+ "prost",
+ "prost-reflect",
+ "prost-types",
+ "regex",
+ "reqwest",
+ "serde",
+ "serde_json",
+ "sha2 0.10.9",
+ "tokio",
+ "tokio-stream",
+ "tonic",
+ "tower",
+ "tracing",
+ "uuid",
+]
+
+[[package]]
 name = "flare-im-server-runtime-infra"
 version = "1.1.1"
 dependencies = [
@@ -2094,6 +2135,7 @@ dependencies = [
  "serde",
  "serde_json",
  "sha2 0.10.9",
+ "sqlx",
  "subtle",
  "thiserror 2.0.18",
  "tokio",
@@ -4029,6 +4071,15 @@ dependencies = [
 ]
 
 [[package]]
+name = "ordered-float"
+version = "2.10.1"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "68f19d67e5a2795c94e73e0bb1cc1a7edeb2e28efd39e2e1c9b7a40c1108b11c"
+dependencies = [
+ "num-traits",
+]
+
+[[package]]
 name = "outref"
 version = "0.5.2"
 source = "registry+https://github.com/rust-lang/crates.io-index"
@@ -4488,6 +4539,19 @@ dependencies = [
  "proc-macro2",
  "quote",
  "syn 2.0.119",
+]
+
+[[package]]
+name = "prost-reflect"
+version = "0.16.5"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "01b80ea363c31af2de2b92e3c07ed1156628f7838c4afb4df75ee78a37fedbd1"
+dependencies = [
+ "base64",
+ "prost",
+ "prost-types",
+ "serde",
+ "serde-value",
 ]
 
 [[package]]
@@ -4962,6 +5026,7 @@ dependencies = [
  "bytes",
  "encoding_rs",
  "futures-core",
+ "futures-util",
  "h2",
  "http",
  "http-body",
@@ -4986,12 +5051,14 @@ dependencies = [
  "tokio",
  "tokio-native-tls",
  "tokio-rustls",
+ "tokio-util",
  "tower",
  "tower-http",
  "tower-service",
  "url",
  "wasm-bindgen",
  "wasm-bindgen-futures",
+ "wasm-streams",
  "web-sys",
  "webpki-roots 1.0.11",
 ]
@@ -5292,6 +5359,16 @@ checksum = "4148590afebada386688f18773da617792bf2ef03ffc1e4cbd2b1d45b023e0ba"
 dependencies = [
  "serde_core",
  "serde_derive",
+]
+
+[[package]]
+name = "serde-value"
+version = "0.7.0"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "f3a1a3341211875ef120e117ea7fd5228530ae7e7036a779fdc9117be6b3282c"
+dependencies = [
+ "ordered-float",
+ "serde",
 ]
 
 [[package]]
@@ -6786,6 +6863,19 @@ source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "76f218a38c84bcb33c25ec7059b07847d465ce0e0a76b995e134a45adcb6af76"
 dependencies = [
  "unicode-ident",
+]
+
+[[package]]
+name = "wasm-streams"
+version = "0.4.2"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "15053d8d85c7eccdbefef60f06769760a563c7f0a9d6902a13d35c7800b0ad65"
+dependencies = [
+ "futures-util",
+ "js-sys",
+ "wasm-bindgen",
+ "wasm-bindgen-futures",
+ "web-sys",
 ]
 
 [[package]]

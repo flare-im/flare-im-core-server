@@ -2,14 +2,10 @@
 //! control plane projects every application. The initial model carries no business rows, so a
 //! local stack has no app until something projects one.
 //!
-//! Needs `FLARE_CORE_DEV_PLATFORM_PRIVATE_KEY` (the development platform key whose public half
-//! Capability reads from `FLARE_CORE_PLATFORM_PUBLIC_KEY`) and `FLARE_CORE_DEV_CAPABILITY_URL`
-//! (default `http://127.0.0.1:50110`).
+//! Register the development issuer and subject in Capability before running this tool.
 use flare_grpc_proto::control::app_projection_service_client::AppProjectionServiceClient;
 use flare_grpc_proto::control::{AppProjectionUpsert, AppStatus};
-use flare_im_core_service_kit::control_auth::{
-    CORE_PROJECTION_AUDIENCE, PLATFORM_ISSUER, PROJECTION_WORKER_SUBJECT,
-};
+use flare_im_core_service_kit::control_auth::CORE_PROJECTION_AUDIENCE;
 use flare_im_server_runtime::TokenService;
 use flare_im_server_runtime::error::{FlareError, Result};
 
@@ -17,20 +13,22 @@ const DEV_APP: &str = "0";
 
 #[tokio::main]
 async fn main() -> Result<()> {
-    let key = std::env::var("FLARE_CORE_DEV_PLATFORM_PRIVATE_KEY")
-        .map_err(|_| FlareError::system("FLARE_CORE_DEV_PLATFORM_PRIVATE_KEY is required"))?;
+    let required = |name| std::env::var(name).map_err(|_| FlareError::system(format!("{name} is required")));
+    let key = required("FLARE_CORE_DEV_CONTROL_PRIVATE_KEY")?;
+    let issuer = required("FLARE_CORE_DEV_CONTROL_ISSUER")?;
+    let subject = required("FLARE_CORE_DEV_CONTROL_SUBJECT")?;
     let url = std::env::var("FLARE_CORE_DEV_CAPABILITY_URL")
         .unwrap_or_else(|_| "http://127.0.0.1:50110".into());
-    let token = TokenService::from_ed25519_private_key(&key, PLATFORM_ISSUER, 60)
+    let token = TokenService::from_ed25519_private_key(&key, &issuer, 60)
         .and_then(|signer| {
             signer.generate_with_ed25519(
-                PROJECTION_WORKER_SUBJECT,
+                &subject,
                 Some(DEV_APP),
                 "control",
                 CORE_PROJECTION_AUDIENCE,
             )
         })
-        .map_err(|_| FlareError::system("invalid development platform key"))?;
+        .map_err(|_| FlareError::system("invalid development control key"))?;
     let mut request = tonic::Request::new(AppProjectionUpsert {
         app_id: DEV_APP.into(),
         name: "default".into(),
@@ -42,7 +40,7 @@ async fn main() -> Result<()> {
         "authorization",
         format!("Bearer {token}")
             .parse()
-            .map_err(|_| FlareError::system("unencodable platform assertion"))?,
+            .map_err(|_| FlareError::system("unencodable control ticket"))?,
     );
     let ack = AppProjectionServiceClient::connect(url)
         .await

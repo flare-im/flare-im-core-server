@@ -1,4 +1,5 @@
 pub mod config;
+mod wire;
 
 use axum::extract::DefaultBodyLimit;
 use flare_im_core_service_kit::{
@@ -50,7 +51,7 @@ async fn serve(
         RateLimitConfig::not_applied(),
     );
 
-    // The Staff context the business gateway admin partition signs is the only identity on
+    // The Staff context the staff gateway signs is the only identity on
     // the admin surface: the Cell key set is required, with Staff pinned to `kid=gateway`.
     let staff_verifier = Arc::new(admin_staff_verifier_from_sources(
         "admin-gateway",
@@ -88,7 +89,8 @@ async fn serve(
 
     // 应用运行时、能力目录与开关、插件、Hook 治理只经这条可选下游；关掉时对应路由回 503，
     // 其余管理接口不受影响。
-    let capability = connect_capability(service, &registry, &settings, channels).await?;
+    let capability = connect_capability(service, &registry, &settings, Arc::clone(&channels)).await?;
+    let generated_routes = wire::router(service, &registry, &channels).await?;
 
     let ops = ops_probe(tree, staff_verifier.clone())?;
     let app = create_admin_router(clients, capability)
@@ -104,6 +106,11 @@ async fn serve(
                 .layer(CorsLayer::permissive()),
         )
         .merge(flare_im_server_runtime::http::ops::router(ops));
+
+    let app = match generated_routes {
+        Some(generated) => app.fallback_service(generated),
+        None => app,
+    };
 
     let runtime = plan.service_runtime().add_spawn_with_shutdown(
         "admin-gateway-http",

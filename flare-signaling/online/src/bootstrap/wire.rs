@@ -315,31 +315,17 @@ fn push_proxy_authority(registry: &flare_im_server_runtime_config::Registry) -> 
     }
 }
 
-/// 平台公钥只验 KickApp 的调度器断言；员工经 admin-gateway 转发的 Staff 上下文用 Cell 公钥集验。
+/// Load independent control-ticket and internal context trust domains.
 fn load_rpc_verifiers(
     service: &crate::bootstrap::config::SignalingOnlineSection,
 ) -> Result<(
-    Option<flare_im_core_service_kit::control_auth::PlatformAssertionVerifier>,
+    Option<flare_im_core_service_kit::control_auth::ControlTicketVerifier>,
     Option<SignedContextVerifier>,
     Option<SignedContextVerifier>,
 )> {
-    let control_verifier = service
-        .platform_public_key
-        .as_ref()
-        .map(|key| {
-            flare_im_core_service_kit::control_auth::PlatformAssertionVerifier::from_public_key(
-                key.expose(),
-            )
-            .map_err(|_| {
-                flare_im_server_runtime::error::FlareError::system(format!(
-                    "invalid {} for Online",
-                    key.reference()
-                ))
-            })
-        })
-        .transpose()?;
+    let control_verifier = flare_im_core_service_kit::control_auth::ControlTicketVerifier::from_config(&service.control_issuers)?;
     if control_verifier.is_none() {
-        tracing::warn!("platform public key missing; the scheduler KickApp branch fails closed");
+        tracing::warn!("control ticket issuers are missing; scheduler requests fail closed");
     }
     let keys_spec = service
         .internal_ctx_public_keys

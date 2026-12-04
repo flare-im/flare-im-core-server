@@ -48,9 +48,9 @@ pub struct SignalingOnlineSection {
     pub internal_ctx_public_key: Option<Secret>,
     #[serde(default)]
     pub internal_ctx_public_keys: Option<Secret>,
-    /// 平台公钥：只验 KickApp 的调度器断言；不配时 KickApp 失败关闭。
+    /// Explicit issuer grants for control-plane workload tickets.
     #[serde(default)]
-    pub platform_public_key: Option<Secret>,
+    pub control_issuers: Vec<flare_im_core_service_kit::control_auth::ControlIssuerConfig>,
     /// 审计 NATS（`resources.nats.<name>`）；不配则不发审计。
     #[serde(default)]
     pub audit_nats: Option<ResourceRef<Nats>>,

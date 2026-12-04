@@ -1,6 +1,8 @@
 //! The plugin registry on PostgreSQL (`plugin_versions`, `plugin_namespaces`,
 //! `plugin_version_assets`, `plugin_deployments`, `plugin_app_states`,
 //! `plugin_registry_revisions`).
+mod package_registration;
+
 use std::sync::Arc;
 
 use crate::domain::aggregate::JsonDocument;
@@ -10,7 +12,7 @@ use flare_im_core_capability_core::plugin::runtime::{
     ManifestCache, PluginDeployment, PluginProjection,
 };
 use sqlx::postgres::PgRow;
-use sqlx::{PgPool, Postgres, Row, Transaction};
+use sqlx::{PgConnection, PgPool, Postgres, Row, Transaction};
 
 use crate::domain::aggregate::plugin::{
     AppPluginState, DeploymentFilter, DeploymentRegistration, DesiredAppState, DevRegistered,
@@ -19,6 +21,7 @@ use crate::domain::aggregate::plugin::{
     RuntimePatch, StateLifecycle, VersionFilter, VersionKey, VersionStateChange, WebBundleApproval,
     WebBundleAttachment, WebBundleFilter, WebBundleRef, namespace_conflict,
 };
+use crate::domain::ports::plugin_package::{PackageReference, RegistrationEvidence};
 use crate::domain::write_repo::plugin_registry::{PluginRegistryRepository, ReconcileCursor};
 use crate::infrastructure::adapters::plugin_config_cipher_aes::PluginConfigCipher;
 
@@ -153,9 +156,9 @@ async fn raise_revision(tx: &mut Transaction<'_, Postgres>, scope: &str) -> Regi
     Ok(())
 }
 
-async fn registry_lock(tx: &mut Transaction<'_, Postgres>) -> RegistryResult<()> {
+async fn registry_lock(tx: &mut PgConnection) -> RegistryResult<()> {
     sqlx::query("SELECT pg_advisory_xact_lock(hashtextextended('plugins:registry', 543292))")
-        .execute(&mut **tx)
+        .execute(tx)
         .await
         .map_err(unavailable)?;
     Ok(())
@@ -568,8 +571,8 @@ impl PostgresPluginRegistry {
         Ok(Some(state))
     }
 
-    async fn detail(
-        &self,
+    async fn detail<'db>(
+        db: impl sqlx::PgExecutor<'db>,
         row: PgRow,
         created: Option<bool>,
     ) -> RegistryResult<PluginVersionDetail> {
@@ -580,7 +583,7 @@ impl PostgresPluginRegistry {
         )
         .bind(&version.plugin_id)
         .bind(&version.plugin_version)
-        .fetch_all(self.pool.as_ref())
+        .fetch_all(db)
         .await
         .map_err(unavailable)?
         .into_iter()
@@ -635,7 +638,7 @@ impl PostgresPluginRegistry {
         }
         .map_err(unavailable)?
         .ok_or(PluginRegistryError::NotFound)?;
-        self.detail(row, created).await
+        Self::detail(self.pool.as_ref(), row, created).await
     }
 }
 
@@ -644,114 +647,18 @@ impl PluginRegistryRepository for PostgresPluginRegistry {
     async fn register_version(
         &self,
         version: &NewPluginVersion,
+        reference: &PackageReference,
+        evidence: &RegistrationEvidence,
     ) -> RegistryResult<PluginVersionDetail> {
-        let mut tx = self.pool.begin().await.map_err(unavailable)?;
-        registry_lock(&mut tx).await?;
-        let owner: Option<String> = sqlx::query_scalar(
-            "SELECT publisher_id FROM plugin_versions \
-             WHERE plugin_id=$1 AND NOT development LIMIT 1",
-        )
-        .bind(&version.plugin_id)
-        .fetch_optional(&mut *tx)
-        .await
-        .map_err(unavailable)?;
-        if owner.is_some_and(|owner| owner != version.publisher_id) {
-            return Err(PluginRegistryError::Conflict(
-                "plugin identity belongs to another publisher".into(),
-            ));
-        }
-        let existing: Option<(String, bool)> = sqlx::query_as(
-            "SELECT manifest_digest,development FROM plugin_versions \
-             WHERE plugin_id=$1 AND plugin_version=$2",
-        )
-        .bind(&version.plugin_id)
-        .bind(&version.plugin_version)
-        .fetch_optional(&mut *tx)
-        .await
-        .map_err(unavailable)?;
-        if let Some((digest, development)) = existing {
-            if development {
-                return Err(PluginRegistryError::Conflict(
-                    "a development binding holds this version; stop it first".into(),
-                ));
-            }
-            if digest != version.manifest_digest {
-                return Err(PluginRegistryError::Conflict(
-                    "published plugin versions are immutable".into(),
-                ));
-            }
-            drop(tx);
-            return self
-                .release_detail(
-                    &VersionKey::Digest(version.manifest_digest.clone()),
-                    Some(false),
-                )
-                .await;
-        }
-        let owners: Vec<(String, String)> =
-            sqlx::query_as("SELECT plugin_id,namespace FROM plugin_namespaces")
-                .fetch_all(&mut *tx)
-                .await
-                .map_err(unavailable)?;
-        for namespace in &version.namespaces {
-            if owners
-                .iter()
-                .any(|(owner, held)| namespace_conflict(&version.plugin_id, owner, held, namespace))
-            {
-                return Err(PluginRegistryError::Conflict(
-                    "plugin capability namespace belongs to another plugin".into(),
-                ));
-            }
-            sqlx::query(
-                "INSERT INTO plugin_namespaces(namespace,plugin_id) VALUES($1,$2) \
-                 ON CONFLICT(namespace) DO NOTHING",
-            )
-            .bind(namespace)
-            .bind(&version.plugin_id)
-            .execute(&mut *tx)
-            .await
-            .map_err(unavailable)?;
-        }
-        sqlx::query(
-            "INSERT INTO plugin_versions(plugin_id,plugin_version,display_name,publisher_id,\
-             manifest_json,manifest_digest,key_id,signature,kind,readme,changelog) \
-             VALUES($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11)",
-        )
-        .bind(&version.plugin_id)
-        .bind(&version.plugin_version)
-        .bind(&version.display_name)
-        .bind(&version.publisher_id)
-        .bind(&version.manifest_json)
-        .bind(&version.manifest_digest)
-        .bind(&version.key_id)
-        .bind(&version.signature)
-        .bind(version.kind)
-        .bind(&version.readme)
-        .bind(&version.changelog)
-        .execute(&mut *tx)
-        .await
-        .map_err(unavailable)?;
-        for asset in &version.assets {
-            sqlx::query(
-                "INSERT INTO plugin_version_assets(plugin_id,plugin_version,path,digest,\
-                 media_type,bytes) VALUES($1,$2,$3,$4,$5,$6)",
-            )
-            .bind(&version.plugin_id)
-            .bind(&version.plugin_version)
-            .bind(&asset.path)
-            .bind(&asset.digest)
-            .bind(asset.media_type)
-            .bind(asset.bytes.as_slice())
-            .execute(&mut *tx)
-            .await
-            .map_err(unavailable)?;
-        }
-        tx.commit().await.map_err(unavailable)?;
-        self.release_detail(
-            &VersionKey::Digest(version.manifest_digest.clone()),
-            Some(true),
-        )
-        .await
+        package_registration::register(self.pool.as_ref(), version, reference, evidence).await
+    }
+
+    async fn package_registration_receipt(
+        &self,
+        reference: &PackageReference,
+        evidence: &RegistrationEvidence,
+    ) -> RegistryResult<Option<PluginVersionDetail>> {
+        package_registration::receipt(self.pool.as_ref(), reference, evidence).await
     }
 
     async fn set_version_state(

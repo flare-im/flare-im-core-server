@@ -1137,6 +1137,19 @@ CREATE TABLE IF NOT EXISTS plugin_versions (
  CONSTRAINT plugin_versions_development_unpublished CHECK(NOT (development AND published))
 );
 CREATE INDEX IF NOT EXISTS idx_plugin_versions_updated ON plugin_versions(updated_at,plugin_id,plugin_version);
+CREATE TABLE command_idempotency (
+    app_id text NOT NULL,
+    actor_kind text NOT NULL,
+    actor_id text NOT NULL,
+    operation text NOT NULL,
+    request_key text NOT NULL,
+    fingerprint bytea NOT NULL CHECK (octet_length(fingerprint) = 32),
+    outcome bytea,
+    expires_at timestamptz NOT NULL,
+    PRIMARY KEY (app_id, actor_kind, actor_id, operation, request_key)
+);
+CREATE INDEX command_idempotency_expiry ON command_idempotency (expires_at);
+
 CREATE TABLE IF NOT EXISTS plugin_namespaces (
  namespace varchar(192) PRIMARY KEY,
  plugin_id varchar(128) NOT NULL

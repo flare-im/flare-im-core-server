@@ -42,4 +42,5 @@ futures-util = { workspace = true }
 workspace = true
 
 [dev-dependencies]
+flare-im-core-service-kit = { workspace = true, features = ["test-support"] }
 ed25519-dalek = { version = "2", features = ["pkcs8", "pem"] }

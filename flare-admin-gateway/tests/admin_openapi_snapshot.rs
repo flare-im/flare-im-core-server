@@ -111,7 +111,7 @@ async fn openapi_responses_match_the_committed_snapshot() {
 async fn every_admin_operation_documents_its_request_rejections() {
     let doc = openapi_document().await;
     let operations = admin_operations(&doc);
-    assert_eq!(operations.len(), 69);
+    assert_eq!(operations.len(), 68);
     let (mut with_body, mut with_query, mut with_path) = (0, 0, 0);
     for (operation_name, operation) in &operations {
         let bad_request = response_description(operation, "400")
@@ -156,7 +156,7 @@ async fn every_admin_operation_documents_its_request_rejections() {
             "{operation_name} still documents 422"
         );
     }
-    assert_eq!((with_body, with_query, with_path), (26, 17, 31));
+    assert_eq!((with_body, with_query, with_path), (25, 17, 31));
 }
 
 /// 文档里的操作集合就是共享路由表 `core_admin::ROUTES`：一条不多、一条不少。网关 admin 分区

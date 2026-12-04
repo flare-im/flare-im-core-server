@@ -90,7 +90,6 @@ use flare_im_core_service_kit::clients::AdminGrpcClients;
         plugin_admin_handler::dispatch_plugin_admin,
         plugin_registry_handler::list_versions,
         plugin_registry_handler::get_version,
-        plugin_registry_handler::register_version,
         plugin_registry_handler::set_version_state,
         plugin_registry_handler::list_deployments,
         plugin_registry_handler::register_deployment,
@@ -575,11 +574,7 @@ fn plugin_hook_admin_routes(router: Router) -> Router {
         )
         .route(
             "/platform/plugin-registry/versions",
-            get(plugin_registry_handler::list_versions)
-                .post(plugin_registry_handler::register_version)
-                .layer(axum::extract::DefaultBodyLimit::max(
-                    plugin_registry_handler::MAX_PACKAGE_BYTES,
-                )),
+            get(plugin_registry_handler::list_versions),
         )
         .route(
             "/platform/plugin-registry/versions/{plugin_id}/{version}",

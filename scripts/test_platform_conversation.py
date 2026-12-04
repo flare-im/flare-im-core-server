@@ -141,7 +141,7 @@ def main():
             return token
         token, other = key(), key('app-b')
         wrong_scope, wrong_ip, expired, disabled_sa = key(scopes=['platform.users.read']), key(ip_allow=['192.0.2.1/32']), key(expires_at_ms=1), key(service_account_enabled=False)
-        with tempfile.TemporaryDirectory(prefix='flare-platform-core-') as temp:
+        with tempfile.TemporaryDirectory(prefix='core-deployment-conversation-') as temp:
             cwd = Path(temp)
             private = checked(['openssl', 'genpkey', '-algorithm', 'ED25519']).decode()
             public = checked(['openssl', 'pkey', '-pubout'], input=private.encode()).decode()

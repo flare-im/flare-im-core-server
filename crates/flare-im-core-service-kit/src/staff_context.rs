@@ -1,6 +1,6 @@
 //! Staff identity on the Core admin surface (v4 R3-2).
 //!
-//! Employees reach Core only through the business gateway admin partition, which signs a Staff
+//! Employees reach Core only through the staff gateway, which signs a Staff
 //! `x-flare-ctx` with the Cell key registered as `kid=gateway`: `app_id` is the application
 //! being administered and `permission` is the route code from
 //! [`flare_im_server_runtime::auth::core_admin::ROUTES`]. Core admin-gateway and the downstream admin
@@ -76,11 +76,11 @@ pub struct VerifiedStaff {
     /// `None` for platform staff.
     pub tenant_id: Option<String>,
     pub tenant_scope: Option<String>,
-    /// The route code the admin partition matched; equal to the code the operation required.
+    /// The route code the staff gateway matched; equal to the code the operation required.
     pub permission: Option<String>,
     pub request_id: String,
     pub trace_id: Option<String>,
-    /// The reason the staff member stated, as the admin partition signed it (`x-audit-reason`).
+    /// The reason the staff member stated, as the staff gateway signed it (`x-audit-reason`).
     pub reason: Option<String>,
     pub ctx: Ctx,
 }
@@ -583,7 +583,7 @@ mod tests {
     fn single_key_deployment_verifies_the_gateway_kid_with_its_only_key() {
         // Until the per-component keys exist a deployment holds one Cell key as `legacy`:
         // a token naming any kid resolves to that key. The pin still reads the header kid, so
-        // a Staff token without one (`legacy`) is refused even here: the admin partition must
+        // a Staff token without one (`legacy`) is refused even here: the staff gateway must
         // sign with `kid=gateway` on every deployment.
         let (private, public) = pem_pair(23);
         let signer = SignedContextSigner::from_private_key(&private).unwrap();

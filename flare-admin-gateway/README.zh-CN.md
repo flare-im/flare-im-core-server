@@ -71,7 +71,6 @@ GET  /api/v1/admin/platform/plugin-registry/deployments
 POST /api/v1/admin/platform/plugin-registry/deployments
 PUT  /api/v1/admin/platform/plugin-registry/dev-apps/{app_id}
 GET  /api/v1/admin/platform/plugin-registry/versions
-POST /api/v1/admin/platform/plugin-registry/versions
 GET  /api/v1/admin/platform/plugin-registry/versions/{plugin_id}/{version}
 PUT  /api/v1/admin/platform/plugin-registry/versions/{plugin_id}/{version}/state
 GET  /api/v1/admin/plugin-registry/bindings/{binding_id}/config
@@ -126,3 +125,11 @@ POST /api/v1/admin/medias/object-acl
 ```
 
 典型 `write_state` 包括 `broker_accepted`、`archive_persisted`、`storage_persisted`、`wal_cleaned`、`ack_published` 以及 `wal_cleanup_failed`、`ack_publish_failed` 等失败状态。
+
+### 插件包登记
+
+用包的 SHA-256 和大小调用 `POST /api/v1/admin/deployment/plugin-registry/uploads`。
+按返回的头把包 PUT 到预签名地址，再把引用交给
+`POST /api/v1/admin/deployment/plugin-registry/versions`，随登记提交审计原因与幂等键。
+部署需登记外部 HTTP 签发方并为 Core 网关配置下游签名密钥。
+暂存区与错误约定见[部署要求](../README.zh-CN.md#插件包登记的部署要求)。

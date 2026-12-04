@@ -7,6 +7,7 @@ mod hook_admin_pg_tests;
 #[cfg(test)]
 mod hook_executions_pg_tests;
 mod plugin_registry;
+mod plugin_package_admin;
 mod service;
 #[cfg(test)]
 mod source_audit_pg_tests;

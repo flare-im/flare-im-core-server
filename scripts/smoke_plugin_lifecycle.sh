@@ -10,7 +10,7 @@
 # UpsertPlugins）；每次调用核心都签一张调用票据，
 # 插件验过才执行。开源栈没有控制面，本脚本用 examples/capability_dev_control 在本机扮演它：
 # --prepare 现生成一把平台密钥与一把调用票据密钥，Core 启动时只信任这把平台公钥
-# （FLARE_CORE_PLATFORM_PUBLIC_KEY），用这把密钥签调用票据（FLARE_CORE_PLUGIN_CALL_KEY_ID /
+# （FLARE_CORE_CONTROL_ISSUER_PUBLIC_KEY），用这把密钥签调用票据（FLARE_CORE_PLUGIN_CALL_KEY_ID /
 # FLARE_CORE_PLUGIN_CALL_SIGNING_KEY）。这些都是 Core 已有的配置项：没有开发开关，也不跳过任何校验。
 #
 # 用法：
@@ -51,13 +51,13 @@ if [ "${1:-}" = "--prepare" ]; then
   command -v openssl >/dev/null 2>&1 || { echo "需要 openssl" >&2; exit 2; }
   mkdir -p "$dir" && chmod 700 "$dir" || exit 2
   # 已有密钥说明某个正在运行的 Core 可能信任着它们：换掉会让那边对不上，宁可报错。
-  if [ -e "$dir/platform.pem" ] || [ -e "$dir/call.pem" ] || [ -e "$dir/core.env" ]; then
+  if [ -e "$dir/control.pem" ] || [ -e "$dir/call.pem" ] || [ -e "$dir/core.env" ]; then
     echo "$dir 里已有夹具密钥，换一个空目录" >&2
     exit 2
   fi
   (
     umask 077
-    openssl genpkey -algorithm Ed25519 -out "$dir/platform.pem" 2>/dev/null &&
+    openssl genpkey -algorithm Ed25519 -out "$dir/control.pem" 2>/dev/null &&
       openssl genpkey -algorithm Ed25519 -out "$dir/call.pem" 2>/dev/null
   ) || { echo "生成夹具密钥失败" >&2; exit 2; }
   # Ed25519 的 PKCS#8 DER 固定 48 字节（16 字节前缀 + 32 字节种子），下面按这个取种子。
@@ -65,17 +65,18 @@ if [ "${1:-}" = "--prepare" ]; then
     echo "openssl 输出的不是 48 字节的 Ed25519 PKCS#8 私钥" >&2
     exit 2
   fi
-  platform_public="$(openssl pkey -in "$dir/platform.pem" -pubout 2>/dev/null)"
+  control_public="$(openssl pkey -in "$dir/control.pem" -pubout 2>/dev/null)"
   # 调用票据的签名钥是 32 字节 Ed25519 种子（base64），即 PKCS#8 DER 的最后 32 字节。
   call_seed="$(openssl pkey -in "$dir/call.pem" -outform DER 2>/dev/null | tail -c 32 | openssl base64 -A)"
-  if [ -z "$platform_public" ] || [ "${#call_seed}" -ne 44 ]; then
+  if [ -z "$control_public" ] || [ "${#call_seed}" -ne 44 ]; then
     echo "读取夹具密钥失败" >&2
     exit 2
   fi
   (
     umask 077
     {
-      printf "FLARE_CORE_PLATFORM_PUBLIC_KEY='%s'\n" "$platform_public"
+      printf "FLARE_CORE_CONTROL_ISSUER_PUBLIC_KEY='%s'\n" "$control_public"
+      printf "FLARE_CORE__SERVICES__CAPABILITY__CONTROL_ISSUERS='%s'\n" '[{issuer="local-control",public_key="env:FLARE_CORE_CONTROL_ISSUER_PUBLIC_KEY",grants=[{subject="plugin-projector",audience="flare-core-projection",operations=["/flare.control.v1.AppProjectionService/UpsertPlugins"],apps=["*"]}]}]'
       printf "FLARE_CORE_PLUGIN_CALL_KEY_ID='%s'\n" "$CALL_KEY_ID"
       printf "FLARE_CORE_PLUGIN_CALL_SIGNING_KEY='%s'\n" "$call_seed"
     } > "$dir/core.env"
@@ -102,7 +103,7 @@ trap cleanup EXIT
 # ---- 前置检查：缺什么就明说缺什么，不静默跳过 ------------------------------
 
 DIR="${PLUGIN_SMOKE_DIR:-}"
-if [ -z "$DIR" ] || [ ! -f "$DIR/platform.pem" ] || [ ! -f "$DIR/call.pem" ]; then
+if [ -z "$DIR" ] || [ ! -f "$DIR/control.pem" ] || [ ! -f "$DIR/call.pem" ]; then
   abort "缺少夹具目录（PLUGIN_SMOKE_DIR）" \
     "先 $0 --prepare DIR，按 DIR/core.env 启动 Core，再 PLUGIN_SMOKE_DIR=DIR $0"
 fi
@@ -136,7 +137,7 @@ mkdir -p "$LOG_DIR"
 control() { "$CONTROL_BIN" "$@" 2>&1; }
 project() {
   local key="$1"; shift
-  control project --capability "$CAPABILITY_URL" --platform-key "$key" --app "$APP" \
+  control project --capability "$CAPABILITY_URL" --control-key "$key" --app "$APP" \
     --manifest "$MANIFEST" --deployment-id "$DEPLOYMENT_ID" --authority "http://$PLUGIN_ADDR" "$@"
 }
 dispatch() {
@@ -193,7 +194,7 @@ fi
 openssl genpkey -algorithm Ed25519 -out "$LOG_DIR/stranger.pem" 2>/dev/null
 forged="$(project "$LOG_DIR/stranger.pem" --version 1)"
 rm -f "$LOG_DIR/stranger.pem"
-granted="$(project "$DIR/platform.pem" --version 1)"
+granted="$(project "$DIR/control.pem" --version 1)"
 if ! echo "$forged" | grep -q "^refused code=Unauthenticated"; then
   note_fail "别的密钥签的授权投影没有被拒——核心可能没在验平台签名" "$forged"
 elif echo "$granted" | grep -q "^projected accepted=true current_version=1"; then
@@ -215,7 +216,7 @@ fi
 
 # ---- 5. 撤销后应被拒 ---------------------------------------------------------------
 
-revoked="$(project "$DIR/platform.pem" --version 2 --revoked)"
+revoked="$(project "$DIR/control.pem" --version 2 --revoked)"
 after_revoke="$(dispatch)"
 if ! echo "$revoked" | grep -q "^projected accepted=true current_version=2"; then
   note_fail "撤销投影没有被接受" "$revoked"
@@ -229,7 +230,7 @@ fi
 #
 # 重新授权、只给 5 秒租约：到期前调得通，到期后控制面没续约，核心不再认这份投影。
 
-leased="$(project "$DIR/platform.pem" --version 3 --lease-secs 5)"
+leased="$(project "$DIR/control.pem" --version 3 --lease-secs 5)"
 before_expiry="$(dispatch)"
 sleep 6
 after_expiry="$(dispatch)"

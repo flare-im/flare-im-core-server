@@ -6,6 +6,7 @@ use crate::domain::aggregate::plugin::{
     PluginVersionDetail, ReconcileRow, RegistryResult, RuntimePatch, VersionFilter, VersionKey,
     VersionStateChange, WebBundleApproval, WebBundleAttachment, WebBundleFilter, WebBundleRef,
 };
+use crate::domain::ports::plugin_package::{PackageReference, RegistrationEvidence};
 use flare_im_core_capability_core::plugin::PluginManifest;
 use std::sync::Arc;
 
@@ -20,7 +21,15 @@ pub trait PluginRegistryRepository: Send + Sync {
     async fn register_version(
         &self,
         version: &NewPluginVersion,
+        reference: &PackageReference,
+        evidence: &RegistrationEvidence,
     ) -> RegistryResult<PluginVersionDetail>;
+
+    async fn package_registration_receipt(
+        &self,
+        reference: &PackageReference,
+        evidence: &RegistrationEvidence,
+    ) -> RegistryResult<Option<PluginVersionDetail>>;
 
     async fn set_version_state(
         &self,

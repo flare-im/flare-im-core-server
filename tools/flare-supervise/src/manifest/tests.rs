@@ -367,18 +367,14 @@ fn service_conditional_requirement_must_be_local_inherited_and_not_overridden() 
 }
 
 #[test]
-fn core_manifest_hands_the_platform_public_key_to_the_two_service_verifiers_only() {
+fn core_manifest_hands_the_control_issuer_key_only_to_its_verifiers() {
     let manifest: Manifest =
         toml::from_str(include_str!("../../../../release/supervise-core.toml")).unwrap();
-    // Children start from an empty environment and only receive what
-    // `env_allowed` admits. The platform key verifies only the projection
-    // worker (Capability) and the scheduler (Online KickApp); employees
-    // reach Core as a Staff x-flare-ctx verified with the Cell key set, so
-    // Conversation, Storage Reader and Admin Gateway never see the platform key.
+    // Only the workload verifiers inherit this separate trust domain.
     let key_users: Vec<_> = manifest
         .services
         .iter()
-        .filter(|service| manifest.env_allowed(service, "FLARE_CORE_PLATFORM_PUBLIC_KEY"))
+        .filter(|service| manifest.env_allowed(service, "FLARE_CORE_CONTROL_ISSUER_PUBLIC_KEY"))
         .map(|service| service.name.as_str())
         .collect();
     assert_eq!(key_users, ["signaling-online", "capability"]);

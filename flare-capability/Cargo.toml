@@ -22,7 +22,7 @@ flare-im-core-capability-core = { workspace = true }
 flare-im-server-runtime-base = { version = "1.0.3", path = "../../flare-im-server-runtime/flare-im-server-runtime-base" }
 flare-proto = { workspace = true }
 flare-grpc-proto = { workspace = true }
-flare-im-server-runtime = { workspace = true, features = ["grpc", "discovery"] }
+flare-im-server-runtime = { workspace = true, features = ["grpc", "discovery", "postgres"] }
 flare-im-server-runtime-lifecycle = { workspace = true }
 
 tokio = { workspace = true }
@@ -44,6 +44,9 @@ sha2 = { workspace = true }
 hex = { workspace = true }
 base64 = { workspace = true }
 aes-gcm = "0.10"
+aws-sdk-s3 = { workspace = true }
+aws-config = { workspace = true }
+flare-im-server-runtime-gateway = { path = "../../flare-im-server-runtime/flare-im-server-runtime-gateway" }
 
 sqlx = { workspace = true }
 
@@ -57,6 +60,8 @@ dashmap = "6.0"
 semver = "1"
 redis = { workspace = true }
 [dev-dependencies]
+reqwest.workspace = true
+flare-im-core-service-kit = { workspace = true, features = ["test-support"] }
 # Plugin shared state end to end on PostgreSQL (plugin_state_pg_tests): Orchestrator, Writer, Reader.
 flare-im-core-message-pipeline = { workspace = true }
 flare-orchestrator = { path = "../flare-orchestrator" }

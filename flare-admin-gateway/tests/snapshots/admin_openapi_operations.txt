@@ -53,7 +53,6 @@ POST /api/v1/admin/messages/write-ledger/query
 POST /api/v1/admin/platform/hooks
 POST /api/v1/admin/platform/hooks/test
 POST /api/v1/admin/platform/plugin-registry/deployments
-POST /api/v1/admin/platform/plugin-registry/versions
 POST /api/v1/admin/plugin-admin/{plugin_id}/{permission}/dispatch
 POST /api/v1/admin/plugin-admin/{plugin_id}/{permission}/query
 POST /api/v1/admin/plugin-registry/dev

@@ -1,6 +1,6 @@
 //! Management effect events (v4 R3-2), the Core twin of `flare-im-common::audit`.
 //!
-//! The gateway admin partition publishes `flare.audit.request.v1` / `flare.audit.result.v1`
+//! The staff gateway publishes `flare.audit.request.v1` / `flare.audit.result.v1`
 //! around every dispatch; the service that performed a management write publishes one
 //! `flare.audit.effect.v1` after it succeeded, and the platform aggregates the three by
 //! `request_id` into one audit record. Same stream and subject family as the business side:

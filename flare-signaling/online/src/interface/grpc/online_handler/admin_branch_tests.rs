@@ -7,7 +7,7 @@ use std::sync::Mutex;
 use ed25519_dalek::SigningKey;
 use ed25519_dalek::pkcs8::{EncodePrivateKey, EncodePublicKey};
 use flare_im_core_service_kit::control_auth::{
-    CORE_PROJECTION_AUDIENCE, PLATFORM_ISSUER, PROJECTION_WORKER_SUBJECT, SCHEDULER_SUBJECT,
+    CORE_PROJECTION_AUDIENCE, fixtures::ISSUER as TEST_ISSUER, fixtures::PROJECTION_SUBJECT as TEST_PROJECTOR, fixtures::SCHEDULER_SUBJECT,
 };
 use flare_im_server_runtime::auth::{KeySet, kid};
 use flare_im_server_runtime::context::Context;
@@ -346,7 +346,7 @@ fn handler_revoking(
     revocations: Option<Arc<dyn BindingRevocationSink>>,
 ) -> Handler {
     let control =
-        with_key.then(|| PlatformAssertionVerifier::from_public_key(&pem(PLATFORM_KEY).1).unwrap());
+        with_key.then(|| flare_im_core_service_kit::control_auth::fixtures::verifier(&pem(PLATFORM_KEY).1).unwrap());
     let staff = with_key.then(|| {
         let mut keys = KeySet::empty();
         keys.insert(kid::GATEWAY, &pem(GATEWAY_KEY).1).unwrap();
@@ -391,7 +391,7 @@ fn seeded() -> Arc<AppSessions> {
 fn signed<T>(payload: T, subject: &str, app: &str, token_use: &str, aud: &str) -> Request<T> {
     let token = flare_im_server_runtime::TokenService::from_ed25519_private_key(
         &pem(PLATFORM_KEY).0,
-        PLATFORM_ISSUER,
+        TEST_ISSUER,
         60,
     )
     .unwrap()

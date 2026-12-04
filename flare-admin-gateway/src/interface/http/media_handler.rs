@@ -434,7 +434,7 @@ mod tests {
             )),
             request_timeout: None,
         };
-        // The business gateway admin partition signs the staff context with the gateway key.
+        // The staff gateway signs the staff context with the gateway key.
         let (gateway_private, gateway_public) = pem_pair(61);
         let mut keys = KeySet::empty();
         keys.insert(kid::GATEWAY, &gateway_public).unwrap();

@@ -1,11 +1,11 @@
-# Platform → Core control authentication (SEC-02, v4 R3)
+# Core management and control authentication
 
 Two identities reach Core's management surfaces, and they are verified with two different keys.
 
 | Identity | Who signs it | Where it is carried | Core verifies it with | Who accepts it |
 | --- | --- | --- | --- | --- |
 | Staff context | The IM Server gateway admin partition, with the Cell key registered as `kid=gateway` | `x-flare-ctx` (the cell-internal signed context, `actor_type=staff`) | The Cell key set: `FLARE_CORE_INTERNAL_CTX_PUBLIC_KEYS` layered over `FLARE_CORE_INTERNAL_CTX_PUBLIC_KEY`, with `Staff` pinned to `kid=gateway` | Admin Gateway and the admin RPCs of Conversation, Online, Capability and the Storage Reader |
-| Platform service assertion | The platform (`flare-platform`), with its own Ed25519 key | `authorization: Bearer <token>` | `FLARE_CORE_PLATFORM_PUBLIC_KEY` | Capability `AppProjection` (subject `flare-platform-worker`) and Online `KickApp` (subject `flare-platform-control-scheduler`) |
+| Workload ticket | A configured Ed25519 issuer | `authorization: Bearer <token>` | `services.capability.control_issuers` or `services.signaling_online.control_issuers` | The operations and applications listed in its grant |
 
 There is no platform-issued employee assertion any more. The former `token_use=admin` / audience `flare-core-admin` token, the console public-key variable and the kit's console verifier are gone; a bearer with an employee subject is `UNAUTHENTICATED` everywhere in Core. Rollback is a redeploy of the previous image set of Core, platform, gateway and console together; there is no compatibility flag that keeps both schemes alive.
 
@@ -53,18 +53,30 @@ Each service re-verifies the forwarded token with its own copy of the Cell key s
 
 The Storage Reader's five admin RPCs stay exempt from its signed-first read boundary (whose verifier admits only User, AppAdmin and Service actors) and verify the staff context in the handler; request and trace ids come from the claims first and from `x-request-id` / `x-trace-id` only as a fallback.
 
-## The platform service assertion
+## Workload tickets
 
-`flare_im_core_service_kit::control_auth::PlatformAssertionVerifier` holds `FLARE_CORE_PLATFORM_PUBLIC_KEY` and verifies EdDSA, issuer `flare-platform`, audience `flare-core-projection`, `token_use=control`, `exp - iat <= 60s`, and a subject that is exactly `flare-platform-worker` or `flare-platform-control-scheduler`; every other subject is `UNAUTHENTICATED`. `require_platform_assertion` is the RPC gate; the method still checks the kind and the app:
+The control recipient selects its registered issuer by `iss`, verifies the
+EdDSA signature, and checks the subject, `token_use=control`, the signed
+audience, expiry of at most 60 seconds, application and exact operation grant.
+A grant can authorize individual applications or deployment-wide calls. An
+unregistered identity is rejected. A registered workload cannot call outside
+its grants.
 
-- `AppProjectionService.UpsertApp` / `UpsertCredentials` / `UpsertFeatureFlags`: worker only; the token app must equal the canonical body app (`UpsertFeatureFlags` and `UpsertRoleBundle` stay `UNIMPLEMENTED` after authentication).
-- `AppProjectionService.GetVersions`: worker only; one requested app must equal the token app; several or none require token app `*`.
-- `OnlineService.KickApp`: scheduler only, with the token app equal to the request app. The scheduler cannot call any other RPC.
+- `AppProjectionService.UpsertApp` and the other application projection writes
+  require the signed application to equal the canonical request application.
+- `AppProjectionService.GetVersions` requires deployment scope for a full or
+  multi-application request.
+- A scheduler's grant names `OnlineService.KickApp` and the applications it
+  manages. The request still must name its signed application.
+- Build counts use the distinct `flare-core-build-stats` audience and require
+  one concrete application.
 
-Only Capability and Online receive the platform key. `release/supervise-core.toml`, `deploy/docker-compose.stack.yml` and `scripts/start_server.sh` hand it to exactly those two; the supervisor forbids `FLARE_PLATFORM_SIGNING_KEY` and `FLARE_PLATFORM_PRIVATE_KEY` (and the retired console names) in its environment. `flare-supervise`'s `core_manifest_hands_the_platform_public_key_to_the_two_service_verifiers_only` and the service kit's `platform_public_key_reaches_only_the_two_service_verifiers_on_both_launch_paths` pin both lists.
+Configure the registries independently. Only Capability and Online need
+control issuer public keys. [Configuration examples](../config/README.md) show
+the grant format.
 
 ## Keys and launch
 
 Every signed-context verifier (Online, Route, Capability, Conversation, Message Ingest, Storage Reader, Sync Orchestrator, Push Server/Proxy/Worker, Media, the signaling gateway, Admin Gateway) inherits `FLARE_CORE_INTERNAL_CTX_PUBLIC_KEY` and the optional `FLARE_CORE_INTERNAL_CTX_PUBLIC_KEYS`. Conversation, the Storage Reader and Admin Gateway started without a key answer every admin RPC with `UNAUTHENTICATED` (Admin Gateway refuses to start, since the key set is its only identity source); the manifest requires the single key for all of them. Admin Gateway is started only when `FLARE_CORE_ADMIN_GATEWAY_ENABLED` is set, needs `FLARE_CORE_INTERNAL_CTX_PRIVATE_KEY` for its Media calls, and publishes `flare.audit.effect.v1` to `FLARE_CORE_AUDIT_NATS_URL` when that is set.
 
-TLS/private listener protection remains required; a valid short-lived token is not a substitute for network isolation. Retries of writes also need stable idempotency keys; a token alone does not deduplicate a replay inside its validity window. The platform must sign a worker or scheduler assertion only for its own jobs, and the gateway must sign a staff context only after its own IAM authorization: Core verifies signatures and codes, it cannot look up the employee directory. Rotate the Cell and platform keys through coordinated public-key rollouts; do not reuse one for the other.
+TLS/private listener protection remains required; a valid short-lived token is not a substitute for network isolation. Retries of writes also need stable idempotency keys; a token alone does not deduplicate a replay inside its validity window. A control issuer signs workload tickets only for the corresponding workload, and the gateway must sign a staff context only after its own IAM authorization: Core verifies signatures and codes, it cannot look up the employee directory. Rotate Cell and control issuer keys through coordinated public-key rollouts; do not reuse one for the other.

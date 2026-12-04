@@ -192,7 +192,7 @@ impl ApplicationBootstrap {
     ) -> std::result::Result<(), Box<dyn std::error::Error + Send + Sync>> {
         use tonic::transport::Server;
 
-        let capability_grpc = context.capability_grpc;
+        let capability_grpc = std::sync::Arc::new(context.capability_grpc);
         let extension_router = context.extension_router;
         let extension_verifier = context.extension_verifier;
         let plugin_resource_bridge = context.plugin_resource_bridge;
@@ -212,12 +212,14 @@ impl ApplicationBootstrap {
                 extension_verifier,
             );
 
+        let package_service =
+            flare_grpc_proto::capability::plugin_package_admin_service_server::PluginPackageAdminServiceServer::from_arc(
+                capability_grpc.clone(),
+            );
         let capability_service = ContextLayer::new().allow_missing().layer(
-            // Administer carries plugin packages: up to 32 MiB of raw bytes.
-            flare_grpc_proto::capability::capability_service_server::CapabilityServiceServer::new(
+            flare_grpc_proto::capability::capability_service_server::CapabilityServiceServer::from_arc(
                 capability_grpc,
             )
-            .max_decoding_message_size(48 * 1024 * 1024)
             .max_encoding_message_size(48 * 1024 * 1024),
         );
 
@@ -254,6 +256,7 @@ impl ApplicationBootstrap {
             .add_optional_service(extension_plugin_unverified)
             .add_service(capability_service)
             .add_service(capability_admin_service)
+            .add_service(package_service)
             .add_optional_service(plugin_resource_bridge.map(|bridge| flare_grpc_proto::capability::plugin_host_bridge_service_server::PluginHostBridgeServiceServer::new(bridge)
                 .max_decoding_message_size(16384).max_encoding_message_size(66560)))
             .add_optional_service(app_projection_service)

@@ -3,7 +3,7 @@
 //! calls Capability directly, because its routes are not signed with `core:plugins:*`.
 //!
 //! Answers are Capability's JSON unchanged. Capability checks scope and permission again.
-use axum::{Json, body::Bytes, extract::Extension, http::HeaderMap};
+use axum::{Json, extract::Extension, http::HeaderMap};
 use flare_im_core_service_kit::clients::AdminGrpcClients;
 use flare_im_server_runtime::{
     AuthenticatedPrincipal,
@@ -22,7 +22,6 @@ use super::ops_handler::{AdminCapability, admin_rpc_error, audit_write, verified
 
 const VERSION_LIST: &str = "flare.extension.v1.plugin_version.list";
 const VERSION_GET: &str = "flare.extension.v1.plugin_version.get";
-const VERSION_REGISTER: &str = "flare.extension.v1.plugin_version.register";
 const VERSION_SET_STATE: &str = "flare.extension.v1.plugin_version.set_state";
 const DEPLOYMENT_LIST: &str = "flare.extension.v1.plugin_deployment.list";
 const DEPLOYMENT_REGISTER: &str = "flare.extension.v1.plugin_deployment.register";
@@ -32,8 +31,6 @@ const CONFIG_PUT: &str = "flare.extension.v1.plugin_config.put";
 const DEV_REGISTER: &str = "flare.extension.v1.plugin_dev.register";
 const DEV_FLAG_APP: &str = "flare.extension.v1.plugin_dev.flag_app";
 const FAILED: &str = "ADMIN_PLUGIN_REGISTRY_FAILED";
-/// A package, the size the platform's upload route takes.
-pub(super) const MAX_PACKAGE_BYTES: usize = 32 * 1024 * 1024;
 /// A manifest of at most 1 MiB, as a JSON string: escaping can double it.
 pub(super) const MAX_DEV_REGISTRATION_BYTES: usize = 3 * 1024 * 1024;
 
@@ -185,44 +182,6 @@ pub async fn get_version(
 ) -> Result<Json<ApiResponse<AdminPluginRegistryHttp>>> {
     let payload = body(json!({"pluginId": plugin_id, "pluginVersion": version}))?;
     call(&clients, &capability, &staff, VERSION_GET, payload).await
-}
-
-#[utoipa::path(
-    post,
-    path = "/api/v1/admin/platform/plugin-registry/versions",
-    tag = "Admin",
-    request_body(content = Vec<u8>, content_type = "application/octet-stream", description = "A .fpkg package, at most 32 MiB"),
-    params(
-        ("x-audit-reason" = String, Header, description = "Operator reason as percent-encoded UTF-8"),
-    ),
-    responses(
-        (status = 200, description = "The package verified and stored; `created` is false when the same digest was already there", body = ApiResponse<AdminPluginRegistryHttp>),
-        (status = 400, description = "Invalid package or signature (BAD_REQUEST)"),
-        (status = 403, description = "Signed permission is not core:plugins:platform:write, or the caller is not platform staff"),
-    ),
-)]
-pub async fn register_version(
-    headers: HeaderMap,
-    Extension(clients): Extension<Arc<AdminGrpcClients>>,
-    Extension(capability): Extension<AdminCapability>,
-    Extension(staff): Extension<VerifiedStaffContext>,
-    Extension(principal): Extension<AuthenticatedPrincipal>,
-    package: Bytes,
-) -> Result<Json<ApiResponse<AdminPluginRegistryHttp>>> {
-    audit_write(
-        "plugins.registry.version.register",
-        &principal,
-        &headers,
-        &AuditTarget::id("package"),
-    );
-    call(
-        &clients,
-        &capability,
-        &staff,
-        VERSION_REGISTER,
-        package.to_vec(),
-    )
-    .await
 }
 
 #[utoipa::path(

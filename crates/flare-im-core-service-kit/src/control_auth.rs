@@ -1,472 +1,165 @@
-//! Platform → Core service-assertion boundary.
-//!
-//! This verifier only holds the platform public key (`FLARE_CORE_PLATFORM_PUBLIC_KEY`). It cannot
-//! mint credentials, and neither a user access JWT nor a cell-internal `x-flare-ctx` is
-//! accepted here.
-//!
-//! Exactly one kind of assertion reaches Core gRPC services on this boundary: the control
-//! assertion the platform sends directly (`token_use=control`), and only for the two platform
-//! service subjects: the projection worker ([`PROJECTION_WORKER_SUBJECT`], Capability
-//! `AppProjection`) and the scheduler ([`SCHEDULER_SUBJECT`], Online `KickApp`). Its
-//! audience names what it may do: [`CORE_PROJECTION_AUDIENCE`] writes projections and kicks
-//! apps; [`CORE_BUILD_STATS_AUDIENCE`] only reads the per-build connection counts
-//! (`ClientBuildStats`). Neither audience is accepted where the other is expected, so a read
-//! credential cannot write a projection and a projection credential cannot read the stats. Employees never reach Core with a platform
-//! assertion: they come as a Staff `x-flare-ctx` signed by the gateway admin partition (see
-//! [`crate::staff_context`]), so an employee subject on this boundary is `UNAUTHENTICATED`.
+//! Control-plane ticket admission. Each trusted issuer names its subjects, audiences,
+//! operations, and application grants in deployment configuration.
 
-use std::sync::Arc;
-
-use flare_im_core_contracts::app::normalize_app_id;
-use flare_im_core_contracts::domain::app::is_valid_app_id;
-use flare_im_server_runtime::TokenService;
+use flare_im_core_contracts::{app::normalize_app_id, domain::app::is_valid_app_id};
+use flare_im_server_runtime::{
+    auth::workload::{VerifiedWorkload, WorkloadGrant, WorkloadIssuer, WorkloadRegistry},
+    error::{FlareError, Result},
+};
+use flare_im_server_runtime_config::Secret;
+use serde::Deserialize;
 use tonic::{Request, Status};
 
-// Wire values shared with the platform signer live in flare-im-server-runtime-base (single source of
-// truth for both sides of the control boundary); re-exported under these historical
-// names so callers do not change.
-pub use flare_im_server_runtime_base::platform_auth::FLARE_PLATFORM_ISSUER as PLATFORM_ISSUER;
-pub use flare_im_server_runtime_base::platform_auth::{
-    CORE_BUILD_STATS_AUDIENCE, CORE_PROJECTION_AUDIENCE, PROJECTION_WORKER_SUBJECT,
-    SCHEDULER_SUBJECT,
-};
-/// The platform's Ed25519 public key (PEM or base64); only Capability and Online read it.
-pub const PLATFORM_PUBLIC_KEY_ENV: &str = "FLARE_CORE_PLATFORM_PUBLIC_KEY";
-const TOKEN_USE_CONTROL: &str = "control";
-const MAX_TOKEN_BYTES: usize = 8192;
-const MAX_TOKEN_LIFETIME_SECONDS: usize =
-    flare_im_server_runtime_base::platform_auth::PLATFORM_CONTROL_TOKEN_TTL_SECONDS as usize;
+pub use flare_im_server_runtime_base::control_plane::{CORE_BUILD_STATS_AUDIENCE, CORE_PROJECTION_AUDIENCE};
+
+pub const KICK_APP_OPERATION: &str = "/flare.signaling.online.v1.OnlineService/KickApp";
+pub const CONNECTION_BUILDS_OPERATION: &str = "/flare.control.v1.ClientBuildStatsService/GetConnectionBuilds";
+pub const PROJECTION_OPERATIONS: &[&str] = &[
+    "/flare.control.v1.AppProjectionService/UpsertApp",
+    "/flare.control.v1.AppProjectionService/UpsertFeatureFlags",
+    "/flare.control.v1.AppProjectionService/UpsertCredentials",
+    "/flare.control.v1.AppProjectionService/UpsertPlugins",
+    "/flare.control.v1.AppProjectionService/UpsertRoleBundle",
+    "/flare.control.v1.AppProjectionService/UpsertClientPolicy",
+    "/flare.control.v1.AppProjectionService/GetVersions",
+];
+
+#[derive(Debug, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct ControlIssuerConfig {
+    pub issuer: String,
+    pub public_key: Secret,
+    pub grants: Vec<WorkloadGrant>,
+}
 
 #[derive(Clone)]
-pub struct PlatformAssertionVerifier(Arc<TokenService>);
+pub struct ControlTicketVerifier(WorkloadRegistry);
 
-/// The platform service that signed the assertion.
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
-pub enum PlatformActorKind {
-    ProjectionWorker,
-    Scheduler,
-}
-
-#[derive(Debug, Clone, PartialEq, Eq)]
-pub struct VerifiedPlatformActor {
+#[derive(Debug)]
+pub struct VerifiedControlActor {
     pub subject: String,
     pub app_id: String,
-    pub kind: PlatformActorKind,
 }
 
-impl VerifiedPlatformActor {
-    /// An app-scoped operation must name exactly the app in the token.
-    pub fn require_app(&self, app_id: &str) -> Result<(), Status> {
+impl VerifiedControlActor {
+    pub fn require_app(&self, app_id: &str) -> std::result::Result<(), Status> {
         if !is_valid_app_id(app_id) || app_id != normalize_app_id(app_id) || self.app_id != app_id {
             return Err(Status::permission_denied("control app mismatch"));
         }
         Ok(())
     }
+}
 
-    pub fn require_kind(&self, kind: PlatformActorKind) -> Result<(), Status> {
-        if self.kind != kind {
-            return Err(Status::permission_denied("control actor not permitted"));
+impl ControlTicketVerifier {
+    pub fn from_config(issuers: &[ControlIssuerConfig]) -> Result<Option<Self>> {
+        if issuers.is_empty() {
+            return Ok(None);
         }
-        Ok(())
+        Self::new(issuers.iter().map(|issuer| WorkloadIssuer {
+            issuer: issuer.issuer.clone(),
+            public_key: issuer.public_key.expose().to_owned(),
+            grants: issuer.grants.clone(),
+        }))
+        .map(Some)
+    }
+
+    pub fn new(issuers: impl IntoIterator<Item = WorkloadIssuer>) -> Result<Self> {
+        WorkloadRegistry::new(issuers).map(Self)
+            .map_err(|error| FlareError::system(format!("invalid control ticket issuer registry: {error}")))
     }
 }
 
-impl PlatformAssertionVerifier {
-    pub fn from_public_key(material: &str) -> flare_im_server_runtime::error::Result<Self> {
-        Ok(Self(Arc::new(TokenService::from_ed25519_public_key(
-            material,
-            PLATFORM_ISSUER,
-        )?)))
-    }
-
-    /// Verifies a control assertion: EdDSA with the platform key, issuer `flare-platform`,
-    /// audience [`CORE_PROJECTION_AUDIENCE`], `token_use=control`, lifetime at most 60 s, and
-    /// one of the two platform service subjects. Any other subject is `UNAUTHENTICATED`.
-    pub fn verify_token(&self, token: &str) -> Result<VerifiedPlatformActor, Status> {
-        self.verify_token_for(token, CORE_PROJECTION_AUDIENCE)
-    }
-
-    /// [`Self::verify_token`] for an explicit audience (exact match, nothing else accepted).
-    pub fn verify_token_for(
-        &self,
-        token: &str,
-        audience: &str,
-    ) -> Result<VerifiedPlatformActor, Status> {
-        if token.is_empty()
-            || token.len() > MAX_TOKEN_BYTES
-            || token.chars().any(char::is_whitespace)
-        {
-            return Err(Status::unauthenticated("invalid control token"));
-        }
-        let claims = self
-            .0
-            .validate_ed25519_with_use(token, TOKEN_USE_CONTROL, audience)
-            .map_err(|_| Status::unauthenticated("invalid control token"))?;
-        if claims.exp - claims.iat > MAX_TOKEN_LIFETIME_SECONDS {
-            return Err(Status::unauthenticated("invalid control token"));
-        }
-        let kind = match claims.sub.as_str() {
-            PROJECTION_WORKER_SUBJECT => PlatformActorKind::ProjectionWorker,
-            SCHEDULER_SUBJECT => PlatformActorKind::Scheduler,
-            _ => return Err(Status::unauthenticated("control subject not permitted")),
-        };
-        let app_id = claims
-            .app_id
-            .ok_or_else(|| Status::unauthenticated("control app required"))?;
-        if app_id != "*" && (!is_valid_app_id(&app_id) || normalize_app_id(&app_id) != app_id) {
-            return Err(Status::unauthenticated("invalid control app"));
-        }
-        Ok(VerifiedPlatformActor {
-            subject: claims.sub,
-            app_id,
-            kind,
-        })
-    }
-
-    pub fn verify_grpc<T>(&self, request: &Request<T>) -> Result<VerifiedPlatformActor, Status> {
-        self.verify_token(grpc_bearer(request)?)
-    }
-
-    pub fn verify_grpc_for<T>(
-        &self,
-        request: &Request<T>,
-        audience: &str,
-    ) -> Result<VerifiedPlatformActor, Status> {
-        self.verify_token_for(grpc_bearer(request)?, audience)
-    }
-}
-
-/// Exactly one `authorization: Bearer <token>` entry; anything else is ambiguous.
-fn grpc_bearer<T>(request: &Request<T>) -> Result<&str, Status> {
-    let mut values = request.metadata().get_all("authorization").iter();
-    let value = values
-        .next()
-        .ok_or_else(|| Status::unauthenticated("control token required"))?;
-    if values.next().is_some() {
-        return Err(Status::unauthenticated("duplicate control authorization"));
-    }
-    let value = value
-        .to_str()
-        .map_err(|_| Status::unauthenticated("invalid control authorization"))?;
-    bearer_token(value).ok_or_else(|| Status::unauthenticated("bearer control token required"))
-}
-
-pub fn bearer_token(value: &str) -> Option<&str> {
-    let (scheme, token) = value.split_once(' ')?;
-    if !scheme.eq_ignore_ascii_case("bearer") || token.is_empty() || token.trim() != token {
-        return None;
-    }
-    Some(token)
-}
-
-/// The RPC gate of a platform-service operation: the caller still checks the subject kind and
-/// the app per method.
-pub fn require_platform_assertion<T>(
+pub fn require_control_ticket<T>(
     request: &Request<T>,
-    verifier: Option<&PlatformAssertionVerifier>,
-) -> Result<VerifiedPlatformActor, Status> {
-    verifier
-        .ok_or_else(|| Status::unauthenticated("platform public key not configured"))?
-        .verify_grpc(request)
-}
-
-/// [`require_platform_assertion`] for an RPC with its own audience (e.g.
-/// [`CORE_BUILD_STATS_AUDIENCE`]).
-pub fn require_platform_assertion_for<T>(
-    request: &Request<T>,
-    verifier: Option<&PlatformAssertionVerifier>,
+    verifier: Option<&ControlTicketVerifier>,
     audience: &str,
-) -> Result<VerifiedPlatformActor, Status> {
-    verifier
-        .ok_or_else(|| Status::unauthenticated("platform public key not configured"))?
-        .verify_grpc_for(request, audience)
+    operation: &str,
+) -> std::result::Result<VerifiedControlActor, Status> {
+    let VerifiedWorkload { subject, app_id } = verifier
+        .ok_or_else(|| Status::unauthenticated("control ticket issuers not configured"))?
+        .0.verify_grpc(request, audience, operation)?;
+    if app_id != "*" && (!is_valid_app_id(&app_id) || normalize_app_id(&app_id) != app_id) {
+        return Err(Status::unauthenticated("invalid control application"));
+    }
+    Ok(VerifiedControlActor { subject, app_id })
+}
+
+#[cfg(any(test, feature = "test-support"))]
+pub mod fixtures {
+    use super::*;
+
+    pub const ISSUER: &str = "example-control";
+    pub const PROJECTION_SUBJECT: &str = "projector";
+    pub const SCHEDULER_SUBJECT: &str = "scheduler";
+
+    pub fn verifier(public_key: &str) -> Result<ControlTicketVerifier> {
+        let registry_ops = [
+            "/flare.capability.v1.PluginPackageAdminService/PrepareUpload",
+            "/flare.capability.v1.PluginPackageAdminService/VerifyPackage",
+            "/flare.capability.v1.PluginPackageAdminService/RegisterPackage",
+            "flare.extension.v1.plugin_version.set_state",
+            "flare.extension.v1.plugin_version.list",
+            "flare.extension.v1.plugin_version.get",
+            "flare.extension.v1.plugin_version.asset",
+            "flare.extension.v1.plugin_web_bundle.attach",
+            "flare.extension.v1.plugin_web_bundle.withdraw",
+            "flare.extension.v1.plugin_web_bundle.list",
+            "flare.extension.v1.plugin_deployment.register",
+            "flare.extension.v1.plugin_deployment.list",
+            "flare.extension.v1.plugin_config.put",
+            "flare.extension.v1.plugin_config.get",
+            "flare.extension.v1.plugin_app_status.get",
+            "flare.extension.v1.plugin_runtime.apply",
+            "flare.extension.v1.plugin_data.call",
+            "flare.extension.v1.plugin_dev.register",
+            "flare.extension.v1.plugin_dev.flag_app",
+        ];
+        let grant = |subject: &str, audience: &str, operations: &[&str], deployment_scope| WorkloadGrant {
+            subject: subject.to_owned(), audience: audience.to_owned(),
+            operations: operations.iter().map(|value| (*value).to_string()).collect(),
+            apps: ["*".to_string()].into_iter().collect(), deployment_scope,
+        };
+        let project_ops: Vec<_> = PROJECTION_OPERATIONS.iter().copied().chain(registry_ops).collect();
+        ControlTicketVerifier::new([WorkloadIssuer {
+            issuer: ISSUER.into(), public_key: public_key.into(),
+            grants: vec![
+                grant(PROJECTION_SUBJECT, CORE_PROJECTION_AUDIENCE, &project_ops, true),
+                grant(PROJECTION_SUBJECT, CORE_BUILD_STATS_AUDIENCE, &[CONNECTION_BUILDS_OPERATION], false),
+                grant(SCHEDULER_SUBJECT, CORE_PROJECTION_AUDIENCE, &[KICK_APP_OPERATION], false),
+            ],
+        }])
+    }
 }
 
 #[cfg(test)]
 mod tests {
-    use super::*;
-    use ed25519_dalek::SigningKey;
-    use ed25519_dalek::pkcs8::{EncodePrivateKey, EncodePublicKey};
+    use ed25519_dalek::{SigningKey, pkcs8::{EncodePrivateKey, EncodePublicKey}};
+    use flare_im_server_runtime::TokenService;
 
-    fn token_pair(ttl: u64) -> (TokenService, PlatformAssertionVerifier) {
-        let key = SigningKey::from_bytes(&[83; 32]);
+    use super::{fixtures::*, *};
+
+    #[test]
+    fn registered_issuers_are_scoped_by_subject_audience_operation_and_application() {
+        let key = SigningKey::from_bytes(&[43; 32]);
+        let public = key.verifying_key().to_public_key_pem(Default::default()).unwrap();
         let private = key.to_pkcs8_pem(Default::default()).unwrap();
-        let public = key
-            .verifying_key()
-            .to_public_key_pem(Default::default())
-            .unwrap();
-        (
-            TokenService::from_ed25519_private_key(&private, PLATFORM_ISSUER, ttl).unwrap(),
-            PlatformAssertionVerifier::from_public_key(&public).unwrap(),
-        )
-    }
-
-    fn bearer_request(token: &str) -> Request<()> {
-        let mut request = Request::new(());
-        request
-            .metadata_mut()
-            .insert("authorization", format!("Bearer {token}").parse().unwrap());
-        request
-    }
-
-    #[test]
-    fn bearer_parser_rejects_ambiguous_values() {
-        assert_eq!(bearer_token("Bearer a.b.c"), Some("a.b.c"));
-        for value in [
-            "Basic a.b.c",
-            "Bearer ",
-            "Bearer  a.b.c",
-            "Bearer a.b.c ",
-            "a.b.c",
-        ] {
-            assert!(bearer_token(value).is_none());
-        }
-    }
-
-    #[test]
-    fn app_and_actor_policy_is_exact() {
-        let worker = VerifiedPlatformActor {
-            subject: PROJECTION_WORKER_SUBJECT.into(),
-            app_id: "app-a".into(),
-            kind: PlatformActorKind::ProjectionWorker,
+        let signer = TokenService::from_ed25519_private_key(&private, ISSUER, 60).unwrap();
+        let registry = verifier(&public).unwrap();
+        let request = |subject, application, audience| {
+            let token = signer.generate_with_ed25519(subject, Some(application), "control", audience).unwrap();
+            let mut request = Request::new(());
+            request.metadata_mut().insert("authorization", format!("Bearer {token}").parse().unwrap());
+            request
         };
-        assert!(
-            worker
-                .require_kind(PlatformActorKind::ProjectionWorker)
-                .is_ok()
-        );
-        assert!(worker.require_app("app-a").is_ok());
-        for app in ["app-b", "default", "*", " app-a"] {
-            assert!(worker.require_app(app).is_err());
-        }
-        assert!(worker.require_kind(PlatformActorKind::Scheduler).is_err());
-    }
-
-    #[test]
-    fn platform_signature_audience_purpose_subject_and_lifetime_are_strict() {
-        let (signer, verifier) = token_pair(60);
-        let valid = signer
-            .generate_with_ed25519(
-                PROJECTION_WORKER_SUBJECT,
-                Some("app-a"),
-                "control",
-                CORE_PROJECTION_AUDIENCE,
-            )
-            .unwrap();
-        let actor = verifier.verify_token(&valid).unwrap();
-        assert_eq!(actor.subject, PROJECTION_WORKER_SUBJECT);
-        assert_eq!(actor.app_id, "app-a");
-        assert_eq!(actor.kind, PlatformActorKind::ProjectionWorker);
-        assert!(verifier.verify_token(&format!("{valid}x")).is_err());
-
-        let scheduler = signer
-            .generate_with_ed25519(
-                SCHEDULER_SUBJECT,
-                Some("*"),
-                "control",
-                CORE_PROJECTION_AUDIENCE,
-            )
-            .unwrap();
-        let actor = verifier.verify_token(&scheduler).unwrap();
-        assert_eq!(actor.kind, PlatformActorKind::Scheduler);
-        assert!(actor.require_app("app-a").is_err());
-
-        // An employee subject is not a platform service: no admin assertion exists any more.
-        for subject in ["employee-1", "flare-platform-control-worker", "root"] {
-            let employee = signer
-                .generate_with_ed25519(subject, Some("app-a"), "control", CORE_PROJECTION_AUDIENCE)
-                .unwrap();
-            assert_eq!(
-                verifier.verify_token(&employee).unwrap_err().code(),
-                tonic::Code::Unauthenticated,
-                "{subject}"
-            );
-        }
-        // The retired admin purpose and audience are refused.
-        for (token_use, audience) in [
-            ("admin", "flare-core-admin"),
-            ("admin", CORE_PROJECTION_AUDIENCE),
-            ("control", "flare-core-admin"),
-            ("access", CORE_PROJECTION_AUDIENCE),
-            ("control", "flare-im-projection"),
-        ] {
-            let token = signer
-                .generate_with_ed25519(
-                    PROJECTION_WORKER_SUBJECT,
-                    Some("app-a"),
-                    token_use,
-                    audience,
-                )
-                .unwrap();
-            assert_eq!(
-                verifier.verify_token(&token).unwrap_err().code(),
-                tonic::Code::Unauthenticated,
-                "{token_use}/{audience}"
-            );
-        }
-
-        let hmac = TokenService::new("test-only-secret", PLATFORM_ISSUER, 60)
-            .generate_token(PROJECTION_WORKER_SUBJECT, None, Some("app-a"))
-            .unwrap();
-        assert!(verifier.verify_token(&hmac).is_err());
-        assert!(
-            verifier
-                .0
-                .generate_with_ed25519(
-                    PROJECTION_WORKER_SUBJECT,
-                    Some("app-a"),
-                    "control",
-                    CORE_PROJECTION_AUDIENCE
-                )
-                .is_err()
-        );
-
-        let (long_signer, _) = token_pair(61);
-        let too_long = long_signer
-            .generate_with_ed25519(
-                PROJECTION_WORKER_SUBJECT,
-                Some("app-a"),
-                "control",
-                CORE_PROJECTION_AUDIENCE,
-            )
-            .unwrap();
-        assert!(verifier.verify_token(&too_long).is_err());
-    }
-
-    #[test]
-    fn projection_and_build_stats_audiences_do_not_stand_in_for_each_other() {
-        let (signer, verifier) = token_pair(60);
-        let mint = |audience: &str| {
-            signer
-                .generate_with_ed25519(
-                    PROJECTION_WORKER_SUBJECT,
-                    Some("app-a"),
-                    "control",
-                    audience,
-                )
-                .unwrap()
-        };
-        let projection = mint(CORE_PROJECTION_AUDIENCE);
-        let stats = mint(CORE_BUILD_STATS_AUDIENCE);
-        assert!(verifier.verify_token(&projection).is_ok());
-        assert!(
-            verifier
-                .verify_token_for(&stats, CORE_BUILD_STATS_AUDIENCE)
-                .is_ok()
-        );
-        assert_eq!(
-            verifier.verify_token(&stats).unwrap_err().code(),
-            tonic::Code::Unauthenticated
-        );
-        assert_eq!(
-            verifier
-                .verify_token_for(&projection, CORE_BUILD_STATS_AUDIENCE)
-                .unwrap_err()
-                .code(),
-            tonic::Code::Unauthenticated
-        );
-        assert_eq!(
-            require_platform_assertion_for(
-                &bearer_request(&projection),
-                Some(&verifier),
-                CORE_BUILD_STATS_AUDIENCE
-            )
-            .unwrap_err()
-            .code(),
-            tonic::Code::Unauthenticated
-        );
-        assert!(
-            require_platform_assertion_for(
-                &bearer_request(&stats),
-                Some(&verifier),
-                CORE_BUILD_STATS_AUDIENCE
-            )
-            .is_ok()
-        );
-    }
-
-    #[test]
-    fn grpc_gate_rejects_missing_duplicate_or_unconfigured() {
-        let (signer, verifier) = token_pair(60);
-        assert_eq!(
-            require_platform_assertion(&Request::new(()), Some(&verifier))
-                .unwrap_err()
-                .code(),
-            tonic::Code::Unauthenticated
-        );
-        let mut request = Request::new(());
-        request
-            .metadata_mut()
-            .append("authorization", "Bearer a.b.c".parse().unwrap());
-        request
-            .metadata_mut()
-            .append("authorization", "Bearer d.e.f".parse().unwrap());
-        assert_eq!(
-            require_platform_assertion(&request, Some(&verifier))
-                .unwrap_err()
-                .code(),
-            tonic::Code::Unauthenticated
-        );
-        let valid = signer
-            .generate_with_ed25519(
-                SCHEDULER_SUBJECT,
-                Some("app-a"),
-                "control",
-                CORE_PROJECTION_AUDIENCE,
-            )
-            .unwrap();
-        assert_eq!(
-            require_platform_assertion(&bearer_request(&valid), None)
-                .unwrap_err()
-                .code(),
-            tonic::Code::Unauthenticated
-        );
-        let actor = require_platform_assertion(&bearer_request(&valid), Some(&verifier)).unwrap();
-        assert_eq!(actor.kind, PlatformActorKind::Scheduler);
-    }
-
-    #[tokio::test]
-    async fn expired_platform_token_is_rejected_without_leeway() {
-        let (signer, verifier) = token_pair(1);
-        let token = signer
-            .generate_with_ed25519(
-                PROJECTION_WORKER_SUBJECT,
-                Some("app-a"),
-                "control",
-                CORE_PROJECTION_AUDIENCE,
-            )
-            .unwrap();
-        tokio::time::sleep(std::time::Duration::from_secs(2)).await;
-        assert_eq!(
-            verifier.verify_token(&token).unwrap_err().code(),
-            tonic::Code::Unauthenticated
-        );
-    }
-
-    #[test]
-    fn legacy_console_issuer_and_audience_are_rejected() {
-        let (signer, verifier) = token_pair(60);
-        let key = SigningKey::from_bytes(&[83; 32]);
-        let private = key.to_pkcs8_pem(Default::default()).unwrap();
-        let legacy =
-            TokenService::from_ed25519_private_key(&private, "flare-im-console", 60).unwrap();
-        let worker = legacy
-            .generate_with_ed25519(
-                PROJECTION_WORKER_SUBJECT,
-                Some("app-a"),
-                "control",
-                CORE_PROJECTION_AUDIENCE,
-            )
-            .unwrap();
-        assert!(verifier.verify_token(&worker).is_err());
-        let old_audience = signer
-            .generate_with_ed25519(
-                PROJECTION_WORKER_SUBJECT,
-                Some("app-a"),
-                "control",
-                "flare-core-control",
-            )
-            .unwrap();
-        assert!(verifier.verify_token(&old_audience).is_err());
+        let projection = request(PROJECTION_SUBJECT, "app-a", CORE_PROJECTION_AUDIENCE);
+        let actor = require_control_ticket(&projection, Some(&registry), CORE_PROJECTION_AUDIENCE, PROJECTION_OPERATIONS[0]).unwrap();
+        assert!(actor.require_app("app-a").is_ok());
+        assert!(actor.require_app("app-b").is_err());
+        assert!(require_control_ticket(&projection, Some(&registry), CORE_PROJECTION_AUDIENCE, KICK_APP_OPERATION).is_err());
+        assert!(require_control_ticket(&projection, Some(&registry), CORE_BUILD_STATS_AUDIENCE, CONNECTION_BUILDS_OPERATION).is_err());
+        let scheduler = request(SCHEDULER_SUBJECT, "app-a", CORE_PROJECTION_AUDIENCE);
+        assert!(require_control_ticket(&scheduler, Some(&registry), CORE_PROJECTION_AUDIENCE, KICK_APP_OPERATION).is_ok());
+        let deployment = request(SCHEDULER_SUBJECT, "*", CORE_PROJECTION_AUDIENCE);
+        assert!(require_control_ticket(&deployment, Some(&registry), CORE_PROJECTION_AUDIENCE, KICK_APP_OPERATION).is_err());
     }
 }

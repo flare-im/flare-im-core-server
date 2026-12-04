@@ -16,7 +16,7 @@ use flare_grpc_proto::capability::{GenericRequest, GenericResponse};
 use flare_im_core_capability_core::plugin::data::DataRequest;
 use flare_im_core_capability_core::plugin::signature::PublisherTrustStore;
 use flare_im_core_service_kit::control_auth::{
-    PlatformActorKind, PlatformAssertionVerifier, require_platform_assertion,
+    ControlTicketVerifier, CORE_PROJECTION_AUDIENCE, require_control_ticket,
 };
 use flare_im_core_service_kit::staff_context::{VerifiedStaff, require_staff_any};
 use flare_im_server_runtime::auth::core_admin::PLATFORM_SCOPE_APP;
@@ -39,8 +39,6 @@ use crate::domain::aggregate::plugin::{
 };
 use crate::domain::write_repo::plugin_registry::PluginRegistryRepository;
 
-const VERSION_VERIFY: &str = "flare.extension.v1.plugin_version.verify";
-const VERSION_REGISTER: &str = "flare.extension.v1.plugin_version.register";
 const VERSION_SET_STATE: &str = "flare.extension.v1.plugin_version.set_state";
 const VERSION_LIST: &str = "flare.extension.v1.plugin_version.list";
 const VERSION_GET: &str = "flare.extension.v1.plugin_version.get";
@@ -89,7 +87,7 @@ pub(super) struct OperationSpec {
 
 pub(super) fn spec_of(operation: &str) -> Option<OperationSpec> {
     let (access, scope, machine_only) = match operation {
-        VERSION_VERIFY | VERSION_REGISTER | VERSION_SET_STATE | DEPLOYMENT_REGISTER
+        VERSION_SET_STATE | DEPLOYMENT_REGISTER
         | DEV_FLAG_APP | WEB_BUNDLE_ATTACH | WEB_BUNDLE_WITHDRAW => {
             (Access::Write, Scope::Platform, false)
         }
@@ -111,7 +109,7 @@ pub(super) fn spec_of(operation: &str) -> Option<OperationSpec> {
 
 /// What `Administer` serves the registry with.
 pub(crate) struct PluginRegistryApi {
-    commands: PluginRegistryCommands,
+    pub(super) commands: PluginRegistryCommands,
     queries: PluginRegistryQueries,
     development: bool,
     /// Absent without a plugin call signing key: nothing converges.
@@ -254,17 +252,18 @@ impl CapabilityGrpcServer {
         mut self,
         repository: Arc<dyn PluginRegistryRepository>,
         trust: PublisherTrustStore,
-        platform_verifier: Option<PlatformAssertionVerifier>,
+        control_verifier: Option<ControlTicketVerifier>,
         development: bool,
         reconciler: Option<Arc<PluginReconciler>>,
+        staging: Option<Arc<dyn crate::domain::ports::plugin_package::PackageStaging>>,
     ) -> Self {
         self.plugin_registry = Some(Arc::new(PluginRegistryApi {
-            commands: PluginRegistryCommands::new(Arc::clone(&repository), trust),
+            commands: PluginRegistryCommands::new(Arc::clone(&repository), trust, staging),
             queries: PluginRegistryQueries::new(repository),
             development,
             reconciler,
         }));
-        self.platform_verifier = platform_verifier;
+        self.control_verifier = control_verifier;
         self
     }
 
@@ -281,8 +280,8 @@ impl CapabilityGrpcServer {
         spec: OperationSpec,
     ) -> Result<Caller, Status> {
         if request.metadata().contains_key("authorization") {
-            let actor = require_platform_assertion(request, self.platform_verifier.as_ref())?;
-            actor.require_kind(PlatformActorKind::ProjectionWorker)?;
+            let actor = require_control_ticket(request, self.control_verifier.as_ref(), CORE_PROJECTION_AUDIENCE, &request.get_ref().operation)?;
+
             return Ok(Caller::Worker {
                 subject: actor.subject,
                 app: actor.app_id,
@@ -367,7 +366,7 @@ async fn run(
     payload: Vec<u8>,
 ) -> Result<(String, Value), Status> {
     match operation {
-        VERSION_VERIFY | VERSION_REGISTER | VERSION_SET_STATE | VERSION_LIST | VERSION_GET
+        VERSION_SET_STATE | VERSION_LIST | VERSION_GET
         | VERSION_ASSET => run_version(registry, operation, payload).await,
         WEB_BUNDLE_ATTACH | WEB_BUNDLE_WITHDRAW | WEB_BUNDLE_LIST | DEPLOYMENT_REGISTER
         | DEPLOYMENT_LIST | DEV_FLAG_APP => run_distribution(registry, operation, payload).await,
@@ -388,22 +387,6 @@ async fn run_version(
         serialized.map_err(|_| Status::internal("plugin registry answer"))
     };
     match operation {
-        VERSION_VERIFY => {
-            let detail = registry
-                .commands
-                .verify(payload)
-                .await
-                .map_err(into_status)?;
-            Ok((platform, value(serde_json::to_value(detail))?))
-        }
-        VERSION_REGISTER => {
-            let detail = registry
-                .commands
-                .register(payload)
-                .await
-                .map_err(into_status)?;
-            Ok((platform, value(serde_json::to_value(detail))?))
-        }
         VERSION_SET_STATE => {
             let input: SetState = parse(&payload)?;
             let row = registry
@@ -637,8 +620,6 @@ mod tests {
     #[test]
     fn every_operation_has_one_scope_and_runtime_delivery_is_machine_only() {
         for operation in [
-            VERSION_VERIFY,
-            VERSION_REGISTER,
             VERSION_SET_STATE,
             VERSION_LIST,
             VERSION_GET,
@@ -673,6 +654,5 @@ mod tests {
         assert!(spec_of(DEV_REGISTER).unwrap().development);
         assert!(spec_of(DEV_FLAG_APP).unwrap().development);
         assert!(!spec_of(CONFIG_PUT).unwrap().development);
-        assert!(!spec_of(VERSION_REGISTER).unwrap().development);
     }
 }

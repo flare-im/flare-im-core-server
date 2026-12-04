@@ -20,14 +20,14 @@ async fn exercise_credential_rpc(repo: Arc<PostgresAppProjectionRepository>, poo
     let private = key.to_pkcs8_pem(Default::default()).unwrap();
     let signer = flare_im_server_runtime::TokenService::from_ed25519_private_key(
         &private,
-        "flare-platform",
+        flare_im_core_service_kit::control_auth::fixtures::ISSUER,
         60,
     )
     .unwrap();
     let handler = super::AppProjectionGrpcServer::new(
         repo.clone(),
         Some(
-            flare_im_core_service_kit::control_auth::PlatformAssertionVerifier::from_public_key(
+            flare_im_core_service_kit::control_auth::fixtures::verifier(
                 &public,
             )
             .unwrap(),
@@ -85,7 +85,7 @@ async fn exercise_credential_rpc(repo: Arc<PostgresAppProjectionRepository>, poo
             .insert("authorization", format!("Bearer {token}").parse().unwrap());
         r
     };
-    let worker = "flare-platform-worker";
+    let worker = flare_im_core_service_kit::control_auth::fixtures::PROJECTION_SUBJECT;
     let audience = "flare-core-projection";
     let mut forged = Request::new(payload());
     forged
@@ -99,7 +99,7 @@ async fn exercise_credential_rpc(repo: Arc<PostgresAppProjectionRepository>, poo
         tonic::Code::Unauthenticated
     );
     // Only the two platform service subjects may sign a control assertion: the verifier
-    // (`PlatformAssertionVerifier::verify_token`) refuses any other subject, an employee
+    // (`ControlTicketVerifier::verify_token`) refuses any other subject, an employee
     // included, as UNAUTHENTICATED before any app check.
     assert_eq!(
         client

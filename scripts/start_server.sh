@@ -226,31 +226,16 @@ load_internal_context_keys() {
     export -n CORE_INTERNAL_PRIVATE_KEY CORE_INTERNAL_PUBLIC_KEY
 }
 
-# The platform owns its EdDSA private key. Core receives only the public key, and
-# only the two services that verify platform service assertions need it:
-# signaling-online (scheduler KickApp) and capability (projection worker).
-# Employees reach Core as a Staff x-flare-ctx signed by the IM Server gateway admin
-# partition, verified with the Cell public key every admin verifier already holds.
-load_platform_public_key() {
-    CORE_PLATFORM_PUBLIC_KEY="${FLARE_CORE_PLATFORM_PUBLIC_KEY:-}"
-    if [ -n "$CORE_PLATFORM_PUBLIC_KEY" ]; then
-        if [[ "$CORE_PLATFORM_PUBLIC_KEY" == -----BEGIN* ]]; then
-            printf '%s' "$CORE_PLATFORM_PUBLIC_KEY" | openssl pkey -pubin -noout >/dev/null 2>&1 || {
-                echo "平台公钥格式无效" >&2
-                return 1
-            }
-        else
-            printf '%s' "$CORE_PLATFORM_PUBLIC_KEY" | openssl base64 -d -A 2>/dev/null | openssl pkey -pubin -noout >/dev/null 2>&1 || {
-                echo "平台公钥格式无效" >&2
-                return 1
-            }
-        fi
-    fi
-    # Admin Gateway is started on its own switch; it needs no platform key.
+# Each control-ticket recipient gets its own registry. References to issuers
+# can use files or the deployment's public-key environment variable.
+load_control_issuer_registries() {
+    CORE_CAPABILITY_ISSUERS="${FLARE_CORE__SERVICES__CAPABILITY__CONTROL_ISSUERS:-}"
+    CORE_ONLINE_ISSUERS="${FLARE_CORE__SERVICES__SIGNALING_ONLINE__CONTROL_ISSUERS:-}"
+    CORE_CONTROL_ISSUER_PUBLIC_KEY="${FLARE_CORE_CONTROL_ISSUER_PUBLIC_KEY:-}"
     CORE_ADMIN_GATEWAY_ENABLED="${FLARE_CORE_ADMIN_GATEWAY_ENABLED:-}"
-    unset FLARE_CORE_PLATFORM_PUBLIC_KEY FLARE_PLATFORM_SIGNING_KEY FLARE_CORE_ADMIN_GATEWAY_TOKEN_SECRET
-    unset FLARE_CORE_ADMIN_GATEWAY_ENABLED
-    export -n CORE_PLATFORM_PUBLIC_KEY CORE_ADMIN_GATEWAY_ENABLED
+    unset FLARE_CORE__SERVICES__CAPABILITY__CONTROL_ISSUERS FLARE_CORE__SERVICES__SIGNALING_ONLINE__CONTROL_ISSUERS
+    unset FLARE_CORE_CONTROL_ISSUER_PUBLIC_KEY FLARE_CORE_ADMIN_GATEWAY_ENABLED FLARE_CORE_ADMIN_GATEWAY_TOKEN_SECRET
+    export -n CORE_CAPABILITY_ISSUERS CORE_ONLINE_ISSUERS CORE_CONTROL_ISSUER_PUBLIC_KEY CORE_ADMIN_GATEWAY_ENABLED
 }
 
 # Message Ingest stamps a write proof on the messages that need one and Storage Writer
@@ -394,7 +379,9 @@ write_dev_env() {
         "FLARE_CORE_WRITE_PROOF_PUBLIC_KEY=$CORE_WRITE_PROOF_PUBLIC_KEY"
     )
     [ -n "$CORE_API_APP_CREDENTIALS" ] && scoped+=("FLARE_CORE_API_GATEWAY_AUTH_APP_CREDENTIALS=$CORE_API_APP_CREDENTIALS")
-    [ -n "$CORE_PLATFORM_PUBLIC_KEY" ] && scoped+=("FLARE_CORE_PLATFORM_PUBLIC_KEY=$CORE_PLATFORM_PUBLIC_KEY")
+    [ -z "$CORE_CONTROL_ISSUER_PUBLIC_KEY" ] || scoped+=("FLARE_CORE_CONTROL_ISSUER_PUBLIC_KEY=$CORE_CONTROL_ISSUER_PUBLIC_KEY")
+    [ -z "$CORE_CAPABILITY_ISSUERS" ] || scoped+=("FLARE_CORE__SERVICES__CAPABILITY__CONTROL_ISSUERS=$CORE_CAPABILITY_ISSUERS")
+    [ -z "$CORE_ONLINE_ISSUERS" ] || scoped+=("FLARE_CORE__SERVICES__SIGNALING_ONLINE__CONTROL_ISSUERS=$CORE_ONLINE_ISSUERS")
     local entry
     (
         umask 077
@@ -532,7 +519,7 @@ CORE_API_APP_CREDENTIALS="${FLARE_CORE_API_GATEWAY_AUTH_APP_CREDENTIALS:-}"
 unset FLARE_CORE_API_GATEWAY_TOKEN_SECRET FLARE_CORE_ACCESS_GATEWAY_TOKEN_SECRET FLARE_CORE_API_GATEWAY_AUTH_APP_CREDENTIALS
 export -n CORE_API_TOKEN_SECRET CORE_ACCESS_TOKEN_SECRET CORE_API_APP_CREDENTIALS
 load_internal_context_keys
-load_platform_public_key
+load_control_issuer_registries
 load_write_proof_keys
 load_capability_env
 write_dev_env
@@ -1002,12 +989,12 @@ for service in "${CORE_SERVICES[@]}"; do
             fi ;;
     esac
     case "$service" in
-        signaling-online|capability)
-            if [ -n "$CORE_PLATFORM_PUBLIC_KEY" ]; then
-                env_args+=("FLARE_CORE_PLATFORM_PUBLIC_KEY=$CORE_PLATFORM_PUBLIC_KEY")
-                section=$(printf '%s' "$service" | tr 'a-z-' 'A-Z_')
-                env_args+=("FLARE_CORE__SERVICES__${section}__PLATFORM_PUBLIC_KEY=env:FLARE_CORE_PLATFORM_PUBLIC_KEY")
-            fi ;;
+        signaling-online)
+            [ -z "$CORE_ONLINE_ISSUERS" ] || env_args+=("FLARE_CORE__SERVICES__SIGNALING_ONLINE__CONTROL_ISSUERS=$CORE_ONLINE_ISSUERS")
+            [ -z "$CORE_CONTROL_ISSUER_PUBLIC_KEY" ] || env_args+=("FLARE_CORE_CONTROL_ISSUER_PUBLIC_KEY=$CORE_CONTROL_ISSUER_PUBLIC_KEY") ;;
+        capability)
+            [ -z "$CORE_CAPABILITY_ISSUERS" ] || env_args+=("FLARE_CORE__SERVICES__CAPABILITY__CONTROL_ISSUERS=$CORE_CAPABILITY_ISSUERS")
+            [ -z "$CORE_CONTROL_ISSUER_PUBLIC_KEY" ] || env_args+=("FLARE_CORE_CONTROL_ISSUER_PUBLIC_KEY=$CORE_CONTROL_ISSUER_PUBLIC_KEY") ;;
         admin-gateway)
             # This development launcher runs the IM Server gateway on the same host. Keep
             # the management HTTP listener off LAN interfaces by default.

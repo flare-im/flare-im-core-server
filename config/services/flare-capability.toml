@@ -13,7 +13,7 @@ internal_ctx_public_key = "env:FLARE_CORE_INTERNAL_CTX_PUBLIC_KEY"
 # 以下按部署打开（写上引用即要求变量存在）：
 # internal_ctx_public_keys = "env:FLARE_CORE_INTERNAL_CTX_PUBLIC_KEYS"
 # internal_ctx_private_key = "env:FLARE_CORE_INTERNAL_CTX_PRIVATE_KEY"  # 资源桥 / 卡片路由读 / 实时推送签名
-# platform_public_key = "env:FLARE_CORE_PLATFORM_PUBLIC_KEY"            # 应用投影与构建分布
+# control_issuers = []                                               # 应用投影与构建分布的工作负载登记
 # audit_nats = "audit"
 # trusted_integration_principals = ["flare-im-bridge"]
 
@@ -29,6 +29,10 @@ retention_delete_batch = 5000
 
 # 插件平台：端点与密钥都按部署打开；密钥只写 env:/file: 引用。
 [services.capability.plugin]
+# Enable only with a private S3-compatible staging bucket configured in resources.object_storage.
+# package_registration_enabled = true
+# package_staging = "plugin_packages"
+# package_staging_public_endpoint = "https://uploads.example.com"
 # call_signing_key = "env:FLARE_CORE_PLUGIN_CALL_SIGNING_KEY"
 # call_key_id = "core-call-1"
 # config_key = "env:FLARE_CORE_PLUGIN_CONFIG_KEY"

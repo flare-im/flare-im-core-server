@@ -112,7 +112,7 @@ SMOKE_GRPC_DB_PASSWORD_FILE=<600 文件：该角色口令> \
 
 ```bash
 ./scripts/smoke_plugin_lifecycle.sh --prepare /tmp/plugin-smoke   # 空目录；现生成平台密钥与调用票据密钥
-set -a; . /tmp/plugin-smoke/core.env; set +a                     # FLARE_CORE_PLATFORM_PUBLIC_KEY、FLARE_CORE_PLUGIN_CALL_KEY_ID / _SIGNING_KEY
+set -a; . /tmp/plugin-smoke/core.env; set +a                     # FLARE_CORE_CONTROL_ISSUER_PUBLIC_KEY、FLARE_CORE_PLUGIN_CALL_KEY_ID / _SIGNING_KEY
 ./scripts/start_server.sh
 PLUGIN_SMOKE_DIR=/tmp/plugin-smoke ./scripts/smoke_plugin_lifecycle.sh
 ```
