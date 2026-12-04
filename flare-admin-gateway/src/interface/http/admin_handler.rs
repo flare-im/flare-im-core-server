@@ -1196,23 +1196,6 @@ fn platform_hook_routes() -> Vec<AdminGatewayRoute> {
             "admin-hook",
             "capability",
         ),
-        // Plugin admin operations: the query POST is a read by contract.
-        route(
-            "POST",
-            "/api/v1/admin/plugin-admin/{plugin_id}/{permission}/query",
-            "admin-plugin",
-            true,
-            true,
-            false,
-            "capability",
-            "available",
-        ),
-        ops_route(
-            "POST",
-            "/api/v1/admin/plugin-admin/{plugin_id}/{permission}/dispatch",
-            "admin-plugin",
-            "capability",
-        ),
     ]
 }
 

@@ -9,12 +9,15 @@ use std::sync::Arc;
 use std::sync::atomic::{AtomicU64, Ordering};
 
 use flare_grpc_proto::capability::capability_service_server::CapabilityService;
+use flare_grpc_proto::capability::plugin_invocation_admin_service_server::PluginInvocationAdminService;
 use flare_grpc_proto::capability::{
     CapabilityDescriptor as ProtoDescriptor, CapabilityDispatchResult as ProtoDispatchResult,
     DispatchCapabilityRequest, DispatchCapabilityResponse, GenericRequest, GenericResponse,
     ListCapabilitiesRequest, ListCapabilitiesResponse, ListRegisteredPluginsRequest,
     ListRegisteredPluginsResponse, SetAppCapabilitySwitchRequest, SetAppCapabilitySwitchResponse,
 };
+use flare_grpc_proto::capability::{PluginAdminAnswer, PluginAdminCall};
+use flare_grpc_proto::flare::gateway::v1::JsonValue;
 use flare_im_core_contracts::app::normalize_app_id;
 use flare_im_core_service_kit::audit_effects::durable::StaffAudit;
 use flare_im_core_service_kit::staff_context::{VerifiedStaff, require_staff, require_staff_any};
@@ -23,7 +26,6 @@ use flare_im_server_runtime::auth::core_admin::permission::{
     CAPABILITIES_READ, CAPABILITIES_WRITE, HOOKS_PLATFORM_WRITE, HOOKS_READ, HOOKS_WRITE,
     PLUGINS_READ,
 };
-use flare_im_server_runtime::grpc::middleware::signed_context::verify_signed_context_metadata;
 use tonic::{Request, Response, Status};
 
 use super::administer::{
@@ -33,8 +35,8 @@ use super::administer::{
 use super::dispatch_origin::{require_user_binding, verify_dispatch_origin};
 use crate::application::commands::dispatch_context;
 use crate::application::handlers::command::admin_dispatch::{
-    AdminCall, AdminEvidence, AdminIntent, AdminOutcome, AdminPluginRequest, admin_evidence_action,
-    dispatch_admin,
+    AdminCall, AdminEvidence, AdminIntent, AdminOutcome, AdminPluginRequest,
+    MAX_ADMIN_REQUEST_BYTES, admin_evidence_action, dispatch_admin,
 };
 use crate::application::handlers::command::capability_dispatch::dispatch_capability_command;
 use crate::application::handlers::command::plugin_route_book::PluginRouteBook;
@@ -139,29 +141,17 @@ impl CapabilityGrpcServer {
         self.metrics.snapshot()
     }
 
-    /// The admin gate: the forwarded Staff context with `permission`; without a key set every
-    /// admin RPC is UNAUTHENTICATED.
-    /// `dispatch_admin` (`flare.plugin.v1.admin.query` / `.dispatch`): the payload is
-    /// `PayloadJson` `{"pluginId","operation","input","idempotencyKey"?}`; the Staff context must
-    /// carry the `plugin:<pluginId>:<permission>` code the operation declares, for one concrete
-    /// application. The answer is `PayloadJson`
-    /// `{"pluginId","operation","requestId","success","data","errorCode"?}`; a plugin rejection is
-    /// `success: false`, not an RPC error.
     async fn administer_plugin(
         &self,
-        request: Request<GenericRequest>,
+        request: Request<PluginAdminCall>,
         call: AdminCall,
-    ) -> Result<Response<GenericResponse>, Status> {
-        let admin = request
-            .get_ref()
-            .payload
-            .as_ref()
-            .ok_or_else(|| Status::invalid_argument("payload required"))
-            .and_then(|payload| {
-                AdminPluginRequest::parse(&payload.value).map_err(Status::invalid_argument)
-            })?;
-        let staff = self.plugin_staff(&request, &admin)?;
-        let trace = trace_id_from_request(&request);
+    ) -> Result<Response<PluginAdminAnswer>, Status> {
+        let staff = self.plugin_staff(&request)?;
+        if call == AdminCall::Dispatch && staff.reason.is_none() {
+            return Err(Status::permission_denied("signed audit reason required"));
+        }
+        let trace = staff.trace_id.clone();
+        let admin = plugin_admin_input(request, call)?;
         // Audited like every other governance RPC: inside the Staff scope, the durable evidence
         // (`plugin_admin`, `<pluginId>:<operation>`) is an intent written before the plugin is
         // called (no evidence store, or a failed write: the plugin is not called) and the outcome
@@ -225,50 +215,34 @@ impl CapabilityGrpcServer {
                 .await;
         }
         let result = outcome.map_err(capability_error_to_status)?;
-        let value = serde_json::to_vec(&result)
+        let utf8 = serde_json::to_vec(&result.data)
             .map_err(|_| Status::internal("plugin admin result encoding"))?;
-        Ok(Response::new(GenericResponse {
-            ok: true,
+        Ok(Response::new(PluginAdminAnswer {
+            app_id: staff.app_id,
+            plugin_id: result.plugin_id,
+            operation: result.operation,
             request_id: result.request_id,
-            payload: Some(prost_types::Any {
-                type_url: "type.googleapis.com/flare.capability.v1.PayloadJson".into(),
-                value,
-            }),
-            error_code: String::new(),
-            error_message: String::new(),
+            success: Some(result.success),
+            data: Some(JsonValue { utf8 }),
+            error_code: result.error_code,
+            error_message: result.error_message,
         }))
     }
 
-    /// The forwarded Staff context of a plugin admin call: its permission must be one of the
-    /// plugin's staff codes (`plugin:<pluginId>:<permission>`); `dispatch_admin` then requires the
-    /// exact code the operation declares, which needs the app's manifest. Like every other admin
-    /// gate (`verify_staff_metadata`), it carries the one bounded `x-flare-staff-reauth` proof the
-    /// staff gateway forwarded, for the plugin to check; a malformed or repeated one is
-    /// UNAUTHENTICATED.
-    fn plugin_staff<T>(
-        &self,
-        request: &Request<T>,
-        admin: &AdminPluginRequest,
-    ) -> Result<VerifiedStaff, Status> {
+    fn plugin_staff(&self, request: &Request<PluginAdminCall>) -> Result<VerifiedStaff, Status> {
         let verifier = self
             .staff_verifier
             .as_ref()
-            .ok_or_else(|| Status::unauthenticated("staff context verifier not configured"))?;
-        let ctx = verify_signed_context_metadata(request.metadata(), verifier)?;
-        let claims = flare_im_core_service_kit::staff_context::staff_claims_of(&ctx)
-            .ok_or_else(|| Status::permission_denied("staff context required"))?
-            .clone();
-        if !claims
-            .permission
-            .as_deref()
-            .is_some_and(|code| admin.is_plugin_permission(code))
-        {
-            return Err(Status::permission_denied(
-                "staff permission is not a permission of this plugin",
-            ));
-        }
-        VerifiedStaff::from_verified(&claims, ctx)?
-            .with_reauthentication_metadata(request.metadata())
+            .ok_or_else(|| Status::unauthenticated("staff context verifier not configured"))?
+            .clone()
+            .require_staff_kid([flare_im_server_runtime::auth::kid::ADMIN_GATEWAY]);
+        let input = request.get_ref();
+        let code = flare_im_core_capability_core::plugin::invocation::plugin_permission(
+            &input.plugin_id,
+            &input.permission,
+        )
+        .ok_or_else(|| Status::invalid_argument("invalid plugin permission target"))?;
+        require_staff(request, &verifier, &code)
     }
 
     fn staff<T>(&self, request: &Request<T>, permission: &str) -> Result<VerifiedStaff, Status> {
@@ -298,6 +272,63 @@ impl CapabilityGrpcServer {
             }
         }
         Ok(())
+    }
+}
+
+fn plugin_admin_input(
+    request: Request<PluginAdminCall>,
+    mode: AdminCall,
+) -> Result<AdminPluginRequest, Status> {
+    let key = if mode == AdminCall::Dispatch {
+        let mut keys = request.metadata().get_all("idempotency-key").iter();
+        let (Some(key), None) = (keys.next(), keys.next()) else {
+            return Err(Status::invalid_argument("one idempotency key is required"));
+        };
+        Some(
+            key.to_str()
+                .map_err(|_| Status::invalid_argument("invalid idempotency key"))?
+                .to_owned(),
+        )
+    } else {
+        None
+    };
+    let payload = request.into_inner();
+    let input = payload
+        .input
+        .map(|input| {
+            if input.utf8.len() > MAX_ADMIN_REQUEST_BYTES {
+                return Err(Status::resource_exhausted("plugin admin input too large"));
+            }
+            serde_json::from_slice(&input.utf8)
+                .map_err(|_| Status::invalid_argument("invalid plugin admin input"))
+        })
+        .transpose()?
+        .filter(|value: &serde_json::Value| !value.is_null())
+        .unwrap_or_else(|| serde_json::json!({}));
+    let request = AdminPluginRequest {
+        plugin_id: payload.plugin_id,
+        operation: payload.operation.trim().to_owned(),
+        input,
+        idempotency_key: key,
+    };
+    request.validate().map_err(Status::invalid_argument)?;
+    Ok(request)
+}
+
+#[tonic::async_trait]
+impl PluginInvocationAdminService for CapabilityGrpcServer {
+    async fn query(
+        &self,
+        request: Request<PluginAdminCall>,
+    ) -> Result<Response<PluginAdminAnswer>, Status> {
+        self.administer_plugin(request, AdminCall::Query).await
+    }
+
+    async fn dispatch(
+        &self,
+        request: Request<PluginAdminCall>,
+    ) -> Result<Response<PluginAdminAnswer>, Status> {
+        self.administer_plugin(request, AdminCall::Dispatch).await
     }
 }
 
@@ -553,9 +584,6 @@ impl CapabilityService for CapabilityGrpcServer {
         // holds each to its scope), a test call the platform code; an unknown operation is
         // refused with the read code so it cannot probe for a weaker gate.
         let operation = request.get_ref().operation.as_str();
-        if let Some(call) = AdminCall::from_operation(operation) {
-            return self.administer_plugin(request, call).await;
-        }
         if let Some(spec) = super::plugin_registry::spec_of(operation) {
             return self.administer_registry(request, spec).await;
         }

@@ -169,9 +169,7 @@ impl CapabilityAdminClientWrapper {
         Ok(response.into_inner())
     }
 
-    /// `CapabilityService.Administer` with a `PayloadJson` body (plugin admin pages:
-    /// `flare.plugin.v1.admin.query` / `.dispatch`), forwarding the verified Staff token and
-    /// its optional opaque reauthentication credential as separate sensitive metadata.
+    /// Send a plugin registry operation with a `PayloadJson` body and the verified staff context.
     pub async fn administer_json(
         &mut self,
         staff: &crate::staff_context::VerifiedStaff,

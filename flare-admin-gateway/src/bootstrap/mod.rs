@@ -1,5 +1,6 @@
 pub mod config;
 mod wire;
+pub(crate) use wire::management_routes;
 
 use axum::extract::DefaultBodyLimit;
 use flare_im_core_service_kit::{

@@ -216,6 +216,10 @@ impl ApplicationBootstrap {
             flare_grpc_proto::capability::plugin_package_admin_service_server::PluginPackageAdminServiceServer::from_arc(
                 capability_grpc.clone(),
             );
+        let plugin_invocation_admin_service =
+            flare_grpc_proto::capability::plugin_invocation_admin_service_server::PluginInvocationAdminServiceServer::from_arc(
+                capability_grpc.clone(),
+            );
         let capability_service = ContextLayer::new().allow_missing().layer(
             flare_grpc_proto::capability::capability_service_server::CapabilityServiceServer::from_arc(
                 capability_grpc,
@@ -257,6 +261,7 @@ impl ApplicationBootstrap {
             .add_service(capability_service)
             .add_service(capability_admin_service)
             .add_service(package_service)
+            .add_service(plugin_invocation_admin_service)
             .add_optional_service(plugin_resource_bridge.map(|bridge| flare_grpc_proto::capability::plugin_host_bridge_service_server::PluginHostBridgeServiceServer::new(bridge)
                 .max_decoding_message_size(16384).max_encoding_message_size(66560)))
             .add_optional_service(app_projection_service)

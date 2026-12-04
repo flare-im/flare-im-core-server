@@ -19,12 +19,32 @@ pub(crate) fn staff_context_metadata(
     member_tenant: Option<&str>,
     target_tenant: Option<&str>,
 ) -> (tonic::metadata::MetadataMap, SignedContextVerifier) {
+    staff_context_metadata_for_kid(
+        "gateway",
+        staff_id,
+        permission,
+        reason,
+        request_id,
+        member_tenant,
+        target_tenant,
+    )
+}
+
+pub(crate) fn staff_context_metadata_for_kid(
+    key_id: &str,
+    staff_id: &str,
+    permission: &str,
+    reason: Option<&str>,
+    request_id: &str,
+    member_tenant: Option<&str>,
+    target_tenant: Option<&str>,
+) -> (tonic::metadata::MetadataMap, SignedContextVerifier) {
     let key = SigningKey::from_bytes(&[61; 32]);
     let signer = SignedContextSigner::from_private_key(
         key.to_pkcs8_pem(Default::default()).unwrap().as_str(),
     )
     .unwrap()
-    .with_kid("gateway")
+    .with_kid(key_id)
     .unwrap();
     let verifier = SignedContextVerifier::from_public_key(
         &key.verifying_key()
@@ -32,7 +52,7 @@ pub(crate) fn staff_context_metadata(
             .unwrap(),
     )
     .unwrap()
-    .require_staff_kid(["gateway"]);
+    .require_staff_kid([key_id]);
     let mut identity =
         SignedContextIdentity::new(SignedActorType::Staff, staff_id, "app-a", request_id)
             .with_staff_grant(member_tenant.map(str::to_owned), Some(permission.into()), 1);

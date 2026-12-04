@@ -25,6 +25,12 @@ use flare_im_server_runtime_gateway::{
 use super::config::AdminGatewaySection;
 
 pub(super) const PACKAGE_SERVICE: &str = "flare.capability.v1.PluginPackageAdminService";
+const PLUGIN_INVOCATION_ADMIN_SERVICE: &str = "flare.capability.v1.PluginInvocationAdminService";
+
+pub(crate) fn management_routes() -> anyhow::Result<Routes> {
+    Routes::load(FILE_DESCRIPTOR_SET, descriptor_digest(FILE_DESCRIPTOR_SET))
+        .map(|routes| routes.for_services(&[PACKAGE_SERVICE, PLUGIN_INVOCATION_ADMIN_SERVICE]))
+}
 
 fn invalid_config(message: impl Into<String>) -> flare_im_server_runtime::error::FlareError {
     ErrorBuilder::new(ErrorCode::ConfigurationError, message.into()).build_error()
@@ -58,15 +64,24 @@ pub(super) async fn router(
     let signer = SignedContextSigner::from_private_key(private_key.expose())
         .and_then(|signer| signer.with_kid(kid::ADMIN_GATEWAY))
         .map_err(|_| invalid_config("invalid admin gateway rpc_signing_key"))?;
-    let catalog = Routes::load(FILE_DESCRIPTOR_SET, descriptor_digest(FILE_DESCRIPTOR_SET))
-        .map_err(|error| invalid_config(error.to_string()))?
-        .for_services(&[PACKAGE_SERVICE]);
+    let catalog = management_routes().map_err(|error| invalid_config(error.to_string()))?;
     let budget = Budget::new(
         "package_uploads",
         BudgetConfig {
             max_in_flight: 8,
             requests_per_second: 16,
             burst: 16,
+            failure_threshold: 5,
+            open_for: Duration::from_secs(2),
+        },
+    )
+    .map_err(|error| invalid_config(error.to_string()))?;
+    let plugin_admin_budget = Budget::new(
+        "plugin_admin",
+        BudgetConfig {
+            max_in_flight: 64,
+            requests_per_second: 128,
+            burst: 64,
             failure_threshold: 5,
             open_for: Duration::from_secs(2),
         },
@@ -87,8 +102,14 @@ pub(super) async fn router(
             AudienceConfig {
                 auth: Arc::new(auth),
                 signer,
-                upstreams: HashMap::from([(PACKAGE_SERVICE.to_owned(), channel)]),
-                budgets: HashMap::from([("package_uploads".to_owned(), budget)]),
+                upstreams: HashMap::from([
+                    (PACKAGE_SERVICE.to_owned(), channel.clone()),
+                    (PLUGIN_INVOCATION_ADMIN_SERVICE.to_owned(), channel),
+                ]),
+                budgets: HashMap::from([
+                    ("package_uploads".to_owned(), budget),
+                    ("plugin_admin".to_owned(), plugin_admin_budget),
+                ]),
             },
         )]),
         vec![],
@@ -106,8 +127,11 @@ mod tests {
         pkcs8::{EncodePrivateKey, EncodePublicKey},
     };
     use flare_grpc_proto::capability::{
-        PluginPackageReference, PluginPackageUpload, PluginPackageVersion,
-        RegisterPluginPackageRequest,
+        PluginAdminAnswer, PluginAdminCall, PluginPackageReference, PluginPackageUpload,
+        PluginPackageVersion, RegisterPluginPackageRequest,
+        plugin_invocation_admin_service_server::{
+            PluginInvocationAdminService, PluginInvocationAdminServiceServer,
+        },
         plugin_package_admin_service_server::{
             PluginPackageAdminService, PluginPackageAdminServiceServer,
         },
@@ -122,8 +146,62 @@ mod tests {
     const UPLOADS: &str = "/api/v1/admin/deployment/plugin-registry/uploads";
     const VERSIONS: &str = "/api/v1/admin/deployment/plugin-registry/versions";
     const PERMISSION: &str = "core:plugins:deployment:write";
+    const PLUGIN_QUERY: &str = "/api/v1/admin/plugin-admin/example.poll/read/query";
 
     struct PackageService;
+
+    struct PluginService(flare_im_server_runtime::SignedContextVerifier);
+
+    #[tonic::async_trait]
+    impl PluginInvocationAdminService for PluginService {
+        async fn query(
+            &self,
+            request: Request<PluginAdminCall>,
+        ) -> std::result::Result<Response<PluginAdminAnswer>, Status> {
+            let assertion = request
+                .metadata()
+                .get("x-flare-ctx")
+                .unwrap()
+                .to_str()
+                .unwrap();
+            let claims = self.0.verify(assertion).unwrap();
+            assert_eq!(claims.kid, kid::ADMIN_GATEWAY);
+            assert_eq!(
+                claims.permission.as_deref(),
+                Some("plugin:example.poll:read")
+            );
+            assert_eq!(claims.request_id, "plugin-request");
+            assert_eq!(
+                request.metadata().get("x-flare-staff-reauth").unwrap(),
+                "head.payload.signature"
+            );
+            let input = request.into_inner();
+            assert_eq!(
+                (input.plugin_id.as_str(), input.permission.as_str()),
+                ("example.poll", "read")
+            );
+            assert_eq!(
+                input.input.as_ref().unwrap().utf8,
+                br#"{"count":9007199254740993}"#
+            );
+            Ok(Response::new(PluginAdminAnswer {
+                app_id: claims.app_id,
+                plugin_id: input.plugin_id,
+                operation: input.operation,
+                request_id: claims.request_id,
+                success: Some(false),
+                data: input.input,
+                ..Default::default()
+            }))
+        }
+
+        async fn dispatch(
+            &self,
+            _: Request<PluginAdminCall>,
+        ) -> std::result::Result<Response<PluginAdminAnswer>, Status> {
+            Err(Status::unimplemented("fixture only serves query"))
+        }
+    }
 
     #[tonic::async_trait]
     impl PluginPackageAdminService for PackageService {
@@ -165,19 +243,29 @@ mod tests {
      {
         let listening = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
         let address = listening.local_addr().unwrap();
-        tokio::spawn(async move {
-            tonic::transport::Server::builder()
-                .add_service(PluginPackageAdminServiceServer::new(PackageService))
-                .serve_with_incoming(tokio_stream::wrappers::TcpListenerStream::new(listening))
-                .await
-                .unwrap();
-        });
         let key = SigningKey::from_bytes(&[51; 32]);
         let public = key
             .verifying_key()
             .to_public_key_pem(Default::default())
             .unwrap();
+        let verifier =
+            flare_im_server_runtime::SignedContextVerifier::from_public_key(&public).unwrap();
+        tokio::spawn(async move {
+            tonic::transport::Server::builder()
+                .add_service(PluginPackageAdminServiceServer::new(PackageService))
+                .add_service(PluginInvocationAdminServiceServer::new(PluginService(
+                    verifier,
+                )))
+                .serve_with_incoming(tokio_stream::wrappers::TcpListenerStream::new(listening))
+                .await
+                .unwrap();
+        });
         let private = key.to_pkcs8_pem(Default::default()).unwrap();
+        let plugin_key = SigningKey::from_bytes(&[52; 32]);
+        let plugin_public = plugin_key
+            .verifying_key()
+            .to_public_key_pem(Default::default())
+            .unwrap();
         let config = format!(
             r#"
 [registry]
@@ -193,6 +281,12 @@ public_key = "env:PUBLIC_KEY"
 permission_prefixes = ["core:plugins:"]
 apps = ["*"]
 deployment_scope = true
+[[services.admin_gateway.issuers]]
+kid = "plugin-staff"
+public_key = "env:PLUGIN_PUBLIC_KEY"
+permission_prefixes = ["plugin:"]
+apps = ["acme"]
+deployment_scope = false
 "#
         );
         let dir = std::env::temp_dir().join(format!("package-admin-{}", address.port()));
@@ -208,6 +302,7 @@ deployment_scope = true
             [
                 ("PRIVATE_KEY".to_owned(), private.to_string()),
                 ("PUBLIC_KEY".to_owned(), public),
+                ("PLUGIN_PUBLIC_KEY".to_owned(), plugin_public),
             ],
         )
         .unwrap();
@@ -266,5 +361,57 @@ deployment_scope = true
                 "CORE_PLUGIN_PACKAGE_REGISTRATION_UNAVAILABLE"
             );
         }
+        let plugin_signer = SignedContextSigner::from_private_key(
+            &plugin_key.to_pkcs8_pem(Default::default()).unwrap(),
+        )
+        .unwrap()
+        .with_kid("plugin-staff")
+        .unwrap()
+        .with_scope(CORE_MANAGEMENT_HTTP_AUDIENCE, CORE_MANAGEMENT_HTTP_PURPOSE)
+        .unwrap();
+        let plugin_call = |app: &str, permission: &str, method: &str| {
+            let staff =
+                SignedContextIdentity::new(SignedActorType::Staff, "staff", app, "plugin-request")
+                    .with_staff_grant(None, Some(permission.into()), 1);
+            plugin_signer
+                .sign_http(&staff, method, PLUGIN_QUERY)
+                .unwrap()
+        };
+        for (app_id, code, method, expected) in [
+            ("acme", "plugin:example.poll:read", "POST", 200),
+            ("other", "plugin:example.poll:read", "POST", 403),
+            ("acme", "plugin:example.poll:edit", "POST", 403),
+            ("acme", "plugin:other.poll:read", "POST", 403),
+            ("acme", "plugin:example.poll:read", "GET", 401),
+        ] {
+            let response = app.clone().oneshot(axum::http::Request::post(PLUGIN_QUERY)
+                .header("x-flare-ctx", plugin_call(app_id, code, method))
+                .header("x-flare-staff-reauth", "head.payload.signature")
+                .body(Body::from(r#"{"operation":"example.poll.list","input":{"count":9007199254740993}}"#)).unwrap())
+                .await.unwrap();
+            assert_eq!(
+                response.status().as_u16(),
+                expected,
+                "{app_id} {code} {method}"
+            );
+            if expected == 200 {
+                let body = to_bytes(response.into_body(), 4096).await.unwrap();
+                let body: serde_json::Value = serde_json::from_slice(&body).unwrap();
+                assert_eq!(body["data"]["success"], false);
+                assert_eq!(
+                    body["data"]["data"]["count"].as_u64(),
+                    Some(9007199254740993)
+                );
+            }
+        }
+        let deployment = plugin_signer.sign_http(&identity, "POST", UPLOADS).unwrap();
+        assert_eq!(
+            app.oneshot(ask(&deployment))
+                .await
+                .unwrap()
+                .status()
+                .as_u16(),
+            403
+        );
     }
 }

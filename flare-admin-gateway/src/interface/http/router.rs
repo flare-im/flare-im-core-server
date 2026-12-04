@@ -22,7 +22,6 @@ use super::media_handler;
 use super::media_upload_handler;
 use super::ops_handler::{self, AdminCapability, AdminCapabilityDownstream};
 use super::platform_hooks_handler;
-use super::plugin_admin_handler;
 use super::plugin_registry_handler;
 use flare_im_core_service_kit::clients::AdminGrpcClients;
 
@@ -86,8 +85,6 @@ use flare_im_core_service_kit::clients::AdminGrpcClients;
         platform_hooks_handler::set_platform_hook_status,
         platform_hooks_handler::get_platform_hook_statistics,
         platform_hooks_handler::query_platform_hook_executions,
-        plugin_admin_handler::query_plugin_admin,
-        plugin_admin_handler::dispatch_plugin_admin,
         plugin_registry_handler::list_versions,
         plugin_registry_handler::get_version,
         plugin_registry_handler::set_version_state,
@@ -101,8 +98,6 @@ use flare_im_core_service_kit::clients::AdminGrpcClients;
     ),
     components(
         schemas(
-            plugin_admin_handler::AdminPluginCallHttpRequest,
-            plugin_admin_handler::AdminPluginCallHttp,
             plugin_registry_handler::AdminPluginRegistryHttp,
             plugin_registry_handler::AdminPluginVersionStateHttpRequest,
             plugin_registry_handler::AdminPluginDeploymentHttpRequest,
@@ -292,14 +287,55 @@ fn add_bad_request_reasons(operation: &mut Operation, reasons: &[&str]) {
     }
 }
 
-async fn openapi_json() -> Json<utoipa::openapi::OpenApi> {
+async fn openapi_json() -> Json<serde_json::Value> {
     Json(admin_openapi())
 }
 
 /// The owning serializer's API document, usable by offline AdminClient code generation.
 /// No router, authentication fixture, downstream connection or database is started.
-pub fn admin_openapi() -> utoipa::openapi::OpenApi {
-    AdminApiDoc::openapi()
+pub fn admin_openapi() -> serde_json::Value {
+    static DOCUMENT: std::sync::LazyLock<serde_json::Value> =
+        std::sync::LazyLock::new(build_admin_openapi);
+    DOCUMENT.clone()
+}
+
+fn build_admin_openapi() -> serde_json::Value {
+    let routes = crate::bootstrap::management_routes().expect("valid built-in route descriptors");
+    let catalog = flare_im_server_runtime_gateway::catalog::Catalog::new(
+        &routes,
+        &[flare_grpc_proto::flare::gateway::v1::route::Audience::Staff],
+    )
+    .expect("valid built-in staff routes");
+    let generated = catalog.openapi();
+    let mut document =
+        serde_json::to_value(AdminApiDoc::openapi()).expect("serializable admin OpenAPI document");
+    for pointer in [
+        "/paths",
+        "/components/schemas",
+        "/components/securitySchemes",
+    ] {
+        let (parent, field) = pointer.rsplit_once('/').expect("OpenAPI path");
+        let entries = document
+            .pointer_mut(parent)
+            .and_then(serde_json::Value::as_object_mut)
+            .expect("admin OpenAPI section")
+            .entry(field)
+            .or_insert_with(|| serde_json::json!({}))
+            .as_object_mut()
+            .expect("admin OpenAPI entries");
+        let additions = generated
+            .pointer(pointer)
+            .and_then(serde_json::Value::as_object)
+            .expect("generated OpenAPI entries");
+        for (name, entry) in additions {
+            assert!(
+                entries.insert(name.clone(), entry.clone()).is_none(),
+                "duplicate OpenAPI entry {name}"
+            );
+        }
+    }
+    document["x-descriptor-sha256"] = generated["x-descriptor-sha256"].clone();
+    document
 }
 
 // Swagger UI 5.3.1 的静态资源随二进制内嵌（Apache-2.0，许可与 NOTICE 见
@@ -563,14 +599,6 @@ fn plugin_hook_admin_routes(router: Router) -> Router {
         .route(
             "/platform/hooks/{hook_id}/executions",
             get(platform_hooks_handler::query_platform_hook_executions),
-        )
-        .route(
-            "/plugin-admin/{plugin_id}/{permission}/query",
-            post(plugin_admin_handler::query_plugin_admin),
-        )
-        .route(
-            "/plugin-admin/{plugin_id}/{permission}/dispatch",
-            post(plugin_admin_handler::dispatch_plugin_admin),
         )
         .route(
             "/platform/plugin-registry/versions",

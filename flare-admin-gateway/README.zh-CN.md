@@ -77,8 +77,6 @@ GET  /api/v1/admin/plugin-registry/bindings/{binding_id}/config
 PUT  /api/v1/admin/plugin-registry/bindings/{binding_id}/config
 POST /api/v1/admin/plugin-registry/dev
 GET  /api/v1/admin/plugin-registry/status
-POST /api/v1/admin/plugin-admin/{plugin_id}/{permission}/query
-POST /api/v1/admin/plugin-admin/{plugin_id}/{permission}/dispatch
 GET  /api/v1/admin/medias/bucket
 GET /api/v1/admin/medias/upload-policy
 POST /api/v1/admin/medias/uploads/initiate
@@ -133,3 +131,5 @@ POST /api/v1/admin/medias/object-acl
 `POST /api/v1/admin/deployment/plugin-registry/versions`，随登记提交审计原因与幂等键。
 部署需登记外部 HTTP 签发方并为 Core 网关配置下游签名密钥。
 暂存区与错误约定见[部署要求](../README.zh-CN.md#插件包登记的部署要求)。
+
+插件调用由 `PluginInvocationAdminService` 生成，见 `/api-doc/openapi.json`。

@@ -77,8 +77,6 @@ GET  /api/v1/admin/plugin-registry/bindings/{binding_id}/config
 PUT  /api/v1/admin/plugin-registry/bindings/{binding_id}/config
 POST /api/v1/admin/plugin-registry/dev
 GET  /api/v1/admin/plugin-registry/status
-POST /api/v1/admin/plugin-admin/{plugin_id}/{permission}/query
-POST /api/v1/admin/plugin-admin/{plugin_id}/{permission}/dispatch
 GET  /api/v1/admin/medias/bucket
 GET /api/v1/admin/medias/upload-policy
 POST /api/v1/admin/medias/uploads/initiate
@@ -134,3 +132,5 @@ presigned PUT URL. Upload the package to that URL using the returned headers, th
 reference. Registration requires an audit reason and an idempotency key.
 Configure the external HTTP issuer and the Core gateway's downstream signing
 key. See the [staging deployment requirements](../README.md#plugin-package-registration-requirements).
+
+Plugin invocation routes are generated from `PluginInvocationAdminService`. Use the generated OpenAPI document at `/api-doc/openapi.json`.

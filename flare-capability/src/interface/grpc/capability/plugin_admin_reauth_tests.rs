@@ -1,16 +1,14 @@
-//! The plugin admin entry of `CapabilityService.Administer` on the gRPC request admin-gateway
+//! The plugin query entry of `PluginInvocationAdminService` on the gRPC request admin-gateway
 //! forwards: a Staff reauthentication proof (`x-flare-staff-reauth`) reaches the plugin call only
 //! as transport metadata, its absence forwards none, and a malformed or repeated one is refused as
 //! UNAUTHENTICATED before any plugin is called.
 use super::*;
+use crate::application::handlers::command::admin_dispatch::AdminPluginResult;
 use crate::application::handlers::command::admin_dispatch::tests::{
     ALLOW_EVIDENCE, Harness, READ, harness,
 };
-use crate::application::handlers::command::admin_dispatch::{
-    AdminPluginResult, PLUGIN_ADMIN_QUERY_OPERATION,
-};
 use crate::infrastructure::adapters::capability::InMemoryCapabilityGrants;
-use crate::test_support::staff_context_metadata;
+use crate::test_support::staff_context_metadata_for_kid;
 use flare_im_core_capability_core::plugin::staff_reauth::{
     MAX_STAFF_REAUTH_TOKEN_BYTES, STAFF_REAUTH_HEADER,
 };
@@ -41,11 +39,12 @@ fn server(h: &Harness, verifier: SignedContextVerifier) -> CapabilityGrpcServer 
     )
 }
 
-/// `Administer` `flare.plugin.v1.admin.query` of `example.poll.list`, as admin-gateway forwards
+/// `Query` of `example.poll.list`, as admin-gateway forwards
 /// it: the gateway-signed Staff context in `x-flare-ctx` plus one `x-flare-staff-reauth` entry
 /// per element of `proofs`.
-fn admin_query(proofs: &[&str]) -> (Request<GenericRequest>, SignedContextVerifier) {
-    let (metadata, verifier) = staff_context_metadata(
+fn admin_query(proofs: &[&str]) -> (Request<PluginAdminCall>, SignedContextVerifier) {
+    let (metadata, verifier) = staff_context_metadata_for_kid(
+        flare_im_server_runtime::auth::kid::ADMIN_GATEWAY,
         "staff-7",
         READ,
         Some("ticket-42 spam cleanup"),
@@ -53,19 +52,11 @@ fn admin_query(proofs: &[&str]) -> (Request<GenericRequest>, SignedContextVerifi
         Some("tenant-1"),
         None,
     );
-    let body = serde_json::json!({
-        "pluginId": "example.poll",
-        "operation": "example.poll.list",
-        "input": {},
-    });
-    let mut request = Request::new(GenericRequest {
-        operation: PLUGIN_ADMIN_QUERY_OPERATION.into(),
-        request_id: "untrusted-payload-id".into(),
-        payload: Some(prost_types::Any {
-            type_url: "type.googleapis.com/flare.capability.v1.PayloadJson".into(),
-            value: serde_json::to_vec(&body).unwrap(),
-        }),
-        ..Default::default()
+    let mut request = Request::new(PluginAdminCall {
+        plugin_id: "example.poll".into(),
+        permission: "read".into(),
+        operation: "example.poll.list".into(),
+        input: None,
     });
     *request.metadata_mut() = metadata;
     for proof in proofs {
@@ -81,12 +72,11 @@ fn admin_query(proofs: &[&str]) -> (Request<GenericRequest>, SignedContextVerifi
 /// without one, so the always-written evidence of the handler tests stands in for it.
 async fn administer_with_written_evidence(
     server: &CapabilityGrpcServer,
-    request: Request<GenericRequest>,
+    request: Request<PluginAdminCall>,
 ) -> Result<AdminPluginResult, Status> {
-    let call = AdminCall::from_operation(&request.get_ref().operation).unwrap();
-    let admin =
-        AdminPluginRequest::parse(&request.get_ref().payload.as_ref().unwrap().value).unwrap();
-    let staff = server.plugin_staff(&request, &admin)?;
+    let call = AdminCall::Query;
+    let staff = server.plugin_staff(&request)?;
+    let admin = plugin_admin_input(request, call)?;
     dispatch_admin(
         &staff,
         &server.plugin_routes,
@@ -105,12 +95,7 @@ async fn plugin_admin_rpc_forwards_the_staff_reauthentication_proof_to_the_plugi
 
     let (request, verifier) = admin_query(&[PROOF]);
     let capability = server(&h, verifier);
-    let staff = capability
-        .plugin_staff(
-            &request,
-            &AdminPluginRequest::parse(&request.get_ref().payload.as_ref().unwrap().value).unwrap(),
-        )
-        .unwrap();
+    let staff = capability.plugin_staff(&request).unwrap();
     assert_eq!(staff.reauthentication_proof(), Some(PROOF));
     assert!(!format!("{staff:?} {:?}", staff.ctx).contains(PROOF));
     let answer = administer_with_written_evidence(&capability, request)
@@ -163,7 +148,7 @@ async fn plugin_admin_rpc_refuses_a_malformed_or_repeated_proof_before_the_plugi
         let (request, verifier) = admin_query(proofs);
         let capability = server(&h, verifier);
         // The RPC itself, as tonic hands it over.
-        let status = capability.administer(request).await.unwrap_err();
+        let status = capability.query(request).await.unwrap_err();
         assert_eq!(status.code(), Code::Unauthenticated, "{proofs:?}");
         let (request, _) = admin_query(proofs);
         let status = administer_with_written_evidence(&capability, request)

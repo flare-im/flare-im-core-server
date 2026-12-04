@@ -411,19 +411,6 @@ fn app_plugin_hook_endpoints() -> Vec<AdminEndpointDescriptor> {
             "PUT",
             "/api/v1/admin/plugin-registry/bindings/{binding_id}/config",
         ),
-        // Plugin admin operations: permission `plugin:<plugin_id>:<permission>`; the query POST
-        // is a read.
-        AdminEndpointDescriptor {
-            method: "POST".to_string(),
-            path: "/api/v1/admin/plugin-admin/{plugin_id}/{permission}/query".to_string(),
-            scope: "admin_gateway:admin".to_string(),
-            write: false,
-            status: "available".to_string(),
-        },
-        admin_write_endpoint(
-            "POST",
-            "/api/v1/admin/plugin-admin/{plugin_id}/{permission}/dispatch",
-        ),
     ]
 }
 

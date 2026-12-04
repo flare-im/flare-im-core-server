@@ -40,10 +40,6 @@ use crate::application::handlers::command::plugin_route_book::PluginRouteBook;
 use crate::domain::aggregate::capability::{CapabilityError, Result};
 use crate::domain::ports::capability::PluginCall;
 
-/// `Administer` operation: call an admin `query` operation.
-pub const PLUGIN_ADMIN_QUERY_OPERATION: &str = "flare.plugin.v1.admin.query";
-/// `Administer` operation: call an admin `command` operation.
-pub const PLUGIN_ADMIN_DISPATCH_OPERATION: &str = "flare.plugin.v1.admin.dispatch";
 /// Request body bound (the `PayloadJson` value).
 pub const MAX_ADMIN_REQUEST_BYTES: usize = 16 * 1024;
 
@@ -52,16 +48,6 @@ pub enum AdminCall {
     Query,
     Dispatch,
 }
-impl AdminCall {
-    pub fn from_operation(operation: &str) -> Option<Self> {
-        match operation {
-            PLUGIN_ADMIN_QUERY_OPERATION => Some(Self::Query),
-            PLUGIN_ADMIN_DISPATCH_OPERATION => Some(Self::Dispatch),
-            _ => None,
-        }
-    }
-}
-
 /// `{"pluginId", "operation", "input"?, "idempotencyKey"?}`; `input` is an object (default `{}`);
 /// `idempotencyKey` is the console's key of an action (1..=128 bytes of ASCII without control
 /// characters).
@@ -98,24 +84,30 @@ fn valid_plugin_id(plugin_id: &str) -> bool {
         && !plugin_id.chars().any(char::is_control)
 }
 impl AdminPluginRequest {
+    #[cfg(test)]
     pub fn parse(bytes: &[u8]) -> std::result::Result<Self, &'static str> {
         if bytes.len() > MAX_ADMIN_REQUEST_BYTES {
             return Err("plugin admin request too large");
         }
         let request: Self =
             serde_json::from_slice(bytes).map_err(|_| "invalid plugin admin request")?;
-        if !request.input.is_object()
-            || request.operation.is_empty()
-            || request.operation.len() > 128
-            || !valid_plugin_id(&request.plugin_id)
-            || request
+        request.validate()?;
+        Ok(request)
+    }
+
+    pub fn validate(&self) -> std::result::Result<(), &'static str> {
+        if !self.input.is_object()
+            || self.operation.is_empty()
+            || self.operation.len() > 128
+            || !valid_plugin_id(&self.plugin_id)
+            || self
                 .idempotency_key
                 .as_deref()
                 .is_some_and(|key| !valid_idempotency_key(key))
         {
             return Err("invalid plugin admin request");
         }
-        Ok(request)
+        Ok(())
     }
     /// Whether `permission` is a staff permission code of this request's plugin
     /// (`plugin:<pluginId>:<permission>`). Which one the operation needs is in the manifest

@@ -39,6 +39,8 @@ GET /api/v1/admin/users/{user_id}/devices
 GET /api/v1/admin/users/{user_id}/presence
 GET /api/v1/admin/users/{user_id}/push-traces
 POST /api/v1/admin/app/kick-all
+POST /api/v1/admin/deployment/plugin-registry/uploads
+POST /api/v1/admin/deployment/plugin-registry/versions
 POST /api/v1/admin/hooks
 POST /api/v1/admin/medias/cleanup-orphaned-assets
 POST /api/v1/admin/medias/object-acl

@@ -113,8 +113,8 @@ All paths are under `/api/v1/admin`. The code column is the signed `permission` 
 | `PUT /platform/hooks/{hook_id}/status` | `core:hooks:platform:write`, platform staff only | `Administer` `hook_config.set_status` | yes |
 | `GET /platform/hooks/{hook_id}/statistics` | `core:hooks:read`, platform staff only | `Administer` `hook_config.get_statistics` | no |
 | `GET /platform/hooks/{hook_id}/executions` | `core:hooks:read`, platform staff only | `Administer` `hook_config.query_executions` | no |
-| `POST /plugin-admin/{plugin_id}/{permission}/query` | `plugin:<plugin_id>:<permission>` | `Administer` `flare.plugin.v1.admin.query` (app from the context) | no |
-| `POST /plugin-admin/{plugin_id}/{permission}/dispatch` | `plugin:<plugin_id>:<permission>` | `Administer` `flare.plugin.v1.admin.dispatch` (app from the context) | yes |
+
+Plugin query and dispatch are described by `PluginInvocationAdminService` in the generated OpenAPI at `/api-doc/openapi.json`. Register a staff context issuer with concrete applications and the `plugin:` permission prefix. Each assertion binds `POST` and its actual Core path, the app, permission, request ID, and expiry.
 
 ### Conversations
 

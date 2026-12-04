@@ -103,6 +103,14 @@ async fn openapi_responses_match_the_committed_snapshot() {
     assert_eq!(openapi_document().await, doc);
 }
 
+fn static_admin_operations() -> BTreeSet<String> {
+    use flare_im_server_runtime::auth::core_admin::{ADMIN_ROOT, ROUTES};
+    ROUTES
+        .iter()
+        .map(|route| format!("{} {ADMIN_ROOT}{}", route.method, route.pattern))
+        .collect()
+}
+
 /// 在调用下游之前就会回的 400 逐条写进每个操作：审计头超长与审计原因编码不合规（中间件，读写
 /// 都查）、请求体解析
 /// 失败（带请求体的 26 条）、查询串解析失败（带查询参数的 17 条）、路径参数解析失败（带路径参数
@@ -110,8 +118,12 @@ async fn openapi_responses_match_the_committed_snapshot() {
 #[tokio::test]
 async fn every_admin_operation_documents_its_request_rejections() {
     let doc = openapi_document().await;
-    let operations = admin_operations(&doc);
-    assert_eq!(operations.len(), 68);
+    let table = static_admin_operations();
+    let operations: Vec<_> = admin_operations(&doc)
+        .into_iter()
+        .filter(|(operation, _)| table.contains(operation))
+        .collect();
+    assert_eq!(operations.len(), 66);
     let (mut with_body, mut with_query, mut with_path) = (0, 0, 0);
     for (operation_name, operation) in &operations {
         let bad_request = response_description(operation, "400")
@@ -156,25 +168,30 @@ async fn every_admin_operation_documents_its_request_rejections() {
             "{operation_name} still documents 422"
         );
     }
-    assert_eq!((with_body, with_query, with_path), (25, 17, 31));
-}
-
-/// 文档里的操作集合就是共享路由表 `core_admin::ROUTES`：一条不多、一条不少。网关 admin 分区
-/// 用同一张表解析并签权限码，这里的路由表现为 utoipa 路径。
-#[tokio::test]
-async fn documented_operations_are_exactly_the_shared_core_admin_route_table() {
-    use flare_im_server_runtime::auth::core_admin::{ADMIN_ROOT, ROUTES};
-    let documented = documented_operations().await;
-    let table: BTreeSet<String> = ROUTES
-        .iter()
-        .map(|route| format!("{} {ADMIN_ROOT}{}", route.method, route.pattern))
-        .collect();
-    assert_eq!(documented, table);
+    assert_eq!((with_body, with_query, with_path), (23, 17, 29));
 }
 
 #[tokio::test]
-async fn contract_inventory_and_openapi_list_the_same_operations() {
-    let documented = documented_operations().await;
+async fn documented_operations_match_descriptors_and_remaining_static_routes() {
+    let document = openapi_document().await;
+    let table = static_admin_operations();
+    let mut expected = table.clone();
+    for (operation, description) in admin_operations(&document) {
+        if description["operationId"]
+            .as_str()
+            .is_some_and(|id| id.ends_with(".staff.1"))
+        {
+            assert!(expected.insert(operation), "duplicated staff route");
+            assert!(description["responses"]["default"].is_object());
+        }
+    }
+    assert_eq!(expected.len(), table.len() + 4);
+    assert_eq!(documented_operations().await, expected);
+}
+
+#[tokio::test]
+async fn contract_inventory_and_openapi_list_the_same_static_operations() {
+    let documented = static_admin_operations();
 
     let contract = flare_admin_gateway::interface::http::build_admin_capabilities();
     let described: BTreeSet<String> = contract
@@ -225,9 +242,7 @@ async fn contract_inventory_and_openapi_list_the_same_operations() {
         assert_eq!(route["write"], endpoint.write, "{}", endpoint.path);
         let read_only_query = matches!(
             endpoint.path.as_str(),
-            "/api/v1/admin/messages/query"
-                | "/api/v1/admin/messages/write-ledger/query"
-                | "/api/v1/admin/plugin-admin/{plugin_id}/{permission}/query"
+            "/api/v1/admin/messages/query" | "/api/v1/admin/messages/write-ledger/query"
         );
         assert_eq!(
             endpoint.write,
@@ -264,8 +279,8 @@ async fn contract_inventory_and_openapi_list_the_same_operations() {
 }
 
 #[tokio::test]
-async fn every_documented_operation_is_routed_behind_admin_auth() {
-    let documented = documented_operations().await;
+async fn every_documented_static_operation_is_routed_behind_admin_auth() {
+    let documented = static_admin_operations();
     let h = harness(true).await;
     for operation in &documented {
         let (method, path) = operation.split_once(' ').unwrap();
@@ -303,7 +318,6 @@ async fn downstream_routes_document_every_typed_downstream_failure() {
         "/api/v1/admin/medias/",
         "/api/v1/admin/messages/",
         "/api/v1/admin/hooks",
-        "/api/v1/admin/plugin-admin/",
     ];
     let mut checked = 0;
     for (path, item) in doc["paths"].as_object().expect("paths object") {
@@ -336,7 +350,7 @@ async fn downstream_routes_document_every_typed_downstream_failure() {
             checked += 1;
         }
     }
-    assert_eq!(checked, 40);
+    assert_eq!(checked, 38);
 }
 
 const HTTP_METHODS: &[&str] = &["GET", "POST", "PUT", "PATCH", "DELETE"];
@@ -369,8 +383,8 @@ fn guide_table_operations(text: &str) -> BTreeSet<String> {
 }
 
 #[tokio::test]
-async fn readmes_and_admin_api_guide_list_the_routed_operations() {
-    let documented = documented_operations().await;
+async fn readmes_and_admin_api_guide_list_the_static_operations() {
+    let documented = static_admin_operations();
     let root = PathBuf::from(env!("CARGO_MANIFEST_DIR"));
     // 两份 README 的入口清单列全部操作，不多不少。
     for readme in ["README.md", "README.zh-CN.md"] {
