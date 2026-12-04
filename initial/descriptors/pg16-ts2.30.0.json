@@ -1,5 +1,5 @@
 {
-  "bundleSha256": "d8be8d6d88409dfbf7ecfa87e73f53d55218cce5b1a8c643c978d1e1adbeb23f",
+  "bundleSha256": "9eb31b928e70f722e77eb657385c698aad36ee868ade9cdd86b5ae990bc15e19",
   "environment": {
     "postgresMajor": 16,
     "timescaledb": "2.30.0"
@@ -650,6 +650,302 @@
         }
       ],
       "kind": "relation_authority",
+      "name": "application_refresh_credentials",
+      "owner": "core_initialize",
+      "schema": "public"
+    },
+    {
+      "acl": [
+        {
+          "grantable": false,
+          "grantee": "core_initialize",
+          "grantor": "core_initialize",
+          "privilege": "DELETE"
+        },
+        {
+          "grantable": false,
+          "grantee": "core_initialize",
+          "grantor": "core_initialize",
+          "privilege": "INSERT"
+        },
+        {
+          "grantable": false,
+          "grantee": "core_initialize",
+          "grantor": "core_initialize",
+          "privilege": "REFERENCES"
+        },
+        {
+          "grantable": false,
+          "grantee": "core_initialize",
+          "grantor": "core_initialize",
+          "privilege": "SELECT"
+        },
+        {
+          "grantable": false,
+          "grantee": "core_initialize",
+          "grantor": "core_initialize",
+          "privilege": "TRIGGER"
+        },
+        {
+          "grantable": false,
+          "grantee": "core_initialize",
+          "grantor": "core_initialize",
+          "privilege": "TRUNCATE"
+        },
+        {
+          "grantable": false,
+          "grantee": "core_initialize",
+          "grantor": "core_initialize",
+          "privilege": "UPDATE"
+        },
+        {
+          "grantable": false,
+          "grantee": "core_runtime",
+          "grantor": "core_initialize",
+          "privilege": "DELETE"
+        },
+        {
+          "grantable": false,
+          "grantee": "core_runtime",
+          "grantor": "core_initialize",
+          "privilege": "INSERT"
+        },
+        {
+          "grantable": false,
+          "grantee": "core_runtime",
+          "grantor": "core_initialize",
+          "privilege": "SELECT"
+        },
+        {
+          "grantable": false,
+          "grantee": "core_runtime",
+          "grantor": "core_initialize",
+          "privilege": "UPDATE"
+        }
+      ],
+      "kind": "relation_authority",
+      "name": "application_token_revocations",
+      "owner": "core_initialize",
+      "schema": "public"
+    },
+    {
+      "acl": [
+        {
+          "grantable": false,
+          "grantee": "core_initialize",
+          "grantor": "core_initialize",
+          "privilege": "DELETE"
+        },
+        {
+          "grantable": false,
+          "grantee": "core_initialize",
+          "grantor": "core_initialize",
+          "privilege": "INSERT"
+        },
+        {
+          "grantable": false,
+          "grantee": "core_initialize",
+          "grantor": "core_initialize",
+          "privilege": "REFERENCES"
+        },
+        {
+          "grantable": false,
+          "grantee": "core_initialize",
+          "grantor": "core_initialize",
+          "privilege": "SELECT"
+        },
+        {
+          "grantable": false,
+          "grantee": "core_initialize",
+          "grantor": "core_initialize",
+          "privilege": "TRIGGER"
+        },
+        {
+          "grantable": false,
+          "grantee": "core_initialize",
+          "grantor": "core_initialize",
+          "privilege": "TRUNCATE"
+        },
+        {
+          "grantable": false,
+          "grantee": "core_initialize",
+          "grantor": "core_initialize",
+          "privilege": "UPDATE"
+        },
+        {
+          "grantable": false,
+          "grantee": "core_runtime",
+          "grantor": "core_initialize",
+          "privilege": "DELETE"
+        },
+        {
+          "grantable": false,
+          "grantee": "core_runtime",
+          "grantor": "core_initialize",
+          "privilege": "INSERT"
+        },
+        {
+          "grantable": false,
+          "grantee": "core_runtime",
+          "grantor": "core_initialize",
+          "privilege": "SELECT"
+        },
+        {
+          "grantable": false,
+          "grantee": "core_runtime",
+          "grantor": "core_initialize",
+          "privilege": "UPDATE"
+        }
+      ],
+      "kind": "relation_authority",
+      "name": "application_token_version",
+      "owner": "core_initialize",
+      "schema": "public"
+    },
+    {
+      "acl": [
+        {
+          "grantable": false,
+          "grantee": "core_initialize",
+          "grantor": "core_initialize",
+          "privilege": "DELETE"
+        },
+        {
+          "grantable": false,
+          "grantee": "core_initialize",
+          "grantor": "core_initialize",
+          "privilege": "INSERT"
+        },
+        {
+          "grantable": false,
+          "grantee": "core_initialize",
+          "grantor": "core_initialize",
+          "privilege": "REFERENCES"
+        },
+        {
+          "grantable": false,
+          "grantee": "core_initialize",
+          "grantor": "core_initialize",
+          "privilege": "SELECT"
+        },
+        {
+          "grantable": false,
+          "grantee": "core_initialize",
+          "grantor": "core_initialize",
+          "privilege": "TRIGGER"
+        },
+        {
+          "grantable": false,
+          "grantee": "core_initialize",
+          "grantor": "core_initialize",
+          "privilege": "TRUNCATE"
+        },
+        {
+          "grantable": false,
+          "grantee": "core_initialize",
+          "grantor": "core_initialize",
+          "privilege": "UPDATE"
+        },
+        {
+          "grantable": false,
+          "grantee": "core_runtime",
+          "grantor": "core_initialize",
+          "privilege": "DELETE"
+        },
+        {
+          "grantable": false,
+          "grantee": "core_runtime",
+          "grantor": "core_initialize",
+          "privilege": "INSERT"
+        },
+        {
+          "grantable": false,
+          "grantee": "core_runtime",
+          "grantor": "core_initialize",
+          "privilege": "SELECT"
+        },
+        {
+          "grantable": false,
+          "grantee": "core_runtime",
+          "grantor": "core_initialize",
+          "privilege": "UPDATE"
+        }
+      ],
+      "kind": "relation_authority",
+      "name": "application_verification_keys",
+      "owner": "core_initialize",
+      "schema": "public"
+    },
+    {
+      "acl": [
+        {
+          "grantable": false,
+          "grantee": "core_initialize",
+          "grantor": "core_initialize",
+          "privilege": "DELETE"
+        },
+        {
+          "grantable": false,
+          "grantee": "core_initialize",
+          "grantor": "core_initialize",
+          "privilege": "INSERT"
+        },
+        {
+          "grantable": false,
+          "grantee": "core_initialize",
+          "grantor": "core_initialize",
+          "privilege": "REFERENCES"
+        },
+        {
+          "grantable": false,
+          "grantee": "core_initialize",
+          "grantor": "core_initialize",
+          "privilege": "SELECT"
+        },
+        {
+          "grantable": false,
+          "grantee": "core_initialize",
+          "grantor": "core_initialize",
+          "privilege": "TRIGGER"
+        },
+        {
+          "grantable": false,
+          "grantee": "core_initialize",
+          "grantor": "core_initialize",
+          "privilege": "TRUNCATE"
+        },
+        {
+          "grantable": false,
+          "grantee": "core_initialize",
+          "grantor": "core_initialize",
+          "privilege": "UPDATE"
+        },
+        {
+          "grantable": false,
+          "grantee": "core_runtime",
+          "grantor": "core_initialize",
+          "privilege": "DELETE"
+        },
+        {
+          "grantable": false,
+          "grantee": "core_runtime",
+          "grantor": "core_initialize",
+          "privilege": "INSERT"
+        },
+        {
+          "grantable": false,
+          "grantee": "core_runtime",
+          "grantor": "core_initialize",
+          "privilege": "SELECT"
+        },
+        {
+          "grantable": false,
+          "grantee": "core_runtime",
+          "grantor": "core_initialize",
+          "privilege": "UPDATE"
+        }
+      ],
+      "kind": "relation_authority",
       "name": "apps",
       "owner": "core_initialize",
       "schema": "public"
@@ -947,6 +1243,80 @@
       ],
       "kind": "relation_authority",
       "name": "capability_service_settings",
+      "owner": "core_initialize",
+      "schema": "public"
+    },
+    {
+      "acl": [
+        {
+          "grantable": false,
+          "grantee": "core_initialize",
+          "grantor": "core_initialize",
+          "privilege": "DELETE"
+        },
+        {
+          "grantable": false,
+          "grantee": "core_initialize",
+          "grantor": "core_initialize",
+          "privilege": "INSERT"
+        },
+        {
+          "grantable": false,
+          "grantee": "core_initialize",
+          "grantor": "core_initialize",
+          "privilege": "REFERENCES"
+        },
+        {
+          "grantable": false,
+          "grantee": "core_initialize",
+          "grantor": "core_initialize",
+          "privilege": "SELECT"
+        },
+        {
+          "grantable": false,
+          "grantee": "core_initialize",
+          "grantor": "core_initialize",
+          "privilege": "TRIGGER"
+        },
+        {
+          "grantable": false,
+          "grantee": "core_initialize",
+          "grantor": "core_initialize",
+          "privilege": "TRUNCATE"
+        },
+        {
+          "grantable": false,
+          "grantee": "core_initialize",
+          "grantor": "core_initialize",
+          "privilege": "UPDATE"
+        },
+        {
+          "grantable": false,
+          "grantee": "core_runtime",
+          "grantor": "core_initialize",
+          "privilege": "DELETE"
+        },
+        {
+          "grantable": false,
+          "grantee": "core_runtime",
+          "grantor": "core_initialize",
+          "privilege": "INSERT"
+        },
+        {
+          "grantable": false,
+          "grantee": "core_runtime",
+          "grantor": "core_initialize",
+          "privilege": "SELECT"
+        },
+        {
+          "grantable": false,
+          "grantee": "core_runtime",
+          "grantor": "core_initialize",
+          "privilege": "UPDATE"
+        }
+      ],
+      "kind": "relation_authority",
+      "name": "command_idempotency",
       "owner": "core_initialize",
       "schema": "public"
     },
@@ -1391,6 +1761,80 @@
       ],
       "kind": "relation_authority",
       "name": "events",
+      "owner": "core_initialize",
+      "schema": "public"
+    },
+    {
+      "acl": [
+        {
+          "grantable": false,
+          "grantee": "core_initialize",
+          "grantor": "core_initialize",
+          "privilege": "DELETE"
+        },
+        {
+          "grantable": false,
+          "grantee": "core_initialize",
+          "grantor": "core_initialize",
+          "privilege": "INSERT"
+        },
+        {
+          "grantable": false,
+          "grantee": "core_initialize",
+          "grantor": "core_initialize",
+          "privilege": "REFERENCES"
+        },
+        {
+          "grantable": false,
+          "grantee": "core_initialize",
+          "grantor": "core_initialize",
+          "privilege": "SELECT"
+        },
+        {
+          "grantable": false,
+          "grantee": "core_initialize",
+          "grantor": "core_initialize",
+          "privilege": "TRIGGER"
+        },
+        {
+          "grantable": false,
+          "grantee": "core_initialize",
+          "grantor": "core_initialize",
+          "privilege": "TRUNCATE"
+        },
+        {
+          "grantable": false,
+          "grantee": "core_initialize",
+          "grantor": "core_initialize",
+          "privilege": "UPDATE"
+        },
+        {
+          "grantable": false,
+          "grantee": "core_runtime",
+          "grantor": "core_initialize",
+          "privilege": "DELETE"
+        },
+        {
+          "grantable": false,
+          "grantee": "core_runtime",
+          "grantor": "core_initialize",
+          "privilege": "INSERT"
+        },
+        {
+          "grantable": false,
+          "grantee": "core_runtime",
+          "grantor": "core_initialize",
+          "privilege": "SELECT"
+        },
+        {
+          "grantable": false,
+          "grantee": "core_runtime",
+          "grantor": "core_initialize",
+          "privilege": "UPDATE"
+        }
+      ],
+      "kind": "relation_authority",
+      "name": "gateway_credential_version",
       "owner": "core_initialize",
       "schema": "public"
     },
@@ -1983,6 +2427,80 @@
       ],
       "kind": "relation_authority",
       "name": "media_references",
+      "owner": "core_initialize",
+      "schema": "public"
+    },
+    {
+      "acl": [
+        {
+          "grantable": false,
+          "grantee": "core_initialize",
+          "grantor": "core_initialize",
+          "privilege": "DELETE"
+        },
+        {
+          "grantable": false,
+          "grantee": "core_initialize",
+          "grantor": "core_initialize",
+          "privilege": "INSERT"
+        },
+        {
+          "grantable": false,
+          "grantee": "core_initialize",
+          "grantor": "core_initialize",
+          "privilege": "REFERENCES"
+        },
+        {
+          "grantable": false,
+          "grantee": "core_initialize",
+          "grantor": "core_initialize",
+          "privilege": "SELECT"
+        },
+        {
+          "grantable": false,
+          "grantee": "core_initialize",
+          "grantor": "core_initialize",
+          "privilege": "TRIGGER"
+        },
+        {
+          "grantable": false,
+          "grantee": "core_initialize",
+          "grantor": "core_initialize",
+          "privilege": "TRUNCATE"
+        },
+        {
+          "grantable": false,
+          "grantee": "core_initialize",
+          "grantor": "core_initialize",
+          "privilege": "UPDATE"
+        },
+        {
+          "grantable": false,
+          "grantee": "core_runtime",
+          "grantor": "core_initialize",
+          "privilege": "DELETE"
+        },
+        {
+          "grantable": false,
+          "grantee": "core_runtime",
+          "grantor": "core_initialize",
+          "privilege": "INSERT"
+        },
+        {
+          "grantable": false,
+          "grantee": "core_runtime",
+          "grantor": "core_initialize",
+          "privilege": "SELECT"
+        },
+        {
+          "grantable": false,
+          "grantee": "core_runtime",
+          "grantor": "core_initialize",
+          "privilege": "UPDATE"
+        }
+      ],
+      "kind": "relation_authority",
+      "name": "media_staff_cleanup_completed",
       "owner": "core_initialize",
       "schema": "public"
     },
@@ -6497,6 +7015,50 @@
           "privilege": "EXECUTE"
         }
       ],
+      "definition": "CREATE OR REPLACE FUNCTION public.advance_application_token_version()\n RETURNS trigger\n LANGUAGE plpgsql\nAS $function$\nBEGIN\n    UPDATE application_token_version SET version = version + 1 WHERE singleton;\n    RETURN NULL;\nEND;\n$function$\n",
+      "identity": "",
+      "kind": "function",
+      "name": "advance_application_token_version",
+      "owner": "core_initialize",
+      "schema": "public"
+    },
+    {
+      "acl": [
+        {
+          "grantable": false,
+          "grantee": "core_initialize",
+          "grantor": "core_initialize",
+          "privilege": "EXECUTE"
+        },
+        {
+          "grantable": false,
+          "grantee": "PUBLIC",
+          "grantor": "core_initialize",
+          "privilege": "EXECUTE"
+        }
+      ],
+      "definition": "CREATE OR REPLACE FUNCTION public.advance_gateway_credential_version()\n RETURNS trigger\n LANGUAGE plpgsql\nAS $function$\nBEGIN\n    UPDATE gateway_credential_version SET version = version + 1 WHERE singleton;\n    RETURN NULL;\nEND;\n$function$\n",
+      "identity": "",
+      "kind": "function",
+      "name": "advance_gateway_credential_version",
+      "owner": "core_initialize",
+      "schema": "public"
+    },
+    {
+      "acl": [
+        {
+          "grantable": false,
+          "grantee": "core_initialize",
+          "grantor": "core_initialize",
+          "privilege": "EXECUTE"
+        },
+        {
+          "grantable": false,
+          "grantee": "PUBLIC",
+          "grantor": "core_initialize",
+          "privilege": "EXECUTE"
+        }
+      ],
       "definition": "CREATE OR REPLACE FUNCTION public.plugin_event_activation_epoch()\n RETURNS trigger\n LANGUAGE plpgsql\nAS $function$\nBEGIN\n    IF TG_OP = 'INSERT' THEN\n        NEW.event_active_since_ms := (extract(epoch FROM clock_timestamp())*1000)::bigint;\n    ELSIF ROW(OLD.approved,OLD.lifecycle,OLD.enabled,OLD.suspended,OLD.owned,OLD.offline_hold,\n              OLD.manifest_digest,OLD.configuration,OLD.features)\n       IS DISTINCT FROM\n          ROW(NEW.approved,NEW.lifecycle,NEW.enabled,NEW.suspended,NEW.owned,NEW.offline_hold,\n              NEW.manifest_digest,NEW.configuration,NEW.features) THEN\n        NEW.event_active_since_ms := GREATEST(OLD.event_active_since_ms+1,\n            (extract(epoch FROM clock_timestamp())*1000)::bigint);\n    ELSE\n        NEW.event_active_since_ms := OLD.event_active_since_ms;\n    END IF;\n    RETURN NEW;\nEND;\n$function$\n",
       "identity": "",
       "kind": "function",
@@ -7107,6 +7669,54 @@
       "default": null,
       "kind": "type",
       "labels": null,
+      "name": "application_refresh_credentials",
+      "notNull": false,
+      "owner": "core_initialize",
+      "schema": "public",
+      "type": "c"
+    },
+    {
+      "acl": null,
+      "base": "-",
+      "default": null,
+      "kind": "type",
+      "labels": null,
+      "name": "application_token_revocations",
+      "notNull": false,
+      "owner": "core_initialize",
+      "schema": "public",
+      "type": "c"
+    },
+    {
+      "acl": null,
+      "base": "-",
+      "default": null,
+      "kind": "type",
+      "labels": null,
+      "name": "application_token_version",
+      "notNull": false,
+      "owner": "core_initialize",
+      "schema": "public",
+      "type": "c"
+    },
+    {
+      "acl": null,
+      "base": "-",
+      "default": null,
+      "kind": "type",
+      "labels": null,
+      "name": "application_verification_keys",
+      "notNull": false,
+      "owner": "core_initialize",
+      "schema": "public",
+      "type": "c"
+    },
+    {
+      "acl": null,
+      "base": "-",
+      "default": null,
+      "kind": "type",
+      "labels": null,
       "name": "apps",
       "notNull": false,
       "owner": "core_initialize",
@@ -7156,6 +7766,18 @@
       "kind": "type",
       "labels": null,
       "name": "capability_service_settings",
+      "notNull": false,
+      "owner": "core_initialize",
+      "schema": "public",
+      "type": "c"
+    },
+    {
+      "acl": null,
+      "base": "-",
+      "default": null,
+      "kind": "type",
+      "labels": null,
+      "name": "command_idempotency",
       "notNull": false,
       "owner": "core_initialize",
       "schema": "public",
@@ -7240,6 +7862,18 @@
       "kind": "type",
       "labels": null,
       "name": "events",
+      "notNull": false,
+      "owner": "core_initialize",
+      "schema": "public",
+      "type": "c"
+    },
+    {
+      "acl": null,
+      "base": "-",
+      "default": null,
+      "kind": "type",
+      "labels": null,
+      "name": "gateway_credential_version",
       "notNull": false,
       "owner": "core_initialize",
       "schema": "public",
@@ -7336,6 +7970,18 @@
       "kind": "type",
       "labels": null,
       "name": "media_references",
+      "notNull": false,
+      "owner": "core_initialize",
+      "schema": "public",
+      "type": "c"
+    },
+    {
+      "acl": null,
+      "base": "-",
+      "default": null,
+      "kind": "type",
+      "labels": null,
+      "name": "media_staff_cleanup_completed",
       "notNull": false,
       "owner": "core_initialize",
       "schema": "public",
@@ -8136,6 +8782,28 @@
       "generated": "",
       "identity": "",
       "kind": "column",
+      "name": "access_expires_at",
+      "not_null": true,
+      "table": "application_refresh_credentials",
+      "type": "timestamp with time zone"
+    },
+    {
+      "collation": null,
+      "default": null,
+      "generated": "",
+      "identity": "",
+      "kind": "column",
+      "name": "access_id",
+      "not_null": true,
+      "table": "application_refresh_credentials",
+      "type": "uuid"
+    },
+    {
+      "collation": null,
+      "default": null,
+      "generated": "",
+      "identity": "",
+      "kind": "column",
       "name": "access_serial",
       "not_null": true,
       "table": "app_client_policy",
@@ -8216,6 +8884,28 @@
       "name": "actor_id",
       "not_null": true,
       "table": "capability_plugin_resource_calls",
+      "type": "text"
+    },
+    {
+      "collation": "default",
+      "default": null,
+      "generated": "",
+      "identity": "",
+      "kind": "column",
+      "name": "actor_id",
+      "not_null": true,
+      "table": "command_idempotency",
+      "type": "text"
+    },
+    {
+      "collation": "default",
+      "default": null,
+      "generated": "",
+      "identity": "",
+      "kind": "column",
+      "name": "actor_kind",
+      "not_null": true,
+      "table": "command_idempotency",
       "type": "text"
     },
     {
@@ -8325,6 +9015,39 @@
       "kind": "column",
       "name": "app_id",
       "not_null": true,
+      "table": "application_refresh_credentials",
+      "type": "text"
+    },
+    {
+      "collation": "default",
+      "default": null,
+      "generated": "",
+      "identity": "",
+      "kind": "column",
+      "name": "app_id",
+      "not_null": true,
+      "table": "application_token_revocations",
+      "type": "text"
+    },
+    {
+      "collation": "default",
+      "default": null,
+      "generated": "",
+      "identity": "",
+      "kind": "column",
+      "name": "app_id",
+      "not_null": true,
+      "table": "application_verification_keys",
+      "type": "text"
+    },
+    {
+      "collation": "default",
+      "default": null,
+      "generated": "",
+      "identity": "",
+      "kind": "column",
+      "name": "app_id",
+      "not_null": true,
       "table": "apps",
       "type": "text"
     },
@@ -8359,6 +9082,17 @@
       "name": "app_id",
       "not_null": true,
       "table": "capability_plugin_resource_calls",
+      "type": "text"
+    },
+    {
+      "collation": "default",
+      "default": null,
+      "generated": "",
+      "identity": "",
+      "kind": "column",
+      "name": "app_id",
+      "not_null": true,
+      "table": "command_idempotency",
       "type": "text"
     },
     {
@@ -8469,6 +9203,17 @@
       "name": "app_id",
       "not_null": true,
       "table": "media_references",
+      "type": "text"
+    },
+    {
+      "collation": "default",
+      "default": null,
+      "generated": "",
+      "identity": "",
+      "kind": "column",
+      "name": "app_id",
+      "not_null": true,
+      "table": "media_staff_cleanup_completed",
       "type": "text"
     },
     {
@@ -9174,6 +9919,17 @@
       "not_null": false,
       "table": "conversations",
       "type": "jsonb"
+    },
+    {
+      "collation": "default",
+      "default": null,
+      "generated": "",
+      "identity": "",
+      "kind": "column",
+      "name": "audience",
+      "not_null": true,
+      "table": "application_verification_keys",
+      "type": "text"
     },
     {
       "collation": "default",
@@ -11425,6 +12181,17 @@
       "generated": "",
       "identity": "",
       "kind": "column",
+      "name": "cutoff",
+      "not_null": true,
+      "table": "application_token_revocations",
+      "type": "bigint"
+    },
+    {
+      "collation": null,
+      "default": null,
+      "generated": "",
+      "identity": "",
+      "kind": "column",
       "name": "delivered_at",
       "not_null": false,
       "table": "core_audit_outbox",
@@ -11525,9 +12292,31 @@
       "identity": "",
       "kind": "column",
       "name": "device_id",
+      "not_null": true,
+      "table": "application_refresh_credentials",
+      "type": "text"
+    },
+    {
+      "collation": "default",
+      "default": null,
+      "generated": "",
+      "identity": "",
+      "kind": "column",
+      "name": "device_id",
       "not_null": false,
       "table": "user_sync_cursor",
       "type": "text"
+    },
+    {
+      "collation": null,
+      "default": null,
+      "generated": "",
+      "identity": "",
+      "kind": "column",
+      "name": "digest",
+      "not_null": true,
+      "table": "application_refresh_credentials",
+      "type": "bytea"
     },
     {
       "collation": "default",
@@ -12207,8 +12996,52 @@
       "identity": "",
       "kind": "column",
       "name": "expires_at",
+      "not_null": true,
+      "table": "application_refresh_credentials",
+      "type": "timestamp with time zone"
+    },
+    {
+      "collation": null,
+      "default": null,
+      "generated": "",
+      "identity": "",
+      "kind": "column",
+      "name": "expires_at",
+      "not_null": true,
+      "table": "application_token_revocations",
+      "type": "timestamp with time zone"
+    },
+    {
+      "collation": null,
+      "default": null,
+      "generated": "",
+      "identity": "",
+      "kind": "column",
+      "name": "expires_at",
+      "not_null": true,
+      "table": "command_idempotency",
+      "type": "timestamp with time zone"
+    },
+    {
+      "collation": null,
+      "default": null,
+      "generated": "",
+      "identity": "",
+      "kind": "column",
+      "name": "expires_at",
       "not_null": false,
       "table": "media_references",
+      "type": "timestamp with time zone"
+    },
+    {
+      "collation": null,
+      "default": "(now() + '7 days'::interval)",
+      "generated": "",
+      "identity": "",
+      "kind": "column",
+      "name": "expires_at",
+      "not_null": true,
+      "table": "media_staff_cleanup_completed",
       "type": "timestamp with time zone"
     },
     {
@@ -12327,6 +13160,17 @@
       "generated": "",
       "identity": "",
       "kind": "column",
+      "name": "file_id",
+      "not_null": true,
+      "table": "media_staff_cleanup_completed",
+      "type": "text"
+    },
+    {
+      "collation": "default",
+      "default": null,
+      "generated": "",
+      "identity": "",
+      "kind": "column",
       "name": "file_name",
       "not_null": true,
       "table": "media_assets",
@@ -12353,6 +13197,17 @@
       "not_null": true,
       "table": "message_export_tasks",
       "type": "jsonb"
+    },
+    {
+      "collation": null,
+      "default": null,
+      "generated": "",
+      "identity": "",
+      "kind": "column",
+      "name": "fingerprint",
+      "not_null": true,
+      "table": "command_idempotency",
+      "type": "bytea"
     },
     {
       "collation": null,
@@ -12806,6 +13661,39 @@
       "type": "boolean"
     },
     {
+      "collation": "default",
+      "default": null,
+      "generated": "",
+      "identity": "",
+      "kind": "column",
+      "name": "issuer",
+      "not_null": true,
+      "table": "application_token_revocations",
+      "type": "text"
+    },
+    {
+      "collation": "default",
+      "default": null,
+      "generated": "",
+      "identity": "",
+      "kind": "column",
+      "name": "issuer",
+      "not_null": true,
+      "table": "application_verification_keys",
+      "type": "text"
+    },
+    {
+      "collation": null,
+      "default": null,
+      "generated": "",
+      "identity": "",
+      "kind": "column",
+      "name": "job_id",
+      "not_null": true,
+      "table": "media_staff_cleanup_completed",
+      "type": "uuid"
+    },
+    {
       "collation": null,
       "default": "CURRENT_TIMESTAMP",
       "generated": "",
@@ -12837,6 +13725,28 @@
       "not_null": true,
       "table": "plugin_versions",
       "type": "character varying(128)"
+    },
+    {
+      "collation": "default",
+      "default": null,
+      "generated": "",
+      "identity": "",
+      "kind": "column",
+      "name": "key_id",
+      "not_null": true,
+      "table": "application_verification_keys",
+      "type": "text"
+    },
+    {
+      "collation": "default",
+      "default": null,
+      "generated": "",
+      "identity": "",
+      "kind": "column",
+      "name": "kind",
+      "not_null": true,
+      "table": "application_token_revocations",
+      "type": "text"
     },
     {
       "collation": "default",
@@ -13565,6 +14475,17 @@
       "type": "jsonb"
     },
     {
+      "collation": "default",
+      "default": null,
+      "generated": "",
+      "identity": "",
+      "kind": "column",
+      "name": "operation",
+      "not_null": true,
+      "table": "command_idempotency",
+      "type": "text"
+    },
+    {
       "collation": null,
       "default": "'{}'::jsonb",
       "generated": "",
@@ -13607,6 +14528,17 @@
       "not_null": true,
       "table": "message_operation_history",
       "type": "text"
+    },
+    {
+      "collation": null,
+      "default": null,
+      "generated": "",
+      "identity": "",
+      "kind": "column",
+      "name": "outcome",
+      "not_null": false,
+      "table": "command_idempotency",
+      "type": "bytea"
     },
     {
       "collation": null,
@@ -13995,6 +14927,17 @@
     },
     {
       "collation": null,
+      "default": null,
+      "generated": "",
+      "identity": "",
+      "kind": "column",
+      "name": "public_key",
+      "not_null": true,
+      "table": "application_verification_keys",
+      "type": "bytea"
+    },
+    {
+      "collation": null,
       "default": "false",
       "generated": "",
       "identity": "",
@@ -14285,6 +15228,17 @@
       "generated": "",
       "identity": "",
       "kind": "column",
+      "name": "request_key",
+      "not_null": true,
+      "table": "command_idempotency",
+      "type": "text"
+    },
+    {
+      "collation": "default",
+      "default": null,
+      "generated": "",
+      "identity": "",
+      "kind": "column",
       "name": "requested_by",
       "not_null": false,
       "table": "message_export_tasks",
@@ -14311,6 +15265,17 @@
       "not_null": false,
       "table": "alert_history",
       "type": "timestamp with time zone"
+    },
+    {
+      "collation": null,
+      "default": "false",
+      "generated": "",
+      "identity": "",
+      "kind": "column",
+      "name": "retired",
+      "not_null": true,
+      "table": "application_verification_keys",
+      "type": "boolean"
     },
     {
       "collation": null,
@@ -15458,6 +16423,17 @@
     },
     {
       "collation": null,
+      "default": null,
+      "generated": "",
+      "identity": "",
+      "kind": "column",
+      "name": "session_id",
+      "not_null": true,
+      "table": "application_refresh_credentials",
+      "type": "uuid"
+    },
+    {
+      "collation": null,
       "default": "0",
       "generated": "",
       "identity": "",
@@ -15532,6 +16508,28 @@
       "not_null": true,
       "table": "plugin_versions",
       "type": "character varying(128)"
+    },
+    {
+      "collation": null,
+      "default": null,
+      "generated": "",
+      "identity": "",
+      "kind": "column",
+      "name": "singleton",
+      "not_null": true,
+      "table": "application_token_version",
+      "type": "boolean"
+    },
+    {
+      "collation": null,
+      "default": null,
+      "generated": "",
+      "identity": "",
+      "kind": "column",
+      "name": "singleton",
+      "not_null": true,
+      "table": "gateway_credential_version",
+      "type": "boolean"
     },
     {
       "collation": null,
@@ -15653,6 +16651,17 @@
       "not_null": false,
       "table": "message_write_ledger",
       "type": "timestamp with time zone"
+    },
+    {
+      "collation": "default",
+      "default": null,
+      "generated": "",
+      "identity": "",
+      "kind": "column",
+      "name": "subject",
+      "not_null": true,
+      "table": "application_token_revocations",
+      "type": "text"
     },
     {
       "collation": null,
@@ -15839,6 +16848,17 @@
       "name": "title",
       "not_null": false,
       "table": "threads",
+      "type": "text"
+    },
+    {
+      "collation": "default",
+      "default": null,
+      "generated": "",
+      "identity": "",
+      "kind": "column",
+      "name": "token_use",
+      "not_null": true,
+      "table": "application_verification_keys",
       "type": "text"
     },
     {
@@ -16190,6 +17210,17 @@
       "kind": "column",
       "name": "user_id",
       "not_null": true,
+      "table": "application_refresh_credentials",
+      "type": "text"
+    },
+    {
+      "collation": "default",
+      "default": null,
+      "generated": "",
+      "identity": "",
+      "kind": "column",
+      "name": "user_id",
+      "not_null": true,
       "table": "conversation_participants",
       "type": "text"
     },
@@ -16327,6 +17358,17 @@
     },
     {
       "collation": null,
+      "default": null,
+      "generated": "",
+      "identity": "",
+      "kind": "column",
+      "name": "version",
+      "not_null": true,
+      "table": "application_token_version",
+      "type": "bigint"
+    },
+    {
+      "collation": null,
       "default": "0",
       "generated": "",
       "identity": "",
@@ -16345,6 +17387,17 @@
       "name": "version",
       "not_null": true,
       "table": "credential_projection_versions",
+      "type": "bigint"
+    },
+    {
+      "collation": null,
+      "default": null,
+      "generated": "",
+      "identity": "",
+      "kind": "column",
+      "name": "version",
+      "not_null": true,
+      "table": "gateway_credential_version",
       "type": "bigint"
     },
     {
@@ -16631,6 +17684,96 @@
     {
       "deferrable": false,
       "deferred": false,
+      "definition": "CHECK ((octet_length(digest) = 32))",
+      "kind": "constraint",
+      "name": "application_refresh_credentials_digest_check",
+      "table": "application_refresh_credentials",
+      "type": "c",
+      "validated": true
+    },
+    {
+      "deferrable": false,
+      "deferred": false,
+      "definition": "PRIMARY KEY (digest)",
+      "kind": "constraint",
+      "name": "application_refresh_credentials_pkey",
+      "table": "application_refresh_credentials",
+      "type": "p",
+      "validated": true
+    },
+    {
+      "deferrable": false,
+      "deferred": false,
+      "definition": "CHECK ((kind = ANY (ARRAY['token'::text, 'session'::text, 'user'::text, 'unbound_user'::text])))",
+      "kind": "constraint",
+      "name": "application_token_revocations_kind_check",
+      "table": "application_token_revocations",
+      "type": "c",
+      "validated": true
+    },
+    {
+      "deferrable": false,
+      "deferred": false,
+      "definition": "PRIMARY KEY (app_id, issuer, kind, subject)",
+      "kind": "constraint",
+      "name": "application_token_revocations_pkey",
+      "table": "application_token_revocations",
+      "type": "p",
+      "validated": true
+    },
+    {
+      "deferrable": false,
+      "deferred": false,
+      "definition": "PRIMARY KEY (singleton)",
+      "kind": "constraint",
+      "name": "application_token_version_pkey",
+      "table": "application_token_version",
+      "type": "p",
+      "validated": true
+    },
+    {
+      "deferrable": false,
+      "deferred": false,
+      "definition": "CHECK (singleton)",
+      "kind": "constraint",
+      "name": "application_token_version_singleton_check",
+      "table": "application_token_version",
+      "type": "c",
+      "validated": true
+    },
+    {
+      "deferrable": false,
+      "deferred": false,
+      "definition": "CHECK ((version > 0))",
+      "kind": "constraint",
+      "name": "application_token_version_version_check",
+      "table": "application_token_version",
+      "type": "c",
+      "validated": true
+    },
+    {
+      "deferrable": false,
+      "deferred": false,
+      "definition": "CHECK ((retired OR (octet_length(public_key) = 32)))",
+      "kind": "constraint",
+      "name": "application_verification_keys_check",
+      "table": "application_verification_keys",
+      "type": "c",
+      "validated": true
+    },
+    {
+      "deferrable": false,
+      "deferred": false,
+      "definition": "PRIMARY KEY (app_id, issuer, key_id)",
+      "kind": "constraint",
+      "name": "application_verification_keys_pkey",
+      "table": "application_verification_keys",
+      "type": "p",
+      "validated": true
+    },
+    {
+      "deferrable": false,
+      "deferred": false,
       "definition": "PRIMARY KEY (app_id)",
       "kind": "constraint",
       "name": "apps_pkey",
@@ -16755,6 +17898,26 @@
       "kind": "constraint",
       "name": "capability_service_settings_pkey",
       "table": "capability_service_settings",
+      "type": "p",
+      "validated": true
+    },
+    {
+      "deferrable": false,
+      "deferred": false,
+      "definition": "CHECK ((octet_length(fingerprint) = 32))",
+      "kind": "constraint",
+      "name": "command_idempotency_fingerprint_check",
+      "table": "command_idempotency",
+      "type": "c",
+      "validated": true
+    },
+    {
+      "deferrable": false,
+      "deferred": false,
+      "definition": "PRIMARY KEY (app_id, actor_kind, actor_id, operation, request_key)",
+      "kind": "constraint",
+      "name": "command_idempotency_pkey",
+      "table": "command_idempotency",
       "type": "p",
       "validated": true
     },
@@ -16936,6 +18099,36 @@
       "name": "events_pkey",
       "table": "events",
       "type": "p",
+      "validated": true
+    },
+    {
+      "deferrable": false,
+      "deferred": false,
+      "definition": "PRIMARY KEY (singleton)",
+      "kind": "constraint",
+      "name": "gateway_credential_version_pkey",
+      "table": "gateway_credential_version",
+      "type": "p",
+      "validated": true
+    },
+    {
+      "deferrable": false,
+      "deferred": false,
+      "definition": "CHECK (singleton)",
+      "kind": "constraint",
+      "name": "gateway_credential_version_singleton_check",
+      "table": "gateway_credential_version",
+      "type": "c",
+      "validated": true
+    },
+    {
+      "deferrable": false,
+      "deferred": false,
+      "definition": "CHECK ((version > 0))",
+      "kind": "constraint",
+      "name": "gateway_credential_version_version_check",
+      "table": "gateway_credential_version",
+      "type": "c",
       "validated": true
     },
     {
@@ -17125,6 +18318,16 @@
       "kind": "constraint",
       "name": "media_references_pkey",
       "table": "media_references",
+      "type": "p",
+      "validated": true
+    },
+    {
+      "deferrable": false,
+      "deferred": false,
+      "definition": "PRIMARY KEY (app_id, job_id, file_id)",
+      "kind": "constraint",
+      "name": "media_staff_cleanup_completed_pkey",
+      "table": "media_staff_cleanup_completed",
       "type": "p",
       "validated": true
     },
@@ -18486,6 +19689,56 @@
     },
     {
       "clustered": false,
+      "definition": "CREATE UNIQUE INDEX application_refresh_credentials_pkey ON public.application_refresh_credentials USING btree (digest)",
+      "kind": "index",
+      "name": "application_refresh_credentials_pkey",
+      "ready": true,
+      "replica_identity": false,
+      "table": "application_refresh_credentials",
+      "valid": true
+    },
+    {
+      "clustered": false,
+      "definition": "CREATE INDEX application_refresh_user_idx ON public.application_refresh_credentials USING btree (app_id, user_id)",
+      "kind": "index",
+      "name": "application_refresh_user_idx",
+      "ready": true,
+      "replica_identity": false,
+      "table": "application_refresh_credentials",
+      "valid": true
+    },
+    {
+      "clustered": false,
+      "definition": "CREATE UNIQUE INDEX application_token_revocations_pkey ON public.application_token_revocations USING btree (app_id, issuer, kind, subject)",
+      "kind": "index",
+      "name": "application_token_revocations_pkey",
+      "ready": true,
+      "replica_identity": false,
+      "table": "application_token_revocations",
+      "valid": true
+    },
+    {
+      "clustered": false,
+      "definition": "CREATE UNIQUE INDEX application_token_version_pkey ON public.application_token_version USING btree (singleton)",
+      "kind": "index",
+      "name": "application_token_version_pkey",
+      "ready": true,
+      "replica_identity": false,
+      "table": "application_token_version",
+      "valid": true
+    },
+    {
+      "clustered": false,
+      "definition": "CREATE UNIQUE INDEX application_verification_keys_pkey ON public.application_verification_keys USING btree (app_id, issuer, key_id)",
+      "kind": "index",
+      "name": "application_verification_keys_pkey",
+      "ready": true,
+      "replica_identity": false,
+      "table": "application_verification_keys",
+      "valid": true
+    },
+    {
+      "clustered": false,
       "definition": "CREATE UNIQUE INDEX apps_pkey ON public.apps USING btree (app_id)",
       "kind": "index",
       "name": "apps_pkey",
@@ -18552,6 +19805,26 @@
       "ready": true,
       "replica_identity": false,
       "table": "capability_service_settings",
+      "valid": true
+    },
+    {
+      "clustered": false,
+      "definition": "CREATE INDEX command_idempotency_expiry ON public.command_idempotency USING btree (expires_at)",
+      "kind": "index",
+      "name": "command_idempotency_expiry",
+      "ready": true,
+      "replica_identity": false,
+      "table": "command_idempotency",
+      "valid": true
+    },
+    {
+      "clustered": false,
+      "definition": "CREATE UNIQUE INDEX command_idempotency_pkey ON public.command_idempotency USING btree (app_id, actor_kind, actor_id, operation, request_key)",
+      "kind": "index",
+      "name": "command_idempotency_pkey",
+      "ready": true,
+      "replica_identity": false,
+      "table": "command_idempotency",
       "valid": true
     },
     {
@@ -18652,6 +19925,16 @@
       "ready": true,
       "replica_identity": false,
       "table": "events",
+      "valid": true
+    },
+    {
+      "clustered": false,
+      "definition": "CREATE UNIQUE INDEX gateway_credential_version_pkey ON public.gateway_credential_version USING btree (singleton)",
+      "kind": "index",
+      "name": "gateway_credential_version_pkey",
+      "ready": true,
+      "replica_identity": false,
+      "table": "gateway_credential_version",
       "valid": true
     },
     {
@@ -19502,6 +20785,26 @@
       "ready": true,
       "replica_identity": false,
       "table": "media_references",
+      "valid": true
+    },
+    {
+      "clustered": false,
+      "definition": "CREATE UNIQUE INDEX media_staff_cleanup_completed_pkey ON public.media_staff_cleanup_completed USING btree (app_id, job_id, file_id)",
+      "kind": "index",
+      "name": "media_staff_cleanup_completed_pkey",
+      "ready": true,
+      "replica_identity": false,
+      "table": "media_staff_cleanup_completed",
+      "valid": true
+    },
+    {
+      "clustered": false,
+      "definition": "CREATE INDEX media_staff_cleanup_expiry ON public.media_staff_cleanup_completed USING btree (expires_at)",
+      "kind": "index",
+      "name": "media_staff_cleanup_expiry",
+      "ready": true,
+      "replica_identity": false,
+      "table": "media_staff_cleanup_completed",
       "valid": true
     },
     {
@@ -20630,6 +21933,50 @@
     {
       "force_row_security": false,
       "kind": "relation",
+      "name": "application_refresh_credentials",
+      "options": null,
+      "partition": null,
+      "persistence": "p",
+      "replica_identity": "d",
+      "row_security": false,
+      "type": "r"
+    },
+    {
+      "force_row_security": false,
+      "kind": "relation",
+      "name": "application_token_revocations",
+      "options": null,
+      "partition": null,
+      "persistence": "p",
+      "replica_identity": "d",
+      "row_security": false,
+      "type": "r"
+    },
+    {
+      "force_row_security": false,
+      "kind": "relation",
+      "name": "application_token_version",
+      "options": null,
+      "partition": null,
+      "persistence": "p",
+      "replica_identity": "d",
+      "row_security": false,
+      "type": "r"
+    },
+    {
+      "force_row_security": false,
+      "kind": "relation",
+      "name": "application_verification_keys",
+      "options": null,
+      "partition": null,
+      "persistence": "p",
+      "replica_identity": "d",
+      "row_security": false,
+      "type": "r"
+    },
+    {
+      "force_row_security": false,
+      "kind": "relation",
       "name": "apps",
       "options": null,
       "partition": null,
@@ -20675,6 +22022,17 @@
       "force_row_security": false,
       "kind": "relation",
       "name": "capability_service_settings",
+      "options": null,
+      "partition": null,
+      "persistence": "p",
+      "replica_identity": "d",
+      "row_security": false,
+      "type": "r"
+    },
+    {
+      "force_row_security": false,
+      "kind": "relation",
+      "name": "command_idempotency",
       "options": null,
       "partition": null,
       "persistence": "p",
@@ -20752,6 +22110,17 @@
       "force_row_security": false,
       "kind": "relation",
       "name": "events",
+      "options": null,
+      "partition": null,
+      "persistence": "p",
+      "replica_identity": "d",
+      "row_security": false,
+      "type": "r"
+    },
+    {
+      "force_row_security": false,
+      "kind": "relation",
+      "name": "gateway_credential_version",
       "options": null,
       "partition": null,
       "persistence": "p",
@@ -20840,6 +22209,17 @@
       "force_row_security": false,
       "kind": "relation",
       "name": "media_references",
+      "options": null,
+      "partition": null,
+      "persistence": "p",
+      "replica_identity": "d",
+      "row_security": false,
+      "type": "r"
+    },
+    {
+      "force_row_security": false,
+      "kind": "relation",
+      "name": "media_staff_cleanup_completed",
       "options": null,
       "partition": null,
       "persistence": "p",
@@ -21508,6 +22888,41 @@
       "type": "r"
     },
     {
+      "definition": "CREATE TRIGGER application_token_app_changed AFTER INSERT OR DELETE OR UPDATE OF status ON public.apps FOR EACH ROW EXECUTE FUNCTION advance_application_token_version()",
+      "enabled": "O",
+      "kind": "trigger",
+      "name": "application_token_app_changed",
+      "table": "apps"
+    },
+    {
+      "definition": "CREATE TRIGGER application_token_revocation_changed AFTER INSERT OR DELETE OR UPDATE ON public.application_token_revocations FOR EACH ROW EXECUTE FUNCTION advance_application_token_version()",
+      "enabled": "O",
+      "kind": "trigger",
+      "name": "application_token_revocation_changed",
+      "table": "application_token_revocations"
+    },
+    {
+      "definition": "CREATE TRIGGER application_verification_key_changed AFTER INSERT OR DELETE OR UPDATE ON public.application_verification_keys FOR EACH ROW EXECUTE FUNCTION advance_application_token_version()",
+      "enabled": "O",
+      "kind": "trigger",
+      "name": "application_verification_key_changed",
+      "table": "application_verification_keys"
+    },
+    {
+      "definition": "CREATE TRIGGER gateway_credential_app_changed AFTER INSERT OR DELETE OR UPDATE OF status ON public.apps FOR EACH ROW EXECUTE FUNCTION advance_gateway_credential_version()",
+      "enabled": "O",
+      "kind": "trigger",
+      "name": "gateway_credential_app_changed",
+      "table": "apps"
+    },
+    {
+      "definition": "CREATE TRIGGER gateway_credential_projection_changed AFTER INSERT OR DELETE OR UPDATE ON public.credential_projection_versions FOR EACH ROW EXECUTE FUNCTION advance_gateway_credential_version()",
+      "enabled": "O",
+      "kind": "trigger",
+      "name": "gateway_credential_projection_changed",
+      "table": "credential_projection_versions"
+    },
+    {
       "definition": "CREATE TRIGGER plugin_event_activation_epoch BEFORE INSERT OR UPDATE ON public.plugin_app_states FOR EACH ROW EXECUTE FUNCTION plugin_event_activation_epoch()",
       "enabled": "O",
       "kind": "trigger",
@@ -21703,12 +23118,11 @@
       "type": "bigint"
     }
   ],
-  "schema": "flare.core.initial.descriptor/v1",
   "sourceSha256": {
     "initial/catalog.sql": "cd270e141fe5d1cbf51cde3ac3fcb580de1e60d408372ee2c7e51ccc820cb0fd",
     "initial/database.sql": "8f16ea0bd02305b05a7d18035d555900f5ac3eb097d32b161fbf2f4db9df803d",
     "initial/roles.sql": "00eb565dfb2df61632c2322abbb46566cb946b67fd2fb462aad55f1b8e0675e1",
-    "initial/schema.sql": "0b9f4a073be3bd2ebfeb0ba8327d440e9ce08f7e3ec3b198208e6a4ea8d0673f",
+    "initial/schema.sql": "07c24d0b431e4e2a32203b176e375b773a65a0addd1b1882619197b5c772a56a",
     "initial/seeds.sql": "168fa7dd8b4efa8a1694774c7bbe53754a135cf3bccb70e359d44f42a75488db"
   },
   "version": 1
