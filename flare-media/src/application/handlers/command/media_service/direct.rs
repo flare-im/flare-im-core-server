@@ -100,17 +100,15 @@ impl MediaService {
         let bucket = object_repo
             .bucket_name()
             .unwrap_or_else(|| "media".to_string());
-        let mut object_key =
-            object_repo.build_object_key_for(app_id, &file_id, &metadata.file_name, &file_category);
-        if actor_kind == UploadActorKind::User && purpose == MediaPurpose::Avatar {
-            object_key = format!(
-                "{}/{object_key}",
-                crate::domain::PUBLIC_AVATAR_OBJECT_PREFIX
-            );
-        }
-        if actor_kind == UploadActorKind::Staff || purpose == MediaPurpose::Avatar {
-            object_key = format!("staging/{object_key}");
-        }
+        let object_key = direct_upload_object_key(
+            object_repo,
+            metadata,
+            app_id,
+            &file_id,
+            &file_category,
+            actor_kind,
+            purpose,
+        );
 
         let (transport_kind, part_size, total_parts) =
             self.direct_transport_plan(file_size, desired_part_size);
@@ -126,12 +124,6 @@ impl MediaService {
                 session_ttl,
             )
             .await?;
-
-        let mut metadata_map = metadata.metadata.clone();
-        metadata_map.insert("app_id".to_string(), app_id.to_string());
-        metadata_map
-            .entry(FILE_CATEGORY_METADATA_KEY.to_string())
-            .or_insert_with(|| file_category.clone());
 
         let session = UploadSession {
             upload_id,
@@ -160,7 +152,7 @@ impl MediaService {
             namespace: non_empty(&metadata.namespace),
             business_tag: non_empty(&metadata.business_tag),
             trace_id: non_empty(&metadata.trace_id),
-            metadata: metadata_map,
+            metadata: direct_upload_metadata(metadata, app_id, &file_category),
             status: UploadSessionStatus::Pending,
             expires_at,
             created_at: now,
@@ -169,7 +161,27 @@ impl MediaService {
             staff_commits: Default::default(),
         };
 
-        if command.is_none() {
+        self.store_direct_session(
+            ctx,
+            store,
+            object_repo,
+            session,
+            &object_key,
+            command.is_some(),
+        )
+        .await
+    }
+
+    async fn store_direct_session(
+        &self,
+        ctx: &Context,
+        store: &UploadSessionStoreRef,
+        object_repo: &ObjectRepositoryRef,
+        session: UploadSession,
+        object_key: &str,
+        staff_command: bool,
+    ) -> Result<DirectUploadSessionState> {
+        if !staff_command {
             store.create_session(&session).await?;
             return Ok(self.direct_state_from_session(&session));
         }
@@ -179,7 +191,7 @@ impl MediaService {
         // A concurrent duplicate may have opened another multipart handle for the same key.
         // Abort only that losing handle. The selected session's staging object is untouched.
         if let Some(loser) = &session.storage_upload_id {
-            object_repo.abort_multipart_upload(&object_key, loser).await?;
+            object_repo.abort_multipart_upload(object_key, loser).await?;
         }
         let existing = store.get_session(&session.upload_id).await?
             .ok_or_else(|| Self::session_not_found(&session.upload_id))?;
@@ -736,6 +748,40 @@ pub(super) const ABORT_MARK_ATTEMPTS: u32 = 3;
 pub(super) const DIRECT_COMPLETION_LEASE_SECONDS: i64 = 300;
 
 mod completion;
+
+fn direct_upload_object_key(
+    object_repo: &ObjectRepositoryRef,
+    metadata: &UploadFileSpec,
+    app_id: &str,
+    file_id: &str,
+    file_category: &str,
+    actor: UploadActorKind,
+    purpose: MediaPurpose,
+) -> String {
+    let key = object_repo.build_object_key_for(app_id, file_id, &metadata.file_name, file_category);
+    let key = if actor == UploadActorKind::User && purpose == MediaPurpose::Avatar {
+        format!("{}/{key}", crate::domain::PUBLIC_AVATAR_OBJECT_PREFIX)
+    } else {
+        key
+    };
+    if actor == UploadActorKind::Staff || purpose == MediaPurpose::Avatar {
+        format!("staging/{key}")
+    } else {
+        key
+    }
+}
+
+fn direct_upload_metadata(
+    metadata: &UploadFileSpec,
+    app_id: &str,
+    file_category: &str,
+) -> std::collections::HashMap<String, String> {
+    let mut pairs = metadata.metadata.clone();
+    pairs.insert("app_id".to_owned(), app_id.to_owned());
+    pairs.entry(FILE_CATEGORY_METADATA_KEY.to_owned())
+        .or_insert_with(|| file_category.to_owned());
+    pairs
+}
 
 fn non_empty(value: &str) -> Option<String> {
     if value.is_empty() {

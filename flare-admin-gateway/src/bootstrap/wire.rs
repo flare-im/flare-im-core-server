@@ -22,6 +22,8 @@ use flare_im_server_runtime_gateway::{
     routes::{INSPECT_SERVICE, InspectionConfig, Routes, descriptor_digest, inspection_channel},
 };
 
+use tonic::transport::Channel;
+
 use super::config::AdminGatewaySection;
 
 pub(super) const PACKAGE_SERVICE: &str = "flare.capability.v1.PluginPackageAdminService";
@@ -93,29 +95,46 @@ pub async fn router(
             max_body_size,
             service.grpc.request_timeout_secs.map(Duration::from_secs),
         );
-    let budget = Budget::new(
-        "package_uploads",
-        BudgetConfig {
-            max_in_flight: 8,
-            requests_per_second: 16,
-            burst: 16,
-            failure_threshold: 5,
-            open_for: Duration::from_secs(2),
+    let (mut upstreams, inspected) = connect_upstreams(service, registry, channels).await?;
+    let request_timeout_secs = service
+        .grpc
+        .request_timeout_secs
+        .unwrap_or_else(|| GatewayScope::Admin.default_request_timeout_secs());
+    let inspection = inspection_channel(
+        &catalog,
+        InspectionConfig {
+            service: "flare-admin-gateway",
+            listen: address,
+            request_timeout_secs,
+            max_body_size: max_body_size as u64,
+            issuer_count: u32::try_from(service.issuers.len()).unwrap_or(u32::MAX),
         },
+        inspected,
+        verifier,
+    );
+    upstreams.insert(INSPECT_SERVICE.to_owned(), inspection);
+    let gateway = Gateway::new(
+        catalog,
+        HashMap::from([(
+            Audience::Staff,
+            AudienceConfig {
+                auth: Arc::new(auth),
+                signer,
+                upstreams,
+                budgets: management_budgets()?,
+            },
+        )]),
+        vec![],
     )
     .map_err(|error| invalid_config(error.to_string()))?;
-    let plugin_admin_budget = Budget::new(
-        "plugin_admin",
-        BudgetConfig {
-            max_in_flight: 64,
-            requests_per_second: 128,
-            burst: 64,
-            failure_threshold: 5,
-            open_for: Duration::from_secs(2),
-        },
-    )
-    .map_err(|error| invalid_config(error.to_string()))?;
+    Ok(gateway.router())
+}
 
+async fn connect_upstreams(
+    service: &AdminGatewaySection,
+    registry: &Registry,
+    channels: &GrpcChannelResolver,
+) -> Result<(HashMap<String, Channel>, Vec<GatewayUpstream>)> {
     let downstream = capability_downstream(registry);
     let authority = if registry.static_mode() {
         &downstream.static_fallback
@@ -193,73 +212,33 @@ pub async fn router(
             request_timeout_secs,
         });
     }
-    let inspection = inspection_channel(
-        &catalog,
-        InspectionConfig {
-            service: "flare-admin-gateway",
-            listen: address,
-            request_timeout_secs,
-            max_body_size: max_body_size as u64,
-            issuer_count: u32::try_from(service.issuers.len()).unwrap_or(u32::MAX),
-        },
-        inspected,
-        verifier,
-    );
-    upstreams.insert(INSPECT_SERVICE.to_owned(), inspection);
-    let inspection_budget = Budget::new(
-        "inspection",
-        BudgetConfig {
-            max_in_flight: 8,
-            requests_per_second: 16,
-            burst: 16,
-            failure_threshold: 5,
-            open_for: Duration::from_secs(2),
-        },
-    )
-    .map_err(|error| invalid_config(error.to_string()))?;
-    let management_reads = Budget::new(
-        "management_reads",
-        BudgetConfig {
-            max_in_flight: 64,
-            requests_per_second: 128,
-            burst: 64,
-            failure_threshold: 5,
-            open_for: Duration::from_secs(2),
-        },
-    )
-    .map_err(|error| invalid_config(error.to_string()))?;
-    let management_commands = Budget::new(
-        "management_commands",
-        BudgetConfig {
-            max_in_flight: 16,
-            requests_per_second: 32,
-            burst: 32,
-            failure_threshold: 5,
-            open_for: Duration::from_secs(2),
-        },
-    )
-    .map_err(|error| invalid_config(error.to_string()))?;
-    let gateway = Gateway::new(
-        catalog,
-        HashMap::from([(
-            Audience::Staff,
-            AudienceConfig {
-                auth: Arc::new(auth),
-                signer,
-                upstreams,
-                budgets: HashMap::from([
-                    ("package_uploads".to_owned(), budget),
-                    ("plugin_admin".to_owned(), plugin_admin_budget),
-                    ("inspection".to_owned(), inspection_budget),
-                    ("management_reads".to_owned(), management_reads),
-                    ("management_commands".to_owned(), management_commands),
-                ]),
+    Ok((upstreams, inspected))
+}
+
+fn management_budgets() -> Result<HashMap<String, Budget>> {
+    [
+        ("package_uploads", 8, 16, 16),
+        ("plugin_admin", 64, 128, 64),
+        ("inspection", 8, 16, 16),
+        ("management_reads", 64, 128, 64),
+        ("management_commands", 16, 32, 32),
+    ]
+    .into_iter()
+    .map(|(name, max_in_flight, requests_per_second, burst)| {
+        Budget::new(
+            name,
+            BudgetConfig {
+                max_in_flight,
+                requests_per_second,
+                burst,
+                failure_threshold: 5,
+                open_for: Duration::from_secs(2),
             },
-        )]),
-        vec![],
-    )
-    .map_err(|error| invalid_config(error.to_string()))?;
-    Ok(gateway.router())
+        )
+        .map(|budget| (name.to_owned(), budget))
+        .map_err(|error| invalid_config(error.to_string()))
+    })
+    .collect()
 }
 
 #[cfg(test)]

@@ -1183,24 +1183,14 @@ pub(crate) async fn initialize(
             .with_notices(notices.clone())
             .with_reconcile_signal(plugin_reconciler.as_ref().map(|worker| worker.signal()))
     });
-    // 在线构建分布：网关每 30s 写进 token_store Redis，这里汇总；鉴权与投影接收端相同。
-    let client_build_stats = connection_build_stats(config)?.map(|source| {
-        crate::interface::grpc::ClientBuildStatsGrpcServer::new(source, control_verifier.clone())
-    });
-    use flare_im_core_service_kit::staff_context::{management_rpc_layer, management_rpc_verifier};
-    let management_keys = internal_ctx::internal_ctx_verifier(section, "Capability management")?
-        .map(|verifier| verifier.key_set().clone())
-        .unwrap_or_else(flare_im_server_runtime::KeySet::empty);
-    let registry_management_context = management_rpc_layer(
-        "flare.capability.v1.PluginRegistryAdminService", management_rpc_verifier(management_keys.clone()),
-    )?;
-    let hook_management_context = management_rpc_layer(
-        "flare.capability.v1.HookManagementService", management_rpc_verifier(management_keys.clone()),
-    )?;
-    let hook_management = HookManagementGrpcServer::new(hook.hook_governance.clone(), hook_config_repository.clone());
-    let capability_admin_context = management_rpc_layer(
-        "flare.capability.v1.CapabilityAdminService", management_rpc_verifier(management_keys),
-    )?;
+    let client_build_stats = build_client_stats_service(config, control_verifier.clone())?;
+    let ManagementLayers {
+        capability: capability_admin_context,
+        hooks: hook_management_context,
+        registry: registry_management_context,
+    } = management_layers(section)?;
+    let hook_management =
+        HookManagementGrpcServer::new(hook.hook_governance.clone(), hook_config_repository.clone());
     let capability_admin = CapabilityAdminGrpcServer::new(
         Arc::clone(&capability_policy),
         app_projection_repository,
@@ -1214,12 +1204,8 @@ pub(crate) async fn initialize(
 
     let app_notice = app_notice_service(config, notices.clone())?;
 
-    let extension_router = crate::interface::grpc::ExtensionPluginRouter::new(
-        capability_registry.extension_operations().await,
-    );
-    // ExtensionPlugin.Call 只认 Cell 签名的上下文；没有公钥集时只回答健康检查。
-    let extension_verifier = internal_ctx::internal_ctx_verifier(section, "ExtensionPlugin")?;
-
+    let (extension_router, extension_verifier) =
+        build_extension_router(&capability_registry, section).await?;
     let plugin_resource_bridge = resource_bridge::compose(
         &plugin_routes,
         &capability_policy,
@@ -1262,6 +1248,47 @@ pub(crate) async fn initialize(
         entity_lifecycle_worker,
         app_notice_relay,
         plugin_reconciler,
+    })
+}
+
+fn build_client_stats_service(
+    config: &CapabilityConfig,
+    control_verifier: Option<flare_im_core_service_kit::control_auth::ControlTicketVerifier>,
+) -> Result<Option<crate::interface::grpc::ClientBuildStatsGrpcServer>> {
+    Ok(connection_build_stats(config)?.map(|source| {
+        crate::interface::grpc::ClientBuildStatsGrpcServer::new(source, control_verifier)
+    }))
+}
+
+async fn build_extension_router(
+    registry: &crate::infrastructure::adapters::capability::CapabilityExtensionRegistry,
+    section: &CapabilitySection,
+) -> Result<(
+    crate::interface::grpc::ExtensionPluginRouter,
+    Option<flare_im_server_runtime::SignedContextVerifier>,
+)> {
+    let router =
+        crate::interface::grpc::ExtensionPluginRouter::new(registry.extension_operations().await);
+    let verifier = internal_ctx::internal_ctx_verifier(section, "ExtensionPlugin")?;
+    Ok((router, verifier))
+}
+
+struct ManagementLayers {
+    capability: flare_im_core_service_kit::staff_context::RpcContextLayer,
+    hooks: flare_im_core_service_kit::staff_context::RpcContextLayer,
+    registry: flare_im_core_service_kit::staff_context::RpcContextLayer,
+}
+
+fn management_layers(section: &CapabilitySection) -> Result<ManagementLayers> {
+    use flare_im_core_service_kit::staff_context::{management_rpc_layer, management_rpc_verifier};
+    let keys = internal_ctx::internal_ctx_verifier(section, "Capability management")?
+        .map(|verifier| verifier.key_set().clone())
+        .unwrap_or_else(flare_im_server_runtime::KeySet::empty);
+    let layer = |name| management_rpc_layer(name, management_rpc_verifier(keys.clone()));
+    Ok(ManagementLayers {
+        capability: layer("flare.capability.v1.CapabilityAdminService")?,
+        hooks: layer("flare.capability.v1.HookManagementService")?,
+        registry: layer("flare.capability.v1.PluginRegistryAdminService")?,
     })
 }
 

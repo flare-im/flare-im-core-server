@@ -161,13 +161,7 @@ pub async fn initialize(
 
     // 6. 构建 OnlineService Handler（interface::grpc，仅编排 application handlers）
     let (control_verifier, identity_verifier) = load_rpc_verifiers(&online_config.service)?;
-    use flare_im_core_service_kit::staff_context::{management_rpc_layer, management_rpc_verifier};
-    let management_keys = identity_verifier.as_ref()
-        .map(|verifier| verifier.key_set().clone())
-        .unwrap_or_else(flare_im_server_runtime::KeySet::empty);
-    let admin_context = management_rpc_layer(
-        "flare.signaling.online.v1.OnlineAdminService", management_rpc_verifier(management_keys),
-    )?;
+    let admin_context = management_context(identity_verifier.as_ref())?;
     let online_handler = OnlineHandler::new(
         command_handler,
         query_handler,
@@ -191,6 +185,20 @@ pub async fn initialize(
         revocation_dispatcher,
         command_delivery,
     })
+}
+
+fn management_context(
+    verifier: Option<&SignedContextVerifier>,
+) -> Result<flare_im_core_service_kit::staff_context::RpcContextLayer> {
+    use flare_im_core_service_kit::staff_context::{management_rpc_layer, management_rpc_verifier};
+
+    let keys = verifier
+        .map(|verifier| verifier.key_set().clone())
+        .unwrap_or_else(flare_im_server_runtime::KeySet::empty);
+    management_rpc_layer(
+        "flare.signaling.online.v1.OnlineAdminService",
+        management_rpc_verifier(keys),
+    )
 }
 
 /// 命令投递所需：会话仓储、命令侧库与审计副作用（没配命令侧库时为空）。
