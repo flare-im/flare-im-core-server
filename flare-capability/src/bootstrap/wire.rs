@@ -1222,11 +1222,12 @@ pub(crate) async fn initialize(
         config.plugin_events.as_ref(),
     )
     .await?;
+    let application_tokens =
+        super::build_application_tokens(config, db_pool.clone(), control_verifier)?;
     let audit_delivery = audit_delivery(db_pool, config.audit_nats_url.as_deref()).await?;
     Ok(ApplicationContext {
         plugin_resource_bridge,
         plugin_message_events,
-    let app_token_store = db_pool.clone();
         audit_delivery,
         hook_governance: hook.hook_governance,
         plugin_routes,
@@ -1242,7 +1243,7 @@ pub(crate) async fn initialize(
         realtime,
         capability_admin,
         gateway_credentials,
-        application_tokens: super::build_application_tokens(config, app_token_store, control_verifier)?,
+        application_tokens,
         capability_admin_context,
         hook_management,
         hook_management_context,
@@ -1254,10 +1255,6 @@ pub(crate) async fn initialize(
     })
 }
 
-fn build_client_stats_service(
-    config: &CapabilityConfig,
-    control_verifier: Option<flare_im_core_service_kit::control_auth::ControlTicketVerifier>,
-) -> Result<Option<crate::interface::grpc::ClientBuildStatsGrpcServer>> {
 fn gateway_credentials(
     pool: Option<Arc<sqlx::PgPool>>,
     verifier: Option<flare_im_core_service_kit::control_auth::ControlTicketVerifier>,
@@ -1267,6 +1264,10 @@ fn gateway_credentials(
     pool.map(|pool| GatewayCredentials::new(Arc::new(PostgresGatewayCredentialReader(pool)), verifier))
 }
 
+fn build_client_stats_service(
+    config: &CapabilityConfig,
+    control_verifier: Option<flare_im_core_service_kit::control_auth::ControlTicketVerifier>,
+) -> Result<Option<crate::interface::grpc::ClientBuildStatsGrpcServer>> {
     Ok(connection_build_stats(config)?.map(|source| {
         crate::interface::grpc::ClientBuildStatsGrpcServer::new(source, control_verifier)
     }))
