@@ -294,20 +294,16 @@ FLARE_CORE__SERVICES__SIGNALING_GATEWAY__APP_POLICY = "strict"
 name = "admin-gateway"
 command = "/usr/local/bin/flare-admin-gateway"
 args = ["--config", "/etc/flare/config"]
-# Started only when the deployment enables the Core admin surface (the staff gateway admin
-# partition is its only caller).
+# Optional private management listener. HTTP assertions and downstream RPCs use
+# independently configured signing keys.
 enabled_if_env = "FLARE_CORE_ADMIN_GATEWAY_ENABLED"
-# Verifies the Staff context the staff gateway signs (Cell key set, Staff
-# pinned to kid=gateway); re-signs the verified staff as kid=admin-gateway for Media. The ops
-# read route needs observability.ops_read_token; the reference is set here only, because every
-# child resolves the observability section.
 inherit_env = [
-  "FLARE_CORE_INTERNAL_CTX_PUBLIC_KEY", "FLARE_CORE_INTERNAL_CTX_PUBLIC_KEYS", "FLARE_CORE_INTERNAL_CTX_PRIVATE_KEY",
+  "FLARE_CORE_INTERNAL_CTX_PUBLIC_KEY", "FLARE_CORE_INTERNAL_CTX_PUBLIC_KEYS",
   "FLARE_CORE_AUDIT_NATS_URL",
-  "FLARE_CORE_OPS_READ_TOKEN",
+  "FLARE_CORE_OPS_READ_TOKEN", "FLARE_CORE_ADMIN_RPC_PRIVATE_KEY", "FLARE_CORE_ADMIN_HTTP_ISSUER_PUBLIC_KEY",
 ]
 required_env = [
-  "FLARE_CORE_INTERNAL_CTX_PUBLIC_KEY", "FLARE_CORE_INTERNAL_CTX_PRIVATE_KEY", "FLARE_CORE_OPS_READ_TOKEN",
+  "FLARE_CORE_INTERNAL_CTX_PUBLIC_KEY", "FLARE_CORE_ADMIN_RPC_PRIVATE_KEY", "FLARE_CORE_OPS_READ_TOKEN",
 ]
 tcp_health = "127.0.0.1:50051"
 [services.environment]

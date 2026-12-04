@@ -3,11 +3,11 @@ use std::{collections::HashMap, sync::Arc, time::Duration};
 use axum::Router;
 use flare_grpc_proto::{
     CORE_MANAGEMENT_HTTP_AUDIENCE, CORE_MANAGEMENT_HTTP_PURPOSE, FILE_DESCRIPTOR_SET,
-    flare::gateway::v1::route::Audience,
+    flare::gateway::v1::{GatewayUpstream, route::Audience},
 };
 use flare_im_core_service_kit::{
     discovery::{GrpcChannelResolver, RegistryView},
-    gateway::capability_downstream,
+    gateway::{GatewayScope, capability_downstream},
 };
 use flare_im_server_runtime::{
     SignedContextSigner,
@@ -19,7 +19,7 @@ use flare_im_server_runtime_gateway::{
     AudienceConfig, Gateway,
     admission::{Budget, BudgetConfig},
     auth::{Issuer, SignedStaffProvider},
-    routes::{Routes, descriptor_digest},
+    routes::{INSPECT_SERVICE, InspectionConfig, Routes, descriptor_digest, inspection_channel},
 };
 
 use super::config::AdminGatewaySection;
@@ -28,8 +28,13 @@ pub(super) const PACKAGE_SERVICE: &str = "flare.capability.v1.PluginPackageAdmin
 const PLUGIN_INVOCATION_ADMIN_SERVICE: &str = "flare.capability.v1.PluginInvocationAdminService";
 
 pub(crate) fn management_routes() -> anyhow::Result<Routes> {
-    Routes::load(FILE_DESCRIPTOR_SET, descriptor_digest(FILE_DESCRIPTOR_SET))
-        .map(|routes| routes.for_services(&[PACKAGE_SERVICE, PLUGIN_INVOCATION_ADMIN_SERVICE]))
+    Routes::load(FILE_DESCRIPTOR_SET, descriptor_digest(FILE_DESCRIPTOR_SET)).map(|routes| {
+        routes.for_services(&[
+            PACKAGE_SERVICE,
+            PLUGIN_INVOCATION_ADMIN_SERVICE,
+            INSPECT_SERVICE,
+        ])
+    })
 }
 
 fn invalid_config(message: impl Into<String>) -> flare_im_server_runtime::error::FlareError {
@@ -40,30 +45,27 @@ pub(super) async fn router(
     service: &AdminGatewaySection,
     registry: &Registry,
     channels: &GrpcChannelResolver,
-) -> Result<Option<Router>> {
-    let auth = if service.issuers.is_empty() {
-        return Ok(None);
-    } else {
-        SignedStaffProvider::new(
-            service.issuers.iter().map(|issuer| Issuer {
-                kid: issuer.kid.clone(),
-                public_key: issuer.public_key.expose().to_owned(),
-                permission_prefixes: issuer.permission_prefixes.clone(),
-                apps: issuer.apps.clone(),
-                deployment_scope: issuer.deployment_scope,
-            }),
-            CORE_MANAGEMENT_HTTP_AUDIENCE,
-            CORE_MANAGEMENT_HTTP_PURPOSE,
-        )
-        .map_err(|error| invalid_config(format!("invalid admin issuer registry: {error}")))?
-    };
+    address: std::net::SocketAddr,
+) -> Result<Router> {
+    let auth = SignedStaffProvider::new(
+        service.issuers.iter().map(|issuer| Issuer {
+            kid: issuer.kid.clone(),
+            public_key: issuer.public_key.expose().to_owned(),
+            permission_prefixes: issuer.permission_prefixes.clone(),
+            apps: issuer.apps.clone(),
+            deployment_scope: issuer.deployment_scope,
+        }),
+        CORE_MANAGEMENT_HTTP_AUDIENCE,
+        CORE_MANAGEMENT_HTTP_PURPOSE,
+    )
+    .map_err(|error| invalid_config(format!("invalid admin issuer registry: {error}")))?;
     let private_key = service
         .rpc_signing_key
         .as_ref()
         .ok_or_else(|| invalid_config("admin gateway rpc_signing_key is required"))?;
-    let signer = SignedContextSigner::from_private_key(private_key.expose())
-        .and_then(|signer| signer.with_kid(kid::ADMIN_GATEWAY))
-        .map_err(|_| invalid_config("invalid admin gateway rpc_signing_key"))?;
+    let (signer, verifier) =
+        SignedContextSigner::local_pair(private_key.expose(), kid::ADMIN_GATEWAY)
+            .map_err(|_| invalid_config("invalid admin gateway rpc_signing_key"))?;
     let catalog = management_routes().map_err(|error| invalid_config(error.to_string()))?;
     let budget = Budget::new(
         "package_uploads",
@@ -95,6 +97,42 @@ pub(super) async fn router(
         &downstream.service_url
     };
     let channel = channels.resolve(authority).await.map_err(invalid_config)?;
+    let request_timeout_secs = service
+        .grpc
+        .request_timeout_secs
+        .unwrap_or_else(|| GatewayScope::Admin.default_request_timeout_secs());
+    let inspection = inspection_channel(
+        &catalog,
+        InspectionConfig {
+            service: "flare-admin-gateway",
+            listen: address,
+            request_timeout_secs,
+            max_body_size: service
+                .max_body_size
+                .unwrap_or_else(|| GatewayScope::Admin.default_max_body_size())
+                as u64,
+            issuer_count: u32::try_from(service.issuers.len()).unwrap_or(u32::MAX),
+        },
+        [GatewayUpstream {
+            name: "capability".to_owned(),
+            route: downstream.service_url.clone(),
+            static_fallback: Some(downstream.static_fallback.clone()),
+            connect_timeout_secs: service.grpc.connect_timeout_secs,
+            request_timeout_secs,
+        }],
+        verifier,
+    );
+    let inspection_budget = Budget::new(
+        "inspection",
+        BudgetConfig {
+            max_in_flight: 8,
+            requests_per_second: 16,
+            burst: 16,
+            failure_threshold: 5,
+            open_for: Duration::from_secs(2),
+        },
+    )
+    .map_err(|error| invalid_config(error.to_string()))?;
     let gateway = Gateway::new(
         catalog,
         HashMap::from([(
@@ -105,17 +143,19 @@ pub(super) async fn router(
                 upstreams: HashMap::from([
                     (PACKAGE_SERVICE.to_owned(), channel.clone()),
                     (PLUGIN_INVOCATION_ADMIN_SERVICE.to_owned(), channel),
+                    (INSPECT_SERVICE.to_owned(), inspection),
                 ]),
                 budgets: HashMap::from([
                     ("package_uploads".to_owned(), budget),
                     ("plugin_admin".to_owned(), plugin_admin_budget),
+                    ("inspection".to_owned(), inspection_budget),
                 ]),
             },
         )]),
         vec![],
     )
     .map_err(|error| invalid_config(error.to_string()))?;
-    Ok(Some(gateway.router()))
+    Ok(gateway.router())
 }
 
 #[cfg(test)]
@@ -278,7 +318,7 @@ rpc_signing_key = "env:PRIVATE_KEY"
 [[services.admin_gateway.issuers]]
 kid = "test"
 public_key = "env:PUBLIC_KEY"
-permission_prefixes = ["core:plugins:"]
+permission_prefixes = ["core:plugins:", "core:gateway:"]
 apps = ["*"]
 deployment_scope = true
 [[services.admin_gateway.issuers]]
@@ -316,9 +356,8 @@ deployment_scope = false
                 Router::new().route("/test", axum::routing::get(|| async {})),
             )
             .fallback_service(
-                router(&service, registry, &channels)
+                router(&service, registry, &channels, address)
                     .await
-                    .unwrap()
                     .unwrap(),
             );
         let issuer = SignedContextSigner::from_private_key(&private)
@@ -361,6 +400,7 @@ deployment_scope = false
                 "CORE_PLUGIN_PACKAGE_REGISTRATION_UNAVAILABLE"
             );
         }
+        verify_inspection(&app, &issuer).await;
         let plugin_signer = SignedContextSigner::from_private_key(
             &plugin_key.to_pkcs8_pem(Default::default()).unwrap(),
         )
@@ -413,5 +453,69 @@ deployment_scope = false
                 .as_u16(),
             403
         );
+    }
+
+    async fn verify_inspection(app: &Router, issuer: &SignedContextSigner) {
+        let identity =
+            SignedContextIdentity::new(SignedActorType::Staff, "operator", "acme", "req-inspect")
+                .with_staff_grant(Some("tenant".into()), Some("core:gateway:read".into()), 1);
+        let routes = management_routes().unwrap();
+        let paths: Vec<_> = routes
+            .bindings()
+            .iter()
+            .filter(|route| route.rpc.parent_service().full_name() == INSPECT_SERVICE)
+            .collect();
+        assert_eq!(paths.len(), 6);
+        for route in paths {
+            let token = issuer
+                .sign_http(&identity, route.method.as_str(), &route.path)
+                .unwrap();
+            let request = |token: Option<&str>| {
+                let mut req = axum::http::Request::get(&route.path).header("x-app-id", "injected");
+                if let Some(token) = token {
+                    req = req.header("x-flare-ctx", token);
+                }
+                req.body(Body::empty()).unwrap()
+            };
+            assert_eq!(
+                app.clone()
+                    .oneshot(request(None))
+                    .await
+                    .unwrap()
+                    .status()
+                    .as_u16(),
+                401
+            );
+            if route.rpc.name() == "CheckAuth" {
+                let other_target = issuer.sign_http(&identity, "POST", &route.path).unwrap();
+                assert_eq!(
+                    app.clone()
+                        .oneshot(request(Some(&other_target)))
+                        .await
+                        .unwrap()
+                        .status()
+                        .as_u16(),
+                    401
+                );
+            }
+            let response = app.clone().oneshot(request(Some(&token))).await.unwrap();
+            assert_eq!(response.status().as_u16(), 200, "{}", route.path);
+            let body = to_bytes(response.into_body(), 16 * 1024).await.unwrap();
+            let body: serde_json::Value = serde_json::from_slice(&body).unwrap();
+            assert_eq!(body["code"], 0);
+            if route.rpc.name() == "CheckAuth" {
+                assert_eq!(body["data"]["app_id"], "acme");
+                assert_eq!(body["data"]["request_id"], "req-inspect");
+            }
+            if route.rpc.name() == "GetConfig" {
+                assert_eq!(body["data"]["auth"]["issuer_count"], 2);
+                assert_eq!(body["data"]["grpc"]["upstreams"][0]["name"], "capability");
+                assert!(
+                    body["data"]["grpc"]["upstreams"][0]
+                        .get("static_fallback")
+                        .is_none()
+                );
+            }
+        }
     }
 }

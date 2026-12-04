@@ -20,14 +20,12 @@ GET /api/v1/admin/app/runtime 500 Capability downstream failed (ADMIN_APP_RUNTIM
 GET /api/v1/admin/app/runtime 502 Capability downstream refused the forwarded staff context as unauthenticated, a deployment error (ADMIN_UPSTREAM_REJECTED_ASSERTION)
 GET /api/v1/admin/app/runtime 503 Capability downstream is disabled (ADMIN_CAPABILITY_DISABLED) or unavailable (ADMIN_UPSTREAM_UNAVAILABLE)
 GET /api/v1/admin/app/runtime 504 Capability downstream did not answer in time (ADMIN_UPSTREAM_TIMEOUT)
-GET /api/v1/admin/auth/check 200 Staff context is valid for core:gateway:read; echoes what it signs
-GET /api/v1/admin/auth/check 400 ADMIN_AUDIT_HEADER_TOO_LONG: x-audit-reason is longer than 512 bytes once percent-decoded or 1536 bytes as sent, or x-request-id or idempotency-key is longer than 128 bytes (checked on reads too). ADMIN_AUDIT_REASON_INVALID: x-audit-reason is repeated, is not percent-encoded UTF-8, or holds a control, format (bidirectional, zero-width) or separator character once decoded (checked on reads too)
-GET /api/v1/admin/auth/check 401 Staff context is missing or invalid
-GET /api/v1/admin/auth/check 403 Signed permission is not core:gateway:read (ADMIN_PERMISSION_DENIED)
-GET /api/v1/admin/capabilities 200 Admin API capabilities
-GET /api/v1/admin/capabilities 400 ADMIN_AUDIT_HEADER_TOO_LONG: x-audit-reason is longer than 512 bytes once percent-decoded or 1536 bytes as sent, or x-request-id or idempotency-key is longer than 128 bytes (checked on reads too). ADMIN_AUDIT_REASON_INVALID: x-audit-reason is repeated, is not percent-encoded UTF-8, or holds a control, format (bidirectional, zero-width) or separator character once decoded (checked on reads too)
-GET /api/v1/admin/capabilities 401 Token is missing or invalid
-GET /api/v1/admin/capabilities 403 Admin scope or admin context is missing
+GET /api/v1/admin/auth/check 200 Success
+GET /api/v1/admin/auth/check 304 Not modified
+GET /api/v1/admin/auth/check default Gateway or service error
+GET /api/v1/admin/capabilities 200 Success
+GET /api/v1/admin/capabilities 304 Not modified
+GET /api/v1/admin/capabilities default Gateway or service error
 GET /api/v1/admin/capabilities/app 200 Capability switches set for the staff application
 GET /api/v1/admin/capabilities/app 400 Capability refused the request (BAD_REQUEST). ADMIN_AUDIT_HEADER_TOO_LONG: x-audit-reason is longer than 512 bytes once percent-decoded or 1536 bytes as sent, or x-request-id or idempotency-key is longer than 128 bytes (checked on reads too). ADMIN_AUDIT_REASON_INVALID: x-audit-reason is repeated, is not percent-encoded UTF-8, or holds a control, format (bidirectional, zero-width) or separator character once decoded (checked on reads too)
 GET /api/v1/admin/capabilities/app 401 Staff context is missing or invalid
@@ -70,22 +68,18 @@ GET /api/v1/admin/conversations/{conversation_id}/participants 500 Conversation 
 GET /api/v1/admin/conversations/{conversation_id}/participants 502 Conversation service refused the forwarded staff context as unauthenticated, a deployment error (ADMIN_UPSTREAM_REJECTED_ASSERTION)
 GET /api/v1/admin/conversations/{conversation_id}/participants 503 Conversation service is unavailable (ADMIN_UPSTREAM_UNAVAILABLE)
 GET /api/v1/admin/conversations/{conversation_id}/participants 504 Conversation service did not answer in time (ADMIN_UPSTREAM_TIMEOUT)
-GET /api/v1/admin/gateway/config 200 Redacted gateway configuration snapshot
-GET /api/v1/admin/gateway/config 400 ADMIN_AUDIT_HEADER_TOO_LONG: x-audit-reason is longer than 512 bytes once percent-decoded or 1536 bytes as sent, or x-request-id or idempotency-key is longer than 128 bytes (checked on reads too). ADMIN_AUDIT_REASON_INVALID: x-audit-reason is repeated, is not percent-encoded UTF-8, or holds a control, format (bidirectional, zero-width) or separator character once decoded (checked on reads too)
-GET /api/v1/admin/gateway/config 401 Token is missing or invalid
-GET /api/v1/admin/gateway/config 403 Admin scope or admin context is missing
-GET /api/v1/admin/gateway/health 200 Gateway management health
-GET /api/v1/admin/gateway/health 400 ADMIN_AUDIT_HEADER_TOO_LONG: x-audit-reason is longer than 512 bytes once percent-decoded or 1536 bytes as sent, or x-request-id or idempotency-key is longer than 128 bytes (checked on reads too). ADMIN_AUDIT_REASON_INVALID: x-audit-reason is repeated, is not percent-encoded UTF-8, or holds a control, format (bidirectional, zero-width) or separator character once decoded (checked on reads too)
-GET /api/v1/admin/gateway/health 401 Token is missing or invalid
-GET /api/v1/admin/gateway/health 403 Admin scope or admin context is missing
-GET /api/v1/admin/gateway/routes 200 Gateway route inventory
-GET /api/v1/admin/gateway/routes 400 ADMIN_AUDIT_HEADER_TOO_LONG: x-audit-reason is longer than 512 bytes once percent-decoded or 1536 bytes as sent, or x-request-id or idempotency-key is longer than 128 bytes (checked on reads too). ADMIN_AUDIT_REASON_INVALID: x-audit-reason is repeated, is not percent-encoded UTF-8, or holds a control, format (bidirectional, zero-width) or separator character once decoded (checked on reads too)
-GET /api/v1/admin/gateway/routes 401 Token is missing or invalid
-GET /api/v1/admin/gateway/routes 403 Admin scope or admin context is missing
-GET /api/v1/admin/gateway/upstreams 200 Configured downstream gRPC upstreams
-GET /api/v1/admin/gateway/upstreams 400 ADMIN_AUDIT_HEADER_TOO_LONG: x-audit-reason is longer than 512 bytes once percent-decoded or 1536 bytes as sent, or x-request-id or idempotency-key is longer than 128 bytes (checked on reads too). ADMIN_AUDIT_REASON_INVALID: x-audit-reason is repeated, is not percent-encoded UTF-8, or holds a control, format (bidirectional, zero-width) or separator character once decoded (checked on reads too)
-GET /api/v1/admin/gateway/upstreams 401 Token is missing or invalid
-GET /api/v1/admin/gateway/upstreams 403 Admin scope or admin context is missing
+GET /api/v1/admin/gateway/config 200 Success
+GET /api/v1/admin/gateway/config 304 Not modified
+GET /api/v1/admin/gateway/config default Gateway or service error
+GET /api/v1/admin/gateway/health 200 Success
+GET /api/v1/admin/gateway/health 304 Not modified
+GET /api/v1/admin/gateway/health default Gateway or service error
+GET /api/v1/admin/gateway/routes 200 Success
+GET /api/v1/admin/gateway/routes 304 Not modified
+GET /api/v1/admin/gateway/routes default Gateway or service error
+GET /api/v1/admin/gateway/upstreams 200 Success
+GET /api/v1/admin/gateway/upstreams 304 Not modified
+GET /api/v1/admin/gateway/upstreams default Gateway or service error
 GET /api/v1/admin/hooks 200 Hook configurations of the staff application
 GET /api/v1/admin/hooks 400 Limit below 1 (ADMIN_PAGE_LIMIT_INVALID), or Capability refused an argument (BAD_REQUEST). ADMIN_INVALID_QUERY: a query parameter is missing or of the wrong type. ADMIN_AUDIT_HEADER_TOO_LONG: x-audit-reason is longer than 512 bytes once percent-decoded or 1536 bytes as sent, or x-request-id or idempotency-key is longer than 128 bytes (checked on reads too). ADMIN_AUDIT_REASON_INVALID: x-audit-reason is repeated, is not percent-encoded UTF-8, or holds a control, format (bidirectional, zero-width) or separator character once decoded (checked on reads too)
 GET /api/v1/admin/hooks 401 Staff context is missing or invalid

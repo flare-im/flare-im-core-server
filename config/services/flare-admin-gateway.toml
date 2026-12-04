@@ -1,8 +1,7 @@
 # Admin Gateway（内网管理 API 入口）私有段。不提供管理后台页面；生产部署在内网、VPN、mTLS 或
 # service mesh policy 后面，不向公网发布端口。
 #
-# 管理请求只接受网关 admin 分区签的 Staff `x-flare-ctx`（EdDSA，Cell 公钥集，Staff 钉死 kid=gateway，
-# 权限码按共享路由表 core_admin::ROUTES 核对）；无 HMAC、平台断言或 api-gateway 用户令牌回退。
+# 管理自检与插件路由按下方注册表验证签名中的 HTTP 方法、路径、应用和权限。
 # 下游（Media、Conversation、Online、Storage Reader、Push Proxy、可选的 Capability）一律按服务发现连接，
 # registry.mode = "static" 时与发现失败时取 base.toml 的地址簿 [registry.static.core]。
 
@@ -18,7 +17,7 @@ ctx_public_key = "env:FLARE_CORE_INTERNAL_CTX_PUBLIC_KEY"
 # capability = false   # 关掉应用运行时、能力、插件、Hook 治理这条下游，这些路由回 503
 
 # Per deployment: configure trusted external HTTP signers and the separate downstream signing key.
-# rpc_signing_key = "env:FLARE_CORE_INTERNAL_CTX_PRIVATE_KEY"
+# rpc_signing_key = "env:FLARE_CORE_ADMIN_RPC_PRIVATE_KEY"
 # [[services.admin_gateway.issuers]]
 # kid = "operator-gateway"
 # public_key = "file:/etc/flare/operator-gateway.pem"

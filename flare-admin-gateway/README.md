@@ -20,15 +20,11 @@ Operators build their own console and manage staff identities, roles, and approv
 
 For production deployment, it is recommended to place `flare-admin-gateway` behind an internal network, VPN, mTLS, or a service mesh policy, and not share the public exposure surface with the public gateway.
 
-## Current endpoints
+## Management endpoints
+
+The gateway publishes its OpenAPI document at `/api-doc/openapi.json`. The six inspection operations are declared by `flare.gateway.v1.GatewayInspectService`. `GET /api/v1/admin/gateway/routes` returns the descriptor-backed routes and the descriptor digest.
 
 ```http
-GET  /api/v1/admin/auth/check
-GET  /api/v1/admin/capabilities
-GET  /api/v1/admin/gateway/health
-GET  /api/v1/admin/gateway/upstreams
-GET  /api/v1/admin/gateway/routes
-GET  /api/v1/admin/gateway/config
 POST /api/v1/admin/messages/query
 GET  /api/v1/admin/messages/{message_id}
 GET  /api/v1/admin/messages/{message_id}/events
@@ -91,7 +87,7 @@ POST /api/v1/admin/medias/cleanup-orphaned-assets
 POST /api/v1/admin/medias/object-acl
 ```
 
-The conversation, session, kick, app runtime, capability, plugin, hook and media routes are described in [docs/admin-api.md](../docs/admin-api.md). The route set is the shared Core admin route table `core_admin::ROUTES`; a test keeps this list equal to the OpenAPI document and to that table.
+The conversation, session, kick, app runtime, capability, plugin, hook and media routes are described in [docs/admin-api.md](../docs/admin-api.md).
 
 Locally it listens on `0.0.0.0:50051` by default, and its configuration file is `config/services/flare-admin-gateway.toml`.
 

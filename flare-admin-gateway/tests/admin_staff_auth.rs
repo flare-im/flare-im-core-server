@@ -209,29 +209,3 @@ async fn a_single_key_deployment_verifies_the_gateway_kid_with_its_only_key() {
     assert_eq!(reason(&body), "ADMIN_STAFF_CONTEXT_INVALID");
     assert_eq!(recorder.calls().len(), 1);
 }
-
-#[tokio::test]
-async fn auth_check_echoes_the_signed_staff_grant() {
-    let h = harness(true).await;
-    let token = h.gateway.token_for("GET", "/api/v1/admin/auth/check");
-    let (status, body) = send(
-        &h.router,
-        request(
-            "GET",
-            "/api/v1/admin/auth/check",
-            Some(&token),
-            &[("x-app-id", OTHER_APP), ("x-actor-id", "attacker")],
-        ),
-    )
-    .await;
-    assert_eq!(status, StatusCode::OK, "{body}");
-    let data = &body["data"];
-    assert_eq!(data["user_id"], EMPLOYEE);
-    assert_eq!(data["actor_id"], EMPLOYEE);
-    assert_eq!(data["app_id"], APP);
-    assert_eq!(data["tenant_id"], "tenant-1");
-    assert_eq!(data["permission"], "core:gateway:read");
-    assert_eq!(data["request_id"], "req-staff-1");
-    assert_eq!(data["trace_id"], "trace-staff-1");
-    assert_eq!(data["scopes"], serde_json::json!(["admin_gateway:admin"]));
-}

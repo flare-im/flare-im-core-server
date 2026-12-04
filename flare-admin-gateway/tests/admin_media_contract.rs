@@ -92,19 +92,6 @@ async fn every_media_route_rejects_another_routes_permission_code() {
 #[tokio::test]
 async fn media_write_routes_require_audit_reason_and_idempotency() {
     let h = media_harness(None).await;
-    // 写标记与能力契约一致：两个 POST 是写，两个 GET 不是。
-    let contract = flare_admin_gateway::interface::http::build_admin_capabilities();
-    for (method, path, _) in media_routes() {
-        let bare = path.split('?').next().unwrap();
-        let endpoint = contract
-            .endpoints
-            .iter()
-            .find(|endpoint| endpoint.path == bare)
-            .unwrap_or_else(|| panic!("{bare} missing from the contract"));
-        assert_eq!(endpoint.method, method, "{bare}");
-        assert_eq!(endpoint.write, method == "POST", "{bare}");
-    }
-
     let writes: Vec<_> = media_routes()
         .into_iter()
         .filter(|(method, _, _)| *method == "POST")

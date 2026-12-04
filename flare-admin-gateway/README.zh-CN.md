@@ -22,13 +22,9 @@ Core 提供三份公开接入契约：
 
 ## 现有入口
 
+网关在 `/api-doc/openapi.json` 发布 OpenAPI 文档。六项自检操作由 `flare.gateway.v1.GatewayInspectService` 声明。`GET /api/v1/admin/gateway/routes` 返回由描述集生成的路由及描述集摘要。
+
 ```http
-GET  /api/v1/admin/auth/check
-GET  /api/v1/admin/capabilities
-GET  /api/v1/admin/gateway/health
-GET  /api/v1/admin/gateway/upstreams
-GET  /api/v1/admin/gateway/routes
-GET  /api/v1/admin/gateway/config
 POST /api/v1/admin/messages/query
 GET  /api/v1/admin/messages/{message_id}
 GET  /api/v1/admin/messages/{message_id}/events
@@ -91,7 +87,7 @@ POST /api/v1/admin/medias/cleanup-orphaned-assets
 POST /api/v1/admin/medias/object-acl
 ```
 
-会话、在线、踢线、应用运行时、能力目录与开关、插件、Hook 治理以及媒资路由的说明见 [docs/admin-api.md](../docs/admin-api.md)（英文）。路由集合就是共享的 Core 管理路由表 `core_admin::ROUTES`；本清单与 OpenAPI 文档及该表的一致性由测试保证。
+会话、在线、踢线、应用运行时、能力目录与开关、插件、Hook 治理以及媒资路由的说明见 [docs/admin-api.md](../docs/admin-api.md)（英文）。
 
 本地默认监听 `0.0.0.0:50051`，配置文件为 `config/services/flare-admin-gateway.toml`。
 

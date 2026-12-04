@@ -54,21 +54,13 @@ pub struct AdminCapabilityDownstream {
 /// 路由层扩展：每次调用取一份客户端克隆（tonic 客户端克隆共享同一通道）。
 #[derive(Clone)]
 pub(crate) struct AdminCapability {
-    pub(crate) config: Option<CapabilityDownstreamConfig>,
     client: Option<CapabilityAdminClientWrapper>,
 }
 
 impl AdminCapability {
     pub(crate) fn new(downstream: Option<AdminCapabilityDownstream>) -> Self {
-        match downstream {
-            Some(downstream) => Self {
-                config: Some(downstream.config),
-                client: Some(downstream.client),
-            },
-            None => Self {
-                config: None,
-                client: None,
-            },
+        Self {
+            client: downstream.map(|downstream| downstream.client),
         }
     }
 

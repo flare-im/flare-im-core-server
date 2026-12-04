@@ -105,8 +105,14 @@ async fn openapi_responses_match_the_committed_snapshot() {
 
 fn static_admin_operations() -> BTreeSet<String> {
     use flare_im_server_runtime::auth::core_admin::{ADMIN_ROOT, ROUTES};
+    let doc = flare_admin_gateway::interface::http::admin_openapi();
     ROUTES
         .iter()
+        .filter(|route| {
+            doc["paths"][format!("{ADMIN_ROOT}{}", route.pattern)]
+                [route.method.to_ascii_lowercase()]["x-rpc"]
+                .is_null()
+        })
         .map(|route| format!("{} {ADMIN_ROOT}{}", route.method, route.pattern))
         .collect()
 }
@@ -123,7 +129,7 @@ async fn every_admin_operation_documents_its_request_rejections() {
         .into_iter()
         .filter(|(operation, _)| table.contains(operation))
         .collect();
-    assert_eq!(operations.len(), 66);
+    assert_eq!(operations.len(), 60);
     let (mut with_body, mut with_query, mut with_path) = (0, 0, 0);
     for (operation_name, operation) in &operations {
         let bad_request = response_description(operation, "400")
@@ -185,97 +191,8 @@ async fn documented_operations_match_descriptors_and_remaining_static_routes() {
             assert!(description["responses"]["default"].is_object());
         }
     }
-    assert_eq!(expected.len(), table.len() + 4);
+    assert_eq!(expected.len(), table.len() + 10);
     assert_eq!(documented_operations().await, expected);
-}
-
-#[tokio::test]
-async fn contract_inventory_and_openapi_list_the_same_static_operations() {
-    let documented = static_admin_operations();
-
-    let contract = flare_admin_gateway::interface::http::build_admin_capabilities();
-    let described: BTreeSet<String> = contract
-        .endpoints
-        .iter()
-        .map(|endpoint| format!("{} {}", endpoint.method, endpoint.path))
-        .collect();
-    assert_eq!(
-        described.len(),
-        contract.endpoints.len(),
-        "duplicate endpoint"
-    );
-    assert_eq!(
-        described, documented,
-        "admin_contract endpoints vs AdminApiDoc"
-    );
-
-    let h = harness(true).await;
-    let (status, body) = send(
-        &h.router,
-        admin_request("GET", "/api/v1/admin/gateway/routes", &h.gateway),
-    )
-    .await;
-    assert_eq!(status, StatusCode::OK, "{body}");
-    let routes = body["data"]["routes"].as_array().unwrap();
-    let inventory: BTreeSet<String> = routes
-        .iter()
-        .map(|route| {
-            format!(
-                "{} {}",
-                route["method"].as_str().unwrap(),
-                route["path"].as_str().unwrap()
-            )
-        })
-        .collect();
-    assert_eq!(inventory.len(), routes.len(), "duplicate route");
-    assert_eq!(
-        inventory, documented,
-        "gateway route inventory vs AdminApiDoc"
-    );
-
-    // 写标记在两处一致，且与共享路由表一致；GET 以外除两个只读查询 POST 都是写操作。
-    for endpoint in &contract.endpoints {
-        let route = routes
-            .iter()
-            .find(|route| route["method"] == endpoint.method && route["path"] == endpoint.path)
-            .unwrap();
-        assert_eq!(route["write"], endpoint.write, "{}", endpoint.path);
-        let read_only_query = matches!(
-            endpoint.path.as_str(),
-            "/api/v1/admin/messages/query" | "/api/v1/admin/messages/write-ledger/query"
-        );
-        assert_eq!(
-            endpoint.write,
-            endpoint.method != "GET" && !read_only_query,
-            "{} {}",
-            endpoint.method,
-            endpoint.path
-        );
-        // The table resolves concrete paths: placeholders become sample ids.
-        let concrete: String = endpoint
-            .path
-            .strip_prefix("/api/v1/admin")
-            .unwrap()
-            .split('/')
-            .map(|segment| {
-                if segment.starts_with('{') {
-                    "x"
-                } else {
-                    segment
-                }
-            })
-            .collect::<Vec<_>>()
-            .join("/");
-        let shared =
-            flare_im_server_runtime::auth::core_admin::resolve(&endpoint.method, &concrete)
-                .unwrap_or_else(|| {
-                    panic!(
-                        "{} {} is not in core_admin::ROUTES",
-                        endpoint.method, endpoint.path
-                    )
-                });
-        assert_eq!(shared.write, endpoint.write, "{}", endpoint.path);
-    }
 }
 
 #[tokio::test]

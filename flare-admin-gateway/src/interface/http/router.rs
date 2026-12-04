@@ -29,12 +29,6 @@ use flare_im_core_service_kit::clients::AdminGrpcClients;
 #[derive(OpenApi)]
 #[openapi(
     paths(
-        admin_handler::admin_auth_check,
-        admin_handler::admin_capabilities,
-        admin_handler::admin_gateway_health,
-        admin_handler::admin_gateway_upstreams,
-        admin_handler::admin_gateway_routes,
-        admin_handler::admin_gateway_config,
         admin_handler::admin_query_messages,
         admin_handler::admin_get_message,
         admin_handler::admin_query_message_events,
@@ -127,29 +121,6 @@ use flare_im_core_service_kit::clients::AdminGrpcClients;
             media_upload_handler::AdminCommittedParts,
             media_upload_handler::AdminUploadedImage,
             media_upload_handler::AdminMediaAccess,
-            super::admin_contract::AdminCapabilitiesResponse,
-            super::admin_contract::AdminRequiredHeaders,
-            super::admin_contract::AdminEndpointDescriptor,
-            super::admin_contract::EnterprisePolicyStatus,
-            super::admin_contract::AdminTenantPolicyDescriptor,
-            super::admin_contract::AdminDataResidencyPolicyDescriptor,
-            super::admin_contract::AdminRetentionLegalPolicyDescriptor,
-            super::admin_contract::EnterprisePolicyAuthority,
-            super::admin_contract::TenantRoleSource,
-            super::admin_contract::EnterpriseProtectedOperation,
-            super::admin_contract::RetentionEnforcementAnchor,
-            super::admin_handler::AdminAuthCheckResponse,
-            super::admin_handler::AdminGatewayHealthResponse,
-            super::admin_handler::AdminGatewayUpstreamsResponse,
-            super::admin_handler::AdminGatewayUpstream,
-            super::admin_handler::AdminGatewayRoutesResponse,
-            super::admin_handler::AdminGatewayRoute,
-            super::admin_handler::AdminGatewayConfigSnapshot,
-            super::admin_handler::AdminServerConfigSnapshot,
-            super::admin_handler::AdminGrpcConfigSnapshot,
-            super::admin_handler::AdminAuthConfigSnapshot,
-            super::admin_handler::AdminRateLimitConfigSnapshot,
-            super::admin_handler::AdminTracingConfigSnapshot,
             crate::interface::http::convert::admin_messages::AdminMessageQueryHttpRequest,
             crate::interface::http::convert::admin_messages::AdminMessageQueryHttpResponse,
             crate::interface::http::convert::admin_messages::AdminMessageEventsQueryHttpRequest,
@@ -474,15 +445,6 @@ fn media_admin_routes(router: Router) -> Router {
 /// Gateway, message, conversation, user, app and capability routes.
 fn ops_admin_routes(router: Router) -> Router {
     router
-        .route("/auth/check", get(admin_handler::admin_auth_check))
-        .route("/capabilities", get(admin_handler::admin_capabilities))
-        .route("/gateway/health", get(admin_handler::admin_gateway_health))
-        .route(
-            "/gateway/upstreams",
-            get(admin_handler::admin_gateway_upstreams),
-        )
-        .route("/gateway/routes", get(admin_handler::admin_gateway_routes))
-        .route("/gateway/config", get(admin_handler::admin_gateway_config))
         .route("/messages/query", post(admin_handler::admin_query_messages))
         .route(
             "/messages/export",

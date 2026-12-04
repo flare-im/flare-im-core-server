@@ -77,6 +77,7 @@ async fn serve(
     let channels = Arc::new(
         flare_im_core_service_kit::discovery::GrpcChannelResolver::new(consul.clone(), &*registry),
     );
+    let generated_routes = wire::router(service, &registry, &channels, address).await?;
     let clients = Arc::new(
         AdminGrpcClients::connect(
             registry.clone(),
@@ -91,8 +92,6 @@ async fn serve(
     // 应用运行时、能力目录与开关、插件、Hook 治理只经这条可选下游；关掉时对应路由回 503，
     // 其余管理接口不受影响。
     let capability = connect_capability(service, &registry, &settings, Arc::clone(&channels)).await?;
-    let generated_routes = wire::router(service, &registry, &channels).await?;
-
     let ops = ops_probe(tree, staff_verifier.clone())?;
     let app = create_admin_router(clients, capability)
         .layer(flare_im_core_service_kit::metrics::HttpMetricsLayer::new(
@@ -106,12 +105,8 @@ async fn serve(
                 .layer(TraceLayer::new_for_http())
                 .layer(CorsLayer::permissive()),
         )
-        .merge(flare_im_server_runtime::http::ops::router(ops));
-
-    let app = match generated_routes {
-        Some(generated) => app.fallback_service(generated),
-        None => app,
-    };
+        .merge(flare_im_server_runtime::http::ops::router(ops))
+        .fallback_service(generated_routes);
 
     let runtime = plan.service_runtime().add_spawn_with_shutdown(
         "admin-gateway-http",
