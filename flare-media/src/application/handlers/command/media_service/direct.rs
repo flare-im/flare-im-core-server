@@ -59,18 +59,7 @@ impl MediaService {
         ctx.ensure_not_cancelled().map_err(map_context_error)?;
         let app_id = require_app(ctx)?;
 
-        let Some(store) = &self.upload_conversation_store else {
-            return Err(flare_im_server_runtime::flare_err!(
-                ErrorCode::ConfigurationError,
-                "direct upload is not configured"
-            ));
-        };
-        let Some(object_repo) = &self.object_repo else {
-            return Err(flare_im_server_runtime::flare_err!(
-                ErrorCode::ConfigurationError,
-                "object storage is required for direct upload"
-            ));
-        };
+        let (store, object_repo) = self.direct_upload_backends()?;
 
         let now = Utc::now();
         let expires_at = now + Duration::seconds(self.config.chunk_ttl_seconds.max(300));
@@ -170,6 +159,22 @@ impl MediaService {
             command.is_some(),
         )
         .await
+    }
+
+    fn direct_upload_backends(&self) -> Result<(&UploadSessionStoreRef, &ObjectRepositoryRef)> {
+        let store = self.upload_conversation_store.as_ref().ok_or_else(|| {
+            flare_im_server_runtime::flare_err!(
+                ErrorCode::ConfigurationError,
+                "direct upload is not configured"
+            )
+        })?;
+        let object_repo = self.object_repo.as_ref().ok_or_else(|| {
+            flare_im_server_runtime::flare_err!(
+                ErrorCode::ConfigurationError,
+                "object storage is required for direct upload"
+            )
+        })?;
+        Ok((store, object_repo))
     }
 
     async fn store_direct_session(
