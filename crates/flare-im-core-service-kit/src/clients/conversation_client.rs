@@ -2,21 +2,15 @@ use flare_im_server_runtime::error::Result;
 use tonic::transport::Channel;
 
 use crate::clients::Ctx;
-use crate::staff_context::staff_context_request;
-use flare_grpc_proto::conversation::conversation_admin_service_client::ConversationAdminServiceClient;
 use flare_grpc_proto::conversation::conversation_manage_service_client::ConversationManageServiceClient;
 use flare_grpc_proto::conversation::conversation_read_service_client::ConversationReadServiceClient;
 use flare_grpc_proto::conversation::message_read_receipt_service_client::MessageReadReceiptServiceClient;
 use flare_grpc_proto::conversation::*;
 
-/// 会话读客户端。用户态方法带调用者上下文与签名身份（`x-flare-ctx`）；管理员方法
-/// （`admin_*`）走同一通道上的 `ConversationAdminService`，只带 admin-gateway 验过后原样转发的
-/// Staff `x-flare-ctx`（`staff_token`）。群聊已读回执（`*_message_read*`）走同一通道上的
-/// `MessageReadReceiptService`，身份同用户态方法。
+/// 会话与群聊已读回执客户端，共用用户态签名上下文。
 #[derive(Clone)]
 pub struct ConversationReadServiceClientWrapper {
     client: ConversationReadServiceClient<Channel>,
-    admin: ConversationAdminServiceClient<Channel>,
     read_receipts: MessageReadReceiptServiceClient<Channel>,
 }
 
@@ -44,45 +38,8 @@ impl ConversationReadServiceClientWrapper {
     pub fn from_channel(channel: Channel) -> Self {
         Self {
             client: ConversationReadServiceClient::new(channel.clone()),
-            admin: ConversationAdminServiceClient::new(channel.clone()),
             read_receipts: MessageReadReceiptServiceClient::new(channel),
         }
-    }
-
-    pub async fn admin_list_conversations(
-        &mut self,
-        staff_token: &str,
-        request: AdminListConversationsRequest,
-    ) -> Result<AdminListConversationsResponse> {
-        let response = self
-            .admin
-            .admin_list_conversations(staff_context_request(request, staff_token)?)
-            .await?;
-        Ok(response.into_inner())
-    }
-
-    pub async fn admin_get_conversation(
-        &mut self,
-        staff_token: &str,
-        request: AdminGetConversationRequest,
-    ) -> Result<AdminGetConversationResponse> {
-        let response = self
-            .admin
-            .admin_get_conversation(staff_context_request(request, staff_token)?)
-            .await?;
-        Ok(response.into_inner())
-    }
-
-    pub async fn admin_list_participants(
-        &mut self,
-        staff_token: &str,
-        request: AdminListParticipantsRequest,
-    ) -> Result<AdminListParticipantsResponse> {
-        let response = self
-            .admin
-            .admin_list_participants(staff_context_request(request, staff_token)?)
-            .await?;
-        Ok(response.into_inner())
     }
 
     pub async fn list_conversations_with_ctx(

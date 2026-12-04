@@ -1727,6 +1727,7 @@ dependencies = [
  "flare-im-core-service-kit",
  "flare-im-server-runtime",
  "flare-im-server-runtime-config",
+ "flare-im-server-runtime-gateway",
  "flare-im-server-runtime-lifecycle",
  "flare-im-transport",
  "flare-proto",

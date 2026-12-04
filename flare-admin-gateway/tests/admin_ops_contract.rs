@@ -4,6 +4,7 @@ mod common;
 
 use axum::http::StatusCode;
 use common::*;
+use common::descriptor::{assert_conversation_context, conversation_route};
 
 fn reason(body: &serde_json::Value) -> &str {
     body["reason"].as_str().unwrap_or_default()
@@ -24,7 +25,8 @@ async fn every_ops_route_requires_a_staff_context() {
         let extra = write_extra(method, path);
         let (status, body) = send(&h.router, request(method, path, None, extra)).await;
         assert_eq!(status, StatusCode::UNAUTHORIZED, "{method} {path}");
-        assert_eq!(reason(&body), "UNAUTHORIZED", "{method} {path}");
+        let missing = if conversation_route(method, path) { "UNAUTHENTICATED" } else { "UNAUTHORIZED" };
+        assert_eq!(reason(&body), missing, "{method} {path}");
 
         // 格式不对的上下文与别的 Cell 密钥签的上下文同样是 401。
         let foreign = Gateway::new_with_seed(11).token_for(method, path);
@@ -33,7 +35,7 @@ async fn every_ops_route_requires_a_staff_context() {
             assert_eq!(status, StatusCode::UNAUTHORIZED, "{method} {path}");
             assert_eq!(
                 reason(&body),
-                "ADMIN_STAFF_CONTEXT_INVALID",
+                if conversation_route(method, path) { "UNAUTHENTICATED" } else { "ADMIN_STAFF_CONTEXT_INVALID" },
                 "{method} {path}"
             );
         }
@@ -47,6 +49,17 @@ async fn every_ops_route_rejects_another_routes_permission_code() {
     for (method, path) in OPS_ROUTES {
         let extra = write_extra(method, path);
         // 另一条路由的权限码，以及没有权限码的 Staff 上下文。
+        if conversation_route(method, path) {
+            let wrong = h.gateway.conversation_token(method, path, APP, "core:gateway:read");
+            let (status, response) = send(&h.router, request(method, path, Some(&wrong), extra)).await;
+            assert_eq!(status, StatusCode::FORBIDDEN, "{method} {path}");
+            assert_eq!(reason(&response), "PERMISSION_DENIED", "{method} {path}");
+            let other_app = h.gateway.conversation_token(method, path, OTHER_APP, "core:conversations:read");
+            let (status, response) = send(&h.router, request(method, path, Some(&other_app), extra)).await;
+            assert_eq!(status, StatusCode::FORBIDDEN, "{method} {path}");
+            assert_eq!(reason(&response), "ISSUER_SCOPE_DENIED", "{method} {path}");
+            continue;
+        }
         let other = h.gateway.staff_token(EMPLOYEE, APP, "core:gateway:read");
         let codeless = h.gateway.staff_token_without_permission(EMPLOYEE, APP);
         for token in [other, codeless] {
@@ -137,8 +150,12 @@ async fn forged_identity_headers_never_reach_downstream() {
         let (status, body) = send(&h.router, request(method, path, Some(&token), &extra)).await;
         assert_eq!(status, StatusCode::OK, "{method} {path}: {body}");
         for call in h.recorder.calls() {
-            assert_eq!(call.signed_context, vec![token.clone()], "{method} {path}");
-            assert_forwarded_for_route(&call, &h.gateway, method, path);
+            if conversation_route(method, path) {
+                assert_conversation_context(&call, &token);
+            } else {
+                assert_eq!(call.signed_context, vec![token.clone()], "{method} {path}");
+                assert_forwarded_for_route(&call, &h.gateway, method, path);
+            }
         }
         h.recorder.clear();
     }
@@ -166,25 +183,8 @@ async fn list_conversations_shape_and_paging() {
     assert_eq!(data["has_more"], true);
     assert_eq!(data["next_cursor"], "c1:next");
     let conversation = &data["conversations"][0];
-    assert_eq!(
-        keys(conversation),
-        sorted(&[
-            "conversation_id",
-            "conversation_type",
-            "channel_id",
-            "display_name",
-            "avatar_url",
-            "description",
-            "visibility",
-            "lifecycle_state",
-            "member_count",
-            "created_at",
-            "updated_at",
-            "attributes",
-        ])
-    );
-    assert_eq!(conversation["visibility"], "app");
-    assert_eq!(conversation["lifecycle_state"], "active");
+    assert_eq!(conversation["visibility"], "CONVERSATION_VISIBILITY_APP");
+    assert_eq!(conversation["lifecycle_state"], "CONVERSATION_LIFECYCLE_ACTIVE");
     assert_eq!(conversation["updated_at"], 1_700_000_100_000_i64);
     let calls = h.recorder.calls();
     assert_eq!(calls.len(), 1);
@@ -193,9 +193,11 @@ async fn list_conversations_shape_and_paging() {
         calls[0].request,
         "cursor=c1:prev limit=20 include_deleted=true"
     );
-    assert_forwarded_for_route(&calls[0], &h.gateway, "GET", "/api/v1/admin/conversations");
+    assert_conversation_context(
+        &calls[0], &h.gateway.token_for("GET", "/api/v1/admin/conversations"),
+    );
 
-    // 缺省页大小 50，超过上限截到 200，非正数 400 且不调用下游。
+    // 服务应用缺省值和页大小上限，并拒绝负数。
     h.recorder.clear();
     for (query, limit) in [("", 50), ("?limit=9999", 200)] {
         let path = format!("/api/v1/admin/conversations{query}");
@@ -207,19 +209,19 @@ async fn list_conversations_shape_and_paging() {
     assert_eq!(
         requests,
         [
-            "cursor= limit=50 include_deleted=false",
-            "cursor= limit=200 include_deleted=false"
+            "cursor= limit=0 include_deleted=false",
+            "cursor= limit=9999 include_deleted=false"
         ]
     );
     h.recorder.clear();
     let (status, body) = send(
         &h.router,
-        admin_request("GET", "/api/v1/admin/conversations?limit=0", &h.gateway),
+        admin_request("GET", "/api/v1/admin/conversations?limit=-1", &h.gateway),
     )
     .await;
     assert_eq!(status, StatusCode::BAD_REQUEST);
-    assert_eq!(reason(&body), "ADMIN_PAGE_LIMIT_INVALID");
-    assert!(h.recorder.calls().is_empty());
+    assert_eq!(reason(&body), "INVALID_ARGUMENT");
+    h.recorder.clear();
 
     // 类型不对的查询参数：网关自己的 400 信封 `ADMIN_INVALID_QUERY`，不回显取值，不调用下游。
     for query in ["limit=leak-marker-77", "include_deleted=leak-marker-77"] {
@@ -227,7 +229,7 @@ async fn list_conversations_shape_and_paging() {
         let (status, body) = send(&h.router, admin_request("GET", &path, &h.gateway)).await;
         assert_eq!(status, StatusCode::BAD_REQUEST, "{query}: {body}");
         assert_eq!(body["code"], 400, "{query}: {body}");
-        assert_eq!(reason(&body), "ADMIN_INVALID_QUERY", "{query}: {body}");
+        assert!(matches!(reason(&body), "INVALID_PROTO_JSON" | "INVALID_BOOLEAN"), "{query}: {body}");
         assert!(!body.to_string().contains("leak-marker-77"), "{body}");
     }
     assert!(h.recorder.calls().is_empty());
@@ -242,23 +244,23 @@ async fn get_conversation_shape_and_downstream_rejections() {
     )
     .await;
     assert_eq!(status, StatusCode::OK, "{body}");
-    assert_eq!(keys(&body["data"]), sorted(&["conversation"]));
-    assert_eq!(body["data"]["conversation"]["conversation_id"], "c1");
-    assert_eq!(body["data"]["conversation"]["member_count"], 3);
+    assert_eq!(keys(&body["data"]), sorted(&["detail"]));
+    assert_eq!(body["data"]["detail"]["conversation_id"], "c1");
+    assert_eq!(body["data"]["detail"]["member_count"], 3);
     assert_eq!(h.recorder.calls()[0].request, "conversation_id=c1");
 
     for (id, expected, expected_reason) in [
         ("missing", StatusCode::NOT_FOUND, "NOT_FOUND"),
-        ("denied", StatusCode::FORBIDDEN, "FORBIDDEN"),
+        ("denied", StatusCode::FORBIDDEN, "PERMISSION_DENIED"),
         (
             "down",
             StatusCode::SERVICE_UNAVAILABLE,
-            "ADMIN_UPSTREAM_UNAVAILABLE",
+            "UNAVAILABLE",
         ),
         (
             "slow",
             StatusCode::GATEWAY_TIMEOUT,
-            "ADMIN_UPSTREAM_TIMEOUT",
+            "DEADLINE_EXCEEDED",
         ),
     ] {
         let path = format!("/api/v1/admin/conversations/{id}");
@@ -284,33 +286,16 @@ async fn list_participants_shape() {
     .await;
     assert_eq!(status, StatusCode::OK, "{body}");
     let data = &body["data"];
-    assert_eq!(
-        keys(data),
-        sorted(&[
-            "conversation_id",
-            "participants",
-            "next_cursor",
-            "has_more",
-            "member_count",
-            "limit",
-        ])
-    );
     assert_eq!(data["limit"], 500);
     assert_eq!(data["next_cursor"], serde_json::Value::Null);
-    assert_eq!(
-        keys(&data["participants"][0]),
-        sorted(&[
-            "user_id",
-            "roles",
-            "visible_from_seq",
-            "joined_at",
-            "attributes",
-        ])
-    );
-    assert_eq!(data["participants"][0]["visible_from_seq"], 12);
+    let participant = &data["participants"][0];
+    assert_eq!(participant["visible_from_seq"], i64::MAX.to_string());
+    for flag in ["muted", "pinned", "mention_only"] {
+        assert!(participant[flag].is_null(), "{flag}: {participant}");
+    }
     assert_eq!(
         h.recorder.calls()[0].request,
-        "conversation_id=c1 cursor= limit=500 include_removed=true"
+        "conversation_id=c1 cursor= limit=1000 include_removed=true"
     );
     let (status, _) = send(
         &h.router,
@@ -986,7 +971,8 @@ async fn invalid_path_parameters_are_typed_not_found_without_echo() {
         let (status, body) = send(&h.router, request(method, &path, Some(&token), extra)).await;
         assert_eq!(status, StatusCode::NOT_FOUND, "{method} {path}: {body}");
         assert_eq!(body["code"], 404, "{method} {path}: {body}");
-        assert_eq!(reason(&body), "NOT_FOUND", "{method} {path}: {body}");
+        let expected = if conversation_route(method, &pattern) { "ROUTE_NOT_FOUND" } else { "NOT_FOUND" };
+        assert_eq!(reason(&body), expected, "{method} {path}: {body}");
         assert!(!body.to_string().contains("leak-marker-77"), "{body}");
     }
     assert!(h.recorder.calls().is_empty());

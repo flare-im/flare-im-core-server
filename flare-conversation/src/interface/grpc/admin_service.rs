@@ -1,8 +1,6 @@
 //! `ConversationAdminService`：管理员只读（admin-gateway 专用下游）。
 //!
-//! 只认 admin-gateway 原样转发的 Staff `x-flare-ctx`（网关 admin 分区按 `kid=gateway` 签，权限码
-//! `core:conversations:read`），不依赖未签名的 `x-app-id` / actor 元数据；应用只取自签名，
-//! 请求里没有 app_id 与 user_id。
+//! 应用和会话读取权限取自管理网关签发的 RPC 上下文。
 
 use std::sync::Arc;
 
@@ -25,7 +23,7 @@ use crate::domain::read_repo::ConversationAdminRepository;
 
 pub struct ConversationAdminGrpcHandler<R: ConversationAdminRepository + 'static> {
     queries: Arc<ConversationAdminQueryHandler<R>>,
-    /// Cell 公钥集，Staff 钉死 `kid=gateway`；没有配置时管理读一律 UNAUTHENTICATED。
+    /// Staff 必须由 Core 管理网关的专用密钥签发。
     staff_verifier: Option<SignedContextVerifier>,
 }
 
@@ -62,6 +60,10 @@ fn admin_detail(admin: AdminConversation) -> ConversationDetail {
     let member_count = i32::try_from(admin.member_count).unwrap_or(i32::MAX);
     ConversationDetail {
         member_count,
+        announcement: String::new(),
+        announcement_updated_at: None,
+        announcement_updated_by: String::new(),
+        policy: None,
         ..domain_to_conversation_detail(admin.conversation)
     }
 }
@@ -80,13 +82,17 @@ impl<R: ConversationAdminRepository + 'static> ConversationAdminService
     ) -> Result<Response<AdminListConversationsResponse>, Status> {
         let staff = self.staff(&request)?;
         let req = request.into_inner();
+        if req.limit < 0 {
+            return Err(Status::invalid_argument("negative conversation page size"));
+        }
+        let limit = crate::domain::admin_conversation_page_size(i64::from(req.limit)) as i32;
         tracing::info!(actor_id = %staff.actor_id, app_id = %staff.app_id, request_id = %staff.request_id, "admin list_conversations");
         let page = self
             .queries
             .list_conversations(
                 &staff.app_id,
                 optional(&req.cursor),
-                req.limit,
+                limit,
                 req.include_deleted,
             )
             .await
@@ -95,6 +101,7 @@ impl<R: ConversationAdminRepository + 'static> ConversationAdminService
             conversations: page.conversations.into_iter().map(admin_detail).collect(),
             next_cursor: page.next_cursor.unwrap_or_default(),
             has_more: page.has_more,
+            limit,
         }))
     }
 
@@ -121,14 +128,28 @@ impl<R: ConversationAdminRepository + 'static> ConversationAdminService
     ) -> Result<Response<AdminListParticipantsResponse>, Status> {
         let staff = self.staff(&request)?;
         let req = request.into_inner();
-        tracing::info!(actor_id = %staff.actor_id, app_id = %staff.app_id, request_id = %staff.request_id, conversation_id = %req.conversation_id, "admin list_participants");
+        if req.limit < 0 {
+            return Err(Status::invalid_argument("negative participant page size"));
+        }
+        let limit = crate::domain::admin_participant_page_size(req.limit);
+        tracing::info!(
+            target: "admin_audit",
+            access = "read",
+            route = "conversations.participants",
+            actor_id = %staff.actor_id,
+            app_id = %staff.app_id,
+            request_id = %staff.request_id,
+            target = %req.conversation_id.chars().take(128).collect::<String>().escape_debug(),
+            audit_reason = %staff.reason.as_deref().unwrap_or_default().escape_debug(),
+            "admin sensitive read accepted"
+        );
         let page = self
             .queries
             .list_participants(
                 &staff.app_id,
                 &req.conversation_id,
                 optional(&req.cursor),
-                req.limit,
+                limit,
                 req.include_removed,
             )
             .await
@@ -143,6 +164,7 @@ impl<R: ConversationAdminRepository + 'static> ConversationAdminService
             next_cursor: page.next_cursor.unwrap_or_default(),
             has_more: page.has_more,
             member_count: page.member_count,
+            limit,
         }))
     }
 }
@@ -282,7 +304,7 @@ mod tests {
         }
     }
 
-    const GATEWAY_KEY: [u8; 32] = [61; 32];
+    const ADMIN_GATEWAY_KEY: [u8; 32] = [61; 32];
     const HOOK_KEY: [u8; 32] = [62; 32];
 
     fn pem(seed: [u8; 32]) -> (String, String) {
@@ -308,9 +330,9 @@ mod tests {
         );
         let verifier = with_key.then(|| {
             let mut keys = KeySet::empty();
-            keys.insert(kid::GATEWAY, &pem(GATEWAY_KEY).1).unwrap();
+            keys.insert(kid::ADMIN_GATEWAY, &pem(ADMIN_GATEWAY_KEY).1).unwrap();
             keys.insert(kid::HOOK, &pem(HOOK_KEY).1).unwrap();
-            SignedContextVerifier::from_key_set(keys).require_staff_kid([kid::GATEWAY])
+            SignedContextVerifier::from_key_set(keys).require_staff_kid([kid::ADMIN_GATEWAY])
         });
         (
             Arc::clone(&repo),
@@ -341,9 +363,9 @@ mod tests {
         request
     }
 
-    /// 网关 admin 分区签的 Staff 上下文，带会话读的权限码。
+    /// 管理网关签发的 Staff 上下文，带会话读的权限码。
     fn admin<T>(payload: T, app: &str) -> Request<T> {
-        let token = signer(GATEWAY_KEY, kid::GATEWAY)
+        let token = signer(ADMIN_GATEWAY_KEY, kid::ADMIN_GATEWAY)
             .sign(&staff_identity(app, CONVERSATIONS_READ))
             .unwrap();
         with_ctx(payload, &token)
@@ -456,7 +478,7 @@ mod tests {
     #[tokio::test]
     async fn admin_reads_reject_wrong_kid_permission_and_non_staff_contexts() {
         let (repo, conversations) = handler(true);
-        // hook 钥签的 Staff 上下文：签名有效，但 Staff 钉死 gateway。
+        // hook 钥签的 Staff 上下文：签名有效，但 Staff 只信 admin-gateway。
         let forged = signer(HOOK_KEY, kid::HOOK)
             .sign(&staff_identity("app-a", CONVERSATIONS_READ))
             .unwrap();
@@ -476,7 +498,7 @@ mod tests {
             let identity =
                 SignedContextIdentity::new(SignedActorType::Staff, "employee-1", "app-a", "req-1")
                     .with_staff_grant(Some("tenant-1".into()), permission.map(Into::into), 2);
-            let token = signer(GATEWAY_KEY, kid::GATEWAY).sign(&identity).unwrap();
+            let token = signer(ADMIN_GATEWAY_KEY, kid::ADMIN_GATEWAY).sign(&identity).unwrap();
             assert_eq!(
                 code(
                     conversations
@@ -488,7 +510,7 @@ mod tests {
             );
         }
         // 网关钥签的非 Staff 上下文。
-        let service = signer(GATEWAY_KEY, kid::GATEWAY)
+        let service = signer(ADMIN_GATEWAY_KEY, kid::ADMIN_GATEWAY)
             .sign(&SignedContextIdentity::new(
                 SignedActorType::Service,
                 "flare-im-bridge",
@@ -505,7 +527,7 @@ mod tests {
             Code::PermissionDenied
         );
         // 没有应用的平台范围 Staff 上下文。
-        let platform_scoped = signer(GATEWAY_KEY, kid::GATEWAY)
+        let platform_scoped = signer(ADMIN_GATEWAY_KEY, kid::ADMIN_GATEWAY)
             .sign(
                 &SignedContextIdentity::new(SignedActorType::Staff, "employee-1", "", "req-3")
                     .with_staff_grant(None, Some(CONVERSATIONS_READ.into()), 2),

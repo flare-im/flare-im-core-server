@@ -46,9 +46,6 @@ use flare_im_core_service_kit::clients::AdminGrpcClients;
         media_upload_handler::complete_upload,
         media_upload_handler::abort_upload,
         media_upload_handler::resolve_media,
-        ops_handler::list_conversations,
-        ops_handler::get_conversation,
-        ops_handler::list_participants,
         ops_handler::list_user_devices,
         ops_handler::get_user_presence,
         ops_handler::list_user_push_traces,
@@ -136,11 +133,6 @@ use flare_im_core_service_kit::clients::AdminGrpcClients;
             crate::interface::http::convert::admin_messages::AdminMessageWriteLedgerHttpResponse,
             crate::interface::http::convert::admin_messages::AdminMessageWriteLedgerEntryHttp,
             crate::interface::http::convert::admin_messages::AdminMessageHttp,
-            crate::interface::http::convert::admin_ops::AdminConversationHttp,
-            crate::interface::http::convert::admin_ops::AdminConversationPageHttp,
-            crate::interface::http::convert::admin_ops::AdminConversationDetailHttp,
-            crate::interface::http::convert::admin_ops::AdminParticipantHttp,
-            crate::interface::http::convert::admin_ops::AdminParticipantPageHttp,
             crate::interface::http::convert::admin_ops::AdminDeviceHttp,
             crate::interface::http::convert::admin_ops::AdminUserDevicesHttp,
             crate::interface::http::convert::admin_ops::AdminUserPresenceHttp,
@@ -461,15 +453,6 @@ fn ops_admin_routes(router: Router) -> Router {
         .route(
             "/messages/{message_id}/events",
             get(admin_handler::admin_query_message_events),
-        )
-        .route("/conversations", get(ops_handler::list_conversations))
-        .route(
-            "/conversations/{conversation_id}",
-            get(ops_handler::get_conversation),
-        )
-        .route(
-            "/conversations/{conversation_id}/participants",
-            get(ops_handler::list_participants),
         )
         .route(
             "/users/{user_id}/devices",

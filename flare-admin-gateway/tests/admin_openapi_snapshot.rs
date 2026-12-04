@@ -129,7 +129,7 @@ async fn every_admin_operation_documents_its_request_rejections() {
         .into_iter()
         .filter(|(operation, _)| table.contains(operation))
         .collect();
-    assert_eq!(operations.len(), 60);
+    assert_eq!(operations.len(), 57);
     let (mut with_body, mut with_query, mut with_path) = (0, 0, 0);
     for (operation_name, operation) in &operations {
         let bad_request = response_description(operation, "400")
@@ -174,7 +174,7 @@ async fn every_admin_operation_documents_its_request_rejections() {
             "{operation_name} still documents 422"
         );
     }
-    assert_eq!((with_body, with_query, with_path), (23, 17, 29));
+    assert_eq!((with_body, with_query, with_path), (23, 15, 27));
 }
 
 #[tokio::test]
@@ -191,7 +191,7 @@ async fn documented_operations_match_descriptors_and_remaining_static_routes() {
             assert!(description["responses"]["default"].is_object());
         }
     }
-    assert_eq!(expected.len(), table.len() + 10);
+    assert_eq!(expected.len(), table.len() + 13);
     assert_eq!(documented_operations().await, expected);
 }
 
@@ -227,7 +227,6 @@ async fn every_documented_static_operation_is_routed_behind_admin_auth() {
 async fn downstream_routes_document_every_typed_downstream_failure() {
     let doc = openapi_document().await;
     let prefixes = [
-        "/api/v1/admin/conversations",
         "/api/v1/admin/users/",
         "/api/v1/admin/app/",
         "/api/v1/admin/capabilities/",
@@ -267,7 +266,7 @@ async fn downstream_routes_document_every_typed_downstream_failure() {
             checked += 1;
         }
     }
-    assert_eq!(checked, 38);
+    assert_eq!(checked, 35);
 }
 
 const HTTP_METHODS: &[&str] = &["GET", "POST", "PUT", "PATCH", "DELETE"];
@@ -317,7 +316,8 @@ async fn readmes_and_admin_api_guide_list_the_static_operations() {
     // 不缺。
     let guide = std::fs::read_to_string(root.join("../docs/admin-api.md")).unwrap();
     let tabled = guide_table_operations(&guide);
-    let stale: Vec<_> = tabled.difference(&documented).collect();
+    let all = documented_operations().await;
+    let stale: Vec<_> = tabled.difference(&all).collect();
     assert!(
         stale.is_empty(),
         "docs/admin-api.md lists unrouted {stale:?}"
@@ -341,7 +341,7 @@ async fn readmes_and_admin_api_guide_list_the_static_operations() {
         })
         .cloned()
         .collect();
-    assert_eq!(required.len(), 34, "{required:?}");
+    assert_eq!(required.len(), 31, "{required:?}");
     let missing: Vec<_> = required.difference(&tabled).collect();
     assert!(missing.is_empty(), "docs/admin-api.md misses {missing:?}");
 }

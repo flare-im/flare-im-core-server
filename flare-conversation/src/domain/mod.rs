@@ -253,6 +253,14 @@ pub struct ConversationParticipantsPage {
     pub member_count: i32,
 }
 
+pub(crate) fn admin_conversation_page_size(limit: i64) -> i64 {
+    if limit <= 0 { 50 } else { limit.min(200) }
+}
+
+pub(crate) fn admin_participant_page_size(limit: i32) -> i32 {
+    if limit <= 0 { 200 } else { limit.min(500) }
+}
+
 #[derive(Clone, Debug)]
 pub struct MessageSyncResult {
     pub messages: Vec<Message>,

@@ -7,9 +7,6 @@
 //! `FLARE_CORE_ADMIN_GATEWAY_GRPC_REQUEST_TIMEOUT_SECS` 限时。
 use axum::{Json, extract::Extension, http::HeaderMap};
 use flare_grpc_proto::capability::SetAppCapabilitySwitchRequest;
-use flare_grpc_proto::conversation::{
-    AdminGetConversationRequest, AdminListConversationsRequest, AdminListParticipantsRequest,
-};
 use flare_grpc_proto::push::AdminQueryPushTraceRequest;
 use flare_grpc_proto::signaling::online::{
     AdminGetUserPresenceRequest, AdminListUserDevicesRequest, KickAppRequest, KickDeviceRequest,
@@ -32,14 +29,11 @@ use super::audit_target::AuditTarget;
 use crate::interface::http::convert::admin_ops::{
     AdminAppCapabilitiesHttp, AdminAppCapabilitySwitchHttpRequest, AdminAppKickHttp,
     AdminAppRuntimeHttp, AdminCapabilityCatalogHttp, AdminCapabilitySwitchUpdateHttp,
-    AdminConversationDetailHttp, AdminConversationListQuery, AdminConversationPageHttp,
-    AdminDeviceKickHttp, AdminParticipantListQuery, AdminParticipantPageHttp, AdminPluginListQuery,
-    AdminPluginsHttp, AdminPushTraceQuery, AdminPushTracesHttp, AdminUserDevicesHttp,
-    AdminUserKickHttp, AdminUserPresenceHttp, DEFAULT_CONVERSATION_PAGE, DEFAULT_PARTICIPANT_PAGE,
-    DEFAULT_PUSH_TRACE_PAGE, MAX_CONVERSATION_PAGE, MAX_PARTICIPANT_PAGE, MAX_PUSH_TRACE_PAGE,
-    app_capabilities_http, app_runtime_http, capability_catalog_http, conversation_http,
-    conversation_page_http, page_limit, participant_page_http, plugins_http, push_traces_http,
-    user_devices_http, user_presence_http,
+    AdminDeviceKickHttp, AdminPluginListQuery, AdminPluginsHttp, AdminPushTraceQuery,
+    AdminPushTracesHttp, AdminUserDevicesHttp, AdminUserKickHttp, AdminUserPresenceHttp,
+    DEFAULT_PUSH_TRACE_PAGE, MAX_PUSH_TRACE_PAGE, app_capabilities_http, app_runtime_http,
+    capability_catalog_http, page_limit, plugins_http, push_traces_http, user_devices_http,
+    user_presence_http,
 };
 
 /// Admin Gateway 的可选 Capability 下游（应用运行时、能力目录与开关、插件、Hook 治理）。
@@ -233,160 +227,6 @@ fn audit_sensitive_read(
         request_id = %header(headers, keys::REQUEST_ID),
         "admin sensitive read accepted"
     );
-}
-
-#[utoipa::path(
-    get,
-    path = "/api/v1/admin/conversations",
-    tag = "Admin",
-    params(
-        ("cursor" = Option<String>, Query, description = "Opaque cursor from the previous page"),
-        ("limit" = Option<i32>, Query, description = "Page size, default 50, capped at 200"),
-        ("include_deleted" = Option<bool>, Query, description = "Include conversations in the deleted lifecycle state"),
-    ),
-    responses(
-        (status = 200, description = "Conversations of the staff application, newest update first", body = ApiResponse<AdminConversationPageHttp>),
-        (status = 400, description = "Limit below 1 (ADMIN_PAGE_LIMIT_INVALID), or Conversation refused the cursor (BAD_REQUEST)"),
-        (status = 401, description = "Staff context is missing or invalid"),
-        (status = 403, description = "Signed permission is not core:conversations:read (ADMIN_PERMISSION_DENIED), or Conversation refused the application (FORBIDDEN)"),
-        (status = 500, description = "Conversation service failed (ADMIN_CONVERSATION_LIST_FAILED); its error text is not returned"),
-        (status = 502, description = "Conversation service refused the forwarded staff context as unauthenticated, a deployment error (ADMIN_UPSTREAM_REJECTED_ASSERTION)"),
-        (status = 503, description = "Conversation service is unavailable (ADMIN_UPSTREAM_UNAVAILABLE)"),
-        (status = 504, description = "Conversation service did not answer in time (ADMIN_UPSTREAM_TIMEOUT)"),
-    ),
-)]
-pub async fn list_conversations(
-    Extension(clients): Extension<Arc<AdminGrpcClients>>,
-    Extension(staff): Extension<VerifiedStaffContext>,
-    AdminQuery(query): AdminQuery<AdminConversationListQuery>,
-) -> Result<Json<ApiResponse<AdminConversationPageHttp>>> {
-    let limit = page_limit(
-        query.limit,
-        DEFAULT_CONVERSATION_PAGE,
-        MAX_CONVERSATION_PAGE,
-    )
-    .map_err(|err| bad_request(err.code, err.message))?;
-    let response = clients
-        .bounded(async {
-            let mut conversation = clients.conversation_read.lock().await.clone();
-            conversation
-                .admin_list_conversations(
-                    staff.token(),
-                    AdminListConversationsRequest {
-                        cursor: query.cursor.unwrap_or_default(),
-                        limit,
-                        include_deleted: query.include_deleted.unwrap_or(false),
-                    },
-                )
-                .await
-        })
-        .await
-        .map_err(|err| admin_rpc_error(err, "ADMIN_CONVERSATION_LIST_FAILED"))?;
-    Ok(Json(ApiResponse::success(conversation_page_http(
-        response, limit,
-    ))))
-}
-
-#[utoipa::path(
-    get,
-    path = "/api/v1/admin/conversations/{conversation_id}",
-    tag = "Admin",
-    params(("conversation_id" = String, Path, description = "Conversation id")),
-    responses(
-        (status = 200, description = "Conversation detail without the member list", body = ApiResponse<AdminConversationDetailHttp>),
-        (status = 400, description = "Conversation refused the conversation id (BAD_REQUEST)"),
-        (status = 401, description = "Staff context is missing or invalid"),
-        (status = 403, description = "Signed permission is not core:conversations:read (ADMIN_PERMISSION_DENIED), or Conversation refused the application (FORBIDDEN)"),
-        (status = 404, description = "No such conversation in the staff application (NOT_FOUND)"),
-        (status = 500, description = "Conversation service failed (ADMIN_CONVERSATION_DETAIL_FAILED); its error text is not returned"),
-        (status = 502, description = "Conversation service refused the forwarded staff context as unauthenticated, a deployment error (ADMIN_UPSTREAM_REJECTED_ASSERTION)"),
-        (status = 503, description = "Conversation service is unavailable (ADMIN_UPSTREAM_UNAVAILABLE)"),
-        (status = 504, description = "Conversation service did not answer in time (ADMIN_UPSTREAM_TIMEOUT)"),
-    ),
-)]
-pub async fn get_conversation(
-    Extension(clients): Extension<Arc<AdminGrpcClients>>,
-    Extension(staff): Extension<VerifiedStaffContext>,
-    AdminPath(conversation_id): AdminPath<String>,
-) -> Result<Json<ApiResponse<AdminConversationDetailHttp>>> {
-    let response = clients
-        .bounded(async {
-            let mut conversation = clients.conversation_read.lock().await.clone();
-            conversation
-                .admin_get_conversation(
-                    staff.token(),
-                    AdminGetConversationRequest { conversation_id },
-                )
-                .await
-        })
-        .await
-        .map_err(|err| admin_rpc_error(err, "ADMIN_CONVERSATION_DETAIL_FAILED"))?;
-    let detail = response
-        .detail
-        .ok_or_else(|| HttpApiError::internal("ADMIN_CONVERSATION_DETAIL_FAILED", ""))?;
-    Ok(Json(ApiResponse::success(AdminConversationDetailHttp {
-        conversation: conversation_http(detail),
-    })))
-}
-
-#[utoipa::path(
-    get,
-    path = "/api/v1/admin/conversations/{conversation_id}/participants",
-    tag = "Admin",
-    params(
-        ("conversation_id" = String, Path, description = "Conversation id"),
-        ("cursor" = Option<String>, Query, description = "Opaque cursor from the previous page"),
-        ("limit" = Option<i32>, Query, description = "Page size, default 200, capped at 500"),
-        ("include_removed" = Option<bool>, Query, description = "Include members who left or were removed"),
-    ),
-    responses(
-        (status = 200, description = "Members of the conversation, oldest join first", body = ApiResponse<AdminParticipantPageHttp>),
-        (status = 400, description = "Limit below 1 (ADMIN_PAGE_LIMIT_INVALID), or Conversation refused the cursor or conversation id (BAD_REQUEST)"),
-        (status = 401, description = "Staff context is missing or invalid"),
-        (status = 403, description = "Signed permission is not core:conversations:read (ADMIN_PERMISSION_DENIED), or Conversation refused the application (FORBIDDEN)"),
-        (status = 404, description = "No such conversation in the staff application (NOT_FOUND)"),
-        (status = 500, description = "Conversation service failed (ADMIN_PARTICIPANT_LIST_FAILED); its error text is not returned"),
-        (status = 502, description = "Conversation service refused the forwarded staff context as unauthenticated, a deployment error (ADMIN_UPSTREAM_REJECTED_ASSERTION)"),
-        (status = 503, description = "Conversation service is unavailable (ADMIN_UPSTREAM_UNAVAILABLE)"),
-        (status = 504, description = "Conversation service did not answer in time (ADMIN_UPSTREAM_TIMEOUT)"),
-    ),
-)]
-pub async fn list_participants(
-    headers: HeaderMap,
-    Extension(clients): Extension<Arc<AdminGrpcClients>>,
-    Extension(staff): Extension<VerifiedStaffContext>,
-    Extension(principal): Extension<AuthenticatedPrincipal>,
-    AdminPath(conversation_id): AdminPath<String>,
-    AdminQuery(query): AdminQuery<AdminParticipantListQuery>,
-) -> Result<Json<ApiResponse<AdminParticipantPageHttp>>> {
-    let limit = page_limit(query.limit, DEFAULT_PARTICIPANT_PAGE, MAX_PARTICIPANT_PAGE)
-        .map_err(|err| bad_request(err.code, err.message))?;
-    audit_sensitive_read(
-        "conversations.participants",
-        &principal,
-        &headers,
-        &AuditTarget::id(&conversation_id),
-    );
-    let response = clients
-        .bounded(async {
-            let mut conversation = clients.conversation_read.lock().await.clone();
-            conversation
-                .admin_list_participants(
-                    staff.token(),
-                    AdminListParticipantsRequest {
-                        conversation_id,
-                        cursor: query.cursor.unwrap_or_default(),
-                        limit,
-                        include_removed: query.include_removed.unwrap_or(false),
-                    },
-                )
-                .await
-        })
-        .await
-        .map_err(|err| admin_rpc_error(err, "ADMIN_PARTICIPANT_LIST_FAILED"))?;
-    Ok(Json(ApiResponse::success(participant_page_http(
-        response, limit,
-    ))))
 }
 
 #[utoipa::path(

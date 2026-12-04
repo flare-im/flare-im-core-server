@@ -420,9 +420,6 @@ mod tests {
             media: Arc::new(tokio::sync::Mutex::new(
                 MediaServiceClientWrapper::from_channel(media_channel, None),
             )),
-            conversation_read: Arc::new(tokio::sync::Mutex::new(
-                ConversationReadServiceClientWrapper::from_channel(c.clone()),
-            )),
             online: Arc::new(tokio::sync::Mutex::new(
                 OnlineServiceClientWrapper::from_channel(c.clone()),
             )),

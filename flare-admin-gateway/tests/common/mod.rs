@@ -17,6 +17,9 @@
 
 pub mod media;
 
+pub mod descriptor;
+use descriptor::{conversation_route, rpc_pair};
+
 use std::sync::{Arc, Mutex};
 use std::time::{Duration, UNIX_EPOCH};
 
@@ -69,7 +72,7 @@ use flare_grpc_proto::signaling::online::*;
 use flare_im_core_service_kit::audit_effects::AuditEffects;
 use flare_im_core_service_kit::clients::{
     AdminGrpcClients, CapabilityAdminClientWrapper, CapabilityDownstreamConfig,
-    ConversationReadServiceClientWrapper, MediaServiceClientWrapper, OnlineServiceClientWrapper,
+    MediaServiceClientWrapper, OnlineServiceClientWrapper,
     PushAdminClientWrapper, StorageReaderServiceClientWrapper,
 };
 use flare_im_core_service_kit::staff_context::{
@@ -97,7 +100,6 @@ use tower::ServiceExt;
 pub const EMPLOYEE: &str = "employee-1";
 pub const APP: &str = "app-a";
 pub const OTHER_APP: &str = "app-b";
-
 /// 一次下游调用：方法名、收到的 `x-flare-ctx`、`authorization`、所有 `x-*` 元数据键、请求摘要。
 #[derive(Debug, Clone)]
 pub struct Call {
@@ -157,6 +159,7 @@ pub struct Fakes {
     pub recorder: Recorder,
     /// The Cell key set the real downstreams hold: the gateway's verifier.
     verifier: SignedContextVerifier,
+    rpc_verifier: SignedContextVerifier,
 }
 
 impl Fakes {
@@ -247,11 +250,15 @@ impl ConversationAdminService for Fakes {
         );
         self.recorder
             .record("AdminListConversations", &request, summary);
-        self.gate(&request, &[CONVERSATIONS_READ])?;
+        require_staff_any(&request, &self.rpc_verifier, &[CONVERSATIONS_READ])?;
+        if r.limit < 0 {
+            return Err(Status::invalid_argument("negative page size"));
+        }
         Ok(GrpcResponse::new(AdminListConversationsResponse {
             conversations: vec![conversation("c1")],
             next_cursor: "c1:next".to_string(),
             has_more: true,
+            limit: if r.limit == 0 { 50 } else { r.limit.min(200) },
         }))
     }
 
@@ -265,7 +272,7 @@ impl ConversationAdminService for Fakes {
             &request,
             format!("conversation_id={id}"),
         );
-        self.gate(&request, &[CONVERSATIONS_READ])?;
+        require_staff_any(&request, &self.rpc_verifier, &[CONVERSATIONS_READ])?;
         if let Some(status) = downstream_failure(&id) {
             return Err(status);
         }
@@ -285,7 +292,18 @@ impl ConversationAdminService for Fakes {
         );
         self.recorder
             .record("AdminListParticipants", &request, summary);
-        self.gate(&request, &[CONVERSATIONS_READ])?;
+        let staff = require_staff_any(&request, &self.rpc_verifier, &[CONVERSATIONS_READ])?;
+        tracing::info!(
+            target: "admin_audit",
+            access = "read",
+            route = "conversations.participants",
+            actor_id = %staff.actor_id,
+            app_id = %staff.app_id,
+            request_id = %staff.request_id,
+            target = %r.conversation_id.chars().take(128).collect::<String>().escape_debug(),
+            audit_reason = %staff.reason.as_deref().unwrap_or_default().escape_debug(),
+            "admin sensitive read accepted"
+        );
         if let Some(status) = downstream_failure(&r.conversation_id) {
             return Err(status);
         }
@@ -294,16 +312,17 @@ impl ConversationAdminService for Fakes {
             participants: vec![ConversationParticipant {
                 user_id: "u1".to_string(),
                 roles: vec!["owner".to_string()],
-                muted: true,
+                muted: false,
                 pinned: false,
                 attributes: Default::default(),
                 joined_at: 1_700_000_000_000,
-                visible_from_seq: 12,
-                mention_only: true,
+                visible_from_seq: i64::MAX,
+                mention_only: false,
             }],
             next_cursor: String::new(),
             has_more: false,
             member_count: 1,
+            limit: if r.limit == 0 { 200 } else { r.limit.min(500) },
         }))
     }
 }
@@ -1014,6 +1033,7 @@ pub async fn spawn_fakes(verifier: SignedContextVerifier) -> (std::net::SocketAd
     let fakes = Fakes {
         recorder: Recorder::default(),
         verifier,
+        rpc_verifier: rpc_pair().1,
     };
     let recorder = fakes.recorder.clone();
     tokio::spawn(
@@ -1047,6 +1067,7 @@ pub struct Gateway {
     signer: SignedContextSigner,
     hook_signer: SignedContextSigner,
     pub verifier: SignedContextVerifier,
+    http: descriptor::DescriptorFixture,
 }
 
 impl Gateway {
@@ -1072,6 +1093,7 @@ impl Gateway {
                 .unwrap()
                 .with_kid(kid::HOOK)
                 .unwrap(),
+            http: descriptor::DescriptorFixture::new(seed),
             verifier: admin_staff_verifier_from_sources(
                 "admin-gateway",
                 Some(keys_spec.as_str()),
@@ -1116,6 +1138,9 @@ impl Gateway {
     }
 
     pub fn token_for_app(&self, method: &str, path: &str, app: &str) -> String {
+        if conversation_route(method, path) {
+            return self.conversation_token(method, path, app, CONVERSATIONS_READ);
+        }
         let relative = path
             .strip_prefix("/api/v1/admin")
             .unwrap_or(path)
@@ -1129,6 +1154,10 @@ impl Gateway {
         } else {
             self.staff_token(EMPLOYEE, app, &permission)
         }
+    }
+
+    pub fn conversation_token(&self, method: &str, path: &str, app: &str, permission: &str) -> String {
+        self.http.sign(&Self::identity(EMPLOYEE, app, permission), method, path)
     }
 
     /// A Staff context signed with the hook key: valid signature, wrong component.
@@ -1185,9 +1214,6 @@ pub fn clients(channel: Channel, media: Channel, unused: Channel) -> AdminGrpcCl
         media: Arc::new(tokio::sync::Mutex::new(
             MediaServiceClientWrapper::from_channel(media, None),
         )),
-        conversation_read: Arc::new(tokio::sync::Mutex::new(
-            ConversationReadServiceClientWrapper::from_channel(channel.clone()),
-        )),
         online: Arc::new(tokio::sync::Mutex::new(
             OnlineServiceClientWrapper::from_channel(channel),
         )),
@@ -1214,6 +1240,7 @@ pub async fn harness(capability: bool) -> Harness {
         },
         client: CapabilityAdminClientWrapper::from_channel(channel.clone()),
     });
+    let descriptor_router = gateway.http.router(channel.clone());
     let router = create_admin_router(
         Arc::new(clients(channel, unused.clone(), unused)),
         capability,
@@ -1221,7 +1248,8 @@ pub async fn harness(capability: bool) -> Harness {
     .layer(axum::Extension(Arc::new(gateway.verifier.clone())))
     .layer(axum::Extension(Arc::new(AuditEffects::disabled(
         "admin-gateway",
-    ))));
+    ))))
+    .fallback_service(descriptor_router);
     Harness {
         router,
         recorder,

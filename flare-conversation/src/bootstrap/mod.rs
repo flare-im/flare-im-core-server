@@ -82,6 +82,7 @@ impl ApplicationBootstrap {
             flare_im_core_service_kit::metrics::GrpcMetricsLayer::new(service_name.clone());
         let handler = context.handler.clone();
         let admin_handler = context.admin_handler.clone();
+        let admin_context = context.admin_context;
 
         info!(
             address = %address,
@@ -117,10 +118,10 @@ impl ApplicationBootstrap {
                 let manage_svc = ContextLayer::new()
                     .allow_missing()
                     .layer(ConversationManageServiceServer::new(handler));
-                // 管理员只读不读 ContextLayer 构造的上下文，只认转发的 Staff 上下文；包一层只为统一请求 ID。
-                let admin_svc = ContextLayer::new()
-                    .allow_missing()
-                    .layer(ConversationAdminServiceServer::new(admin_handler));
+                let admin_svc = tower::Layer::layer(
+                    &admin_context,
+                    ConversationAdminServiceServer::new(admin_handler),
+                );
 
                 Server::builder()
                     .layer(grpc_metrics)

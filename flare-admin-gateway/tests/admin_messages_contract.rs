@@ -15,7 +15,7 @@ use flare_grpc_proto::storage::storage_reader_service_server::{
 use flare_grpc_proto::storage::*;
 use flare_im_core_service_kit::audit_effects::AuditEffects;
 use flare_im_core_service_kit::clients::{
-    AdminGrpcClients, ConversationReadServiceClientWrapper, MediaServiceClientWrapper,
+    AdminGrpcClients, MediaServiceClientWrapper,
     OnlineServiceClientWrapper, StorageReaderServiceClientWrapper,
 };
 use flare_im_core_service_kit::staff_context::require_staff;
@@ -317,9 +317,6 @@ async fn messages_harness() -> MessagesHarness {
     let clients = AdminGrpcClients {
         media: Arc::new(tokio::sync::Mutex::new(
             MediaServiceClientWrapper::from_channel(unused.clone(), None),
-        )),
-        conversation_read: Arc::new(tokio::sync::Mutex::new(
-            ConversationReadServiceClientWrapper::from_channel(unused.clone()),
         )),
         online: Arc::new(tokio::sync::Mutex::new(
             OnlineServiceClientWrapper::from_channel(unused),

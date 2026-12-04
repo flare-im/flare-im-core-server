@@ -12,47 +12,15 @@ use flare_grpc_proto::capability::{
     RegisteredPluginInstance,
 };
 use flare_grpc_proto::control::{AppQuota, AppStatus};
-use flare_grpc_proto::conversation::{
-    AdminListConversationsResponse, AdminListParticipantsResponse,
-};
 use flare_grpc_proto::push::AdminQueryPushTraceResponse;
 use flare_grpc_proto::signaling::online::{DeviceInfo, UserPresence};
-use flare_proto::common::{
-    ConversationDetail, ConversationLifecycleState, ConversationParticipant,
-    ConversationVisibility, DevicePriority,
-};
+use flare_proto::common::DevicePriority;
 use serde::{Deserialize, Serialize};
 use utoipa::ToSchema;
 
-/// 会话分页：缺省 50，上限 200（与 `AdminListConversationsRequest` 的服务端上限一致）。
-pub const DEFAULT_CONVERSATION_PAGE: i32 = 50;
-pub const MAX_CONVERSATION_PAGE: i32 = 200;
-/// 成员分页：缺省 200，上限 500（与 `AdminListParticipantsRequest` 的服务端上限一致）。
-pub const DEFAULT_PARTICIPANT_PAGE: i32 = 200;
-pub const MAX_PARTICIPANT_PAGE: i32 = 500;
 /// 推送决策链：不给消息 ID 时列最近多少条消息，缺省 20，上限 50（与 Push Proxy 一致）。
 pub const DEFAULT_PUSH_TRACE_PAGE: i32 = 20;
 pub const MAX_PUSH_TRACE_PAGE: i32 = 50;
-
-#[derive(Debug, Clone, Default, Deserialize, Serialize, ToSchema)]
-pub struct AdminConversationListQuery {
-    #[serde(default)]
-    pub cursor: Option<String>,
-    #[serde(default)]
-    pub limit: Option<i32>,
-    #[serde(default)]
-    pub include_deleted: Option<bool>,
-}
-
-#[derive(Debug, Clone, Default, Deserialize, Serialize, ToSchema)]
-pub struct AdminParticipantListQuery {
-    #[serde(default)]
-    pub cursor: Option<String>,
-    #[serde(default)]
-    pub limit: Option<i32>,
-    #[serde(default)]
-    pub include_removed: Option<bool>,
-}
 
 /// 推送决策链的查询：给了 `message_id` 只查这一条消息（也接受「会话#seq」形式的键），
 /// 否则列最近 `limit` 条。
@@ -69,65 +37,6 @@ pub struct AdminPluginListQuery {
     /// 只列承接该能力的实例；缺省列出应用下全部实例。
     #[serde(default)]
     pub capability_id: Option<String>,
-}
-
-#[derive(Debug, Clone, Serialize, ToSchema)]
-pub struct AdminConversationHttp {
-    pub conversation_id: String,
-    pub conversation_type: String,
-    pub channel_id: String,
-    pub display_name: String,
-    pub avatar_url: String,
-    pub description: String,
-    /// `private` / `app` / `public` / `unspecified`
-    pub visibility: String,
-    /// `active` / `suspended` / `archived` / `deleted` / `unspecified`
-    pub lifecycle_state: String,
-    /// 当前有效成员数。
-    pub member_count: i32,
-    /// Unix 毫秒。
-    pub created_at: i64,
-    /// Unix 毫秒。
-    pub updated_at: i64,
-    pub attributes: HashMap<String, String>,
-}
-
-#[derive(Debug, Clone, Serialize, ToSchema)]
-pub struct AdminConversationPageHttp {
-    pub conversations: Vec<AdminConversationHttp>,
-    /// 下一页游标；`has_more=false` 时为 `null`。
-    pub next_cursor: Option<String>,
-    pub has_more: bool,
-    /// 本页实际使用的页大小。
-    pub limit: i32,
-}
-
-#[derive(Debug, Clone, Serialize, ToSchema)]
-pub struct AdminConversationDetailHttp {
-    pub conversation: AdminConversationHttp,
-}
-
-/// 员工视图里的一名成员。免打扰、置顶、只接收提到我是成员本人的列表设置，不在员工视图里。
-#[derive(Debug, Clone, Serialize, ToSchema)]
-pub struct AdminParticipantHttp {
-    pub user_id: String,
-    pub roles: Vec<String>,
-    /// 该成员可见的历史下限（只能看到 `conversation_seq` 大于它的消息）；0 = 不限。
-    pub visible_from_seq: i64,
-    /// Unix 毫秒。
-    pub joined_at: i64,
-    pub attributes: HashMap<String, String>,
-}
-
-#[derive(Debug, Clone, Serialize, ToSchema)]
-pub struct AdminParticipantPageHttp {
-    pub conversation_id: String,
-    pub participants: Vec<AdminParticipantHttp>,
-    pub next_cursor: Option<String>,
-    pub has_more: bool,
-    /// 与 `include_removed` 同口径的成员总数。
-    pub member_count: i32,
-    pub limit: i32,
 }
 
 #[derive(Debug, Clone, Serialize, ToSchema)]
@@ -372,10 +281,6 @@ pub fn page_limit(
     }
 }
 
-fn non_empty(value: String) -> Option<String> {
-    (!value.is_empty()).then_some(value)
-}
-
 fn timestamp_ms(seconds: i64, nanos: i32) -> i64 {
     seconds
         .saturating_mul(1000)
@@ -386,25 +291,6 @@ macro_rules! optional_timestamp_ms {
     ($value:expr) => {
         $value.map(|ts| timestamp_ms(ts.seconds, ts.nanos))
     };
-}
-
-pub fn visibility_label(value: i32) -> &'static str {
-    match ConversationVisibility::try_from(value) {
-        Ok(ConversationVisibility::Private) => "private",
-        Ok(ConversationVisibility::App) => "app",
-        Ok(ConversationVisibility::Public) => "public",
-        _ => "unspecified",
-    }
-}
-
-pub fn lifecycle_label(value: i32) -> &'static str {
-    match ConversationLifecycleState::try_from(value) {
-        Ok(ConversationLifecycleState::ConversationLifecycleActive) => "active",
-        Ok(ConversationLifecycleState::ConversationLifecycleSuspended) => "suspended",
-        Ok(ConversationLifecycleState::ConversationLifecycleArchived) => "archived",
-        Ok(ConversationLifecycleState::ConversationLifecycleDeleted) => "deleted",
-        _ => "unspecified",
-    }
 }
 
 pub fn device_priority_label(value: i32) -> &'static str {
@@ -423,67 +309,6 @@ pub fn app_status_label(value: i32) -> &'static str {
         Ok(AppStatus::Suspended) => "suspended",
         Ok(AppStatus::Deleting) => "deleting",
         _ => "unspecified",
-    }
-}
-
-pub fn conversation_http(detail: ConversationDetail) -> AdminConversationHttp {
-    AdminConversationHttp {
-        conversation_id: detail.conversation_id,
-        conversation_type: detail.conversation_type,
-        channel_id: detail.channel_id,
-        display_name: detail.display_name,
-        avatar_url: detail.avatar_url,
-        description: detail.description,
-        visibility: visibility_label(detail.visibility).to_string(),
-        lifecycle_state: lifecycle_label(detail.lifecycle_state).to_string(),
-        member_count: detail.member_count,
-        created_at: detail.created_at,
-        updated_at: detail.updated_at,
-        attributes: detail.attributes,
-    }
-}
-
-pub fn conversation_page_http(
-    response: AdminListConversationsResponse,
-    limit: i32,
-) -> AdminConversationPageHttp {
-    AdminConversationPageHttp {
-        conversations: response
-            .conversations
-            .into_iter()
-            .map(conversation_http)
-            .collect(),
-        next_cursor: non_empty(response.next_cursor).filter(|_| response.has_more),
-        has_more: response.has_more,
-        limit,
-    }
-}
-
-pub fn participant_http(participant: ConversationParticipant) -> AdminParticipantHttp {
-    AdminParticipantHttp {
-        user_id: participant.user_id,
-        roles: participant.roles,
-        visible_from_seq: participant.visible_from_seq,
-        joined_at: participant.joined_at,
-        attributes: participant.attributes,
-    }
-}
-
-pub fn participant_page_http(
-    response: AdminListParticipantsResponse,
-    limit: i32,
-) -> AdminParticipantPageHttp {
-    AdminParticipantPageHttp {
-        conversation_id: response.conversation_id,
-        participants: response
-            .participants
-            .into_iter()
-            .map(participant_http)
-            .collect(),
-        next_cursor: non_empty(response.next_cursor).filter(|_| response.has_more),
-        has_more: response.has_more,
-        member_count: response.member_count,
-        limit,
     }
 }
 
@@ -641,38 +466,9 @@ mod tests {
 
     #[test]
     fn enum_labels_never_leak_proto_numbers() {
-        assert_eq!(visibility_label(ConversationVisibility::App as i32), "app");
-        assert_eq!(visibility_label(99), "unspecified");
-        assert_eq!(
-            lifecycle_label(ConversationLifecycleState::ConversationLifecycleDeleted as i32),
-            "deleted"
-        );
-        assert_eq!(lifecycle_label(-3), "unspecified");
         assert_eq!(device_priority_label(DevicePriority::High as i32), "high");
         assert_eq!(app_status_label(AppStatus::Suspended as i32), "suspended");
         assert_eq!(app_status_label(0), "unspecified");
-    }
-
-    #[test]
-    fn next_cursor_is_only_reported_while_more_pages_exist() {
-        let page = conversation_page_http(
-            AdminListConversationsResponse {
-                conversations: vec![],
-                next_cursor: "c1:stale".into(),
-                has_more: false,
-            },
-            50,
-        );
-        assert_eq!(page.next_cursor, None);
-        let page = conversation_page_http(
-            AdminListConversationsResponse {
-                conversations: vec![],
-                next_cursor: "c1:next".into(),
-                has_more: true,
-            },
-            50,
-        );
-        assert_eq!(page.next_cursor.as_deref(), Some("c1:next"));
     }
 
     #[test]

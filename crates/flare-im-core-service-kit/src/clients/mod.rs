@@ -210,7 +210,7 @@ impl GrpcClients {
     }
 }
 
-/// Admin Gateway 的下游 gRPC 客户端：只连它用到的五个固定下游（Media、Conversation 读、
+/// Admin Gateway 的下游 gRPC 客户端：只连它用到的四个固定下游（Media、
 /// Online、Storage Reader、Push Proxy；可选的 Capability 另见 [`CapabilityAdminClientWrapper`]），
 /// 不连 Message Ingest 与 Orchestrator，也不要求它们的地址可达。
 ///
@@ -218,7 +218,6 @@ impl GrpcClients {
 /// [`crate::staff_context::staff_context_request`]）；Media 另由网关按 `kid=admin-gateway` 重签。
 pub struct AdminGrpcClients {
     pub media: Arc<tokio::sync::Mutex<MediaServiceClientWrapper>>,
-    pub conversation_read: Arc<tokio::sync::Mutex<ConversationReadServiceClientWrapper>>,
     pub online: Arc<tokio::sync::Mutex<OnlineServiceClientWrapper>>,
     pub storage_reader: Arc<tokio::sync::Mutex<StorageReaderServiceClientWrapper>>,
     /// Push Proxy 的管理员只读入口（推送决策链）。
@@ -229,7 +228,7 @@ pub struct AdminGrpcClients {
 }
 
 impl AdminGrpcClients {
-    /// 通过服务发现（或静态回退）只连 Admin Gateway 用到的五个下游。
+    /// 通过服务发现（或静态回退）只连 Admin Gateway 用到的四个下游。
     pub async fn connect(
         app_config: Arc<dyn crate::discovery::RegistryView + Send + Sync>,
         grpc: &DownstreamGrpcConfig,
@@ -238,7 +237,6 @@ impl AdminGrpcClients {
     ) -> Result<Self> {
         let resolver = DownstreamGrpcResolver::new(Arc::clone(&app_config), grpc.clone(), channels);
         let media_channel = resolver.connect(DownstreamKind::Media).await?;
-        let conversation_channel = resolver.connect(DownstreamKind::Conversation).await?;
         let online_channel = resolver.connect(DownstreamKind::SignalingOnline).await?;
         let storage_reader_channel = resolver.connect(DownstreamKind::StorageReader).await?;
         let push_proxy_channel = resolver.connect(DownstreamKind::PushProxy).await?;
@@ -246,9 +244,6 @@ impl AdminGrpcClients {
         Ok(Self {
             media: Arc::new(tokio::sync::Mutex::new(
                 MediaServiceClientWrapper::from_channel(media_channel, media_fallback),
-            )),
-            conversation_read: Arc::new(tokio::sync::Mutex::new(
-                ConversationReadServiceClientWrapper::from_channel(conversation_channel),
             )),
             online: Arc::new(tokio::sync::Mutex::new(
                 OnlineServiceClientWrapper::from_channel(online_channel),

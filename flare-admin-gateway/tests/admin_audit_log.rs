@@ -127,7 +127,8 @@ async fn sensitive_reads_and_writes_are_audited_other_reads_are_not() {
         assert_eq!(field(event, "actor_id"), EMPLOYEE, "{path}");
         assert_eq!(field(event, "app_id"), APP, "{path}");
         assert_eq!(field(event, "target"), target, "{path}");
-        assert_eq!(field(event, "request_id"), "req-read-1", "{path}");
+        let request_id = if common::descriptor::conversation_route("GET", path) { "req-staff-1" } else { "req-read-1" };
+        assert_eq!(field(event, "request_id"), request_id, "{path}");
         assert_eq!(field(event, "audit_reason"), "ticket-9", "{path}");
     }
 

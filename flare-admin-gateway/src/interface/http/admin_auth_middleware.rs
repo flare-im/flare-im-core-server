@@ -539,7 +539,7 @@ mod tests {
         // Another route's code.
         assert_eq!(
             status_of(
-                &authorize_admin_request(&Method::GET, "/conversations", &headers, &staff)
+                &authorize_admin_request(&Method::GET, "/users/u1/devices", &headers, &staff)
                     .unwrap_err()
             ),
             StatusCode::FORBIDDEN

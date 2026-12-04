@@ -7,9 +7,13 @@ use std::time::Duration;
 
 use flare_im_core_contracts::service_names::STORAGE_READER;
 use flare_im_core_service_kit::discovery::{GrpcChannelResolver, RegistryView, ServiceClient};
-use flare_im_server_runtime::auth::SignedContextVerifier;
+use flare_im_server_runtime::auth::{KeySet, SignedContextVerifier, kid};
 use flare_im_server_runtime::error::{ErrorBuilder, ErrorCode, Result};
 use flare_im_server_runtime_config::{Registry, Secret};
+use flare_im_server_runtime_gateway::{
+    context::RpcContextLayer,
+    routes::{Routes, descriptor_digest},
+};
 use sqlx::PgPool;
 use sqlx::postgres::PgPoolOptions;
 
@@ -43,8 +47,9 @@ pub type ProductionConversationEnsureConsumer =
 /// 应用上下文 - 包含所有已初始化的服务
 pub struct ApplicationContext {
     pub handler: ConversationGrpcHandler<ProductionConversationAdapters>,
-    /// 管理员只读（`ConversationAdminService`）：只认 admin-gateway 转发的 Staff 上下文。
+    /// 管理员只读，由 RPC 描述集校验签名应用与权限。
     pub admin_handler: ConversationAdminGrpcHandler<PostgresConversationAdminRepository>,
+    pub admin_context: RpcContextLayer,
     /// 配置了 JetStream 且初始化成功时存在，由 bootstrap 后台 `run`（`ctx` 在 MQ 侧重建）
     pub read_receipt_consumer: Option<ProductionReadReceiptConsumer>,
     pub conversation_ensure_consumer: Option<ProductionConversationEnsureConsumer>,
@@ -124,6 +129,21 @@ pub async fn initialize(
         section.internal_ctx_public_keys.as_ref(),
         section.internal_ctx_public_key.as_ref(),
     )?;
+    let descriptor = flare_grpc_proto::FILE_DESCRIPTOR_SET;
+    let routes = Routes::load(descriptor, descriptor_digest(descriptor))
+        .map_err(|error| {
+            ErrorBuilder::new(ErrorCode::ConfigurationError, format!("admin routes: {error}"))
+                .build_error()
+        })?
+        .for_services(&["flare.conversation.v1.ConversationAdminService"]);
+    let admin_context = RpcContextLayer::new(
+        &routes,
+        staff_verifier.clone().unwrap_or_else(|| {
+            SignedContextVerifier::from_key_set(KeySet::empty())
+                .require_staff_kid([kid::ADMIN_GATEWAY])
+        }),
+        4 * 1024 * 1024,
+    );
     let admin_handler = ConversationAdminGrpcHandler::new(
         Arc::new(ConversationAdminQueryHandler::new(admin_repository)),
         staff_verifier,
@@ -135,6 +155,7 @@ pub async fn initialize(
     Ok(ApplicationContext {
         handler: grpc_handler,
         admin_handler,
+        admin_context,
         read_receipt_consumer,
         conversation_ensure_consumer,
     })
@@ -228,8 +249,7 @@ async fn build_storage_reader_provider(
     ))
 }
 
-/// 管理员只读只认网关 admin 分区签的 Staff `x-flare-ctx`（Cell 公钥集，Staff 钉死
-/// kid=gateway）；没配公钥时 fail closed（UNAUTHENTICATED）。
+/// 管理员只读只认管理网关的专用 RPC 签名密钥。
 fn admin_staff_verifier(
     keys_spec: Option<&Secret>,
     single_key: Option<&Secret>,
@@ -240,12 +260,15 @@ fn admin_staff_verifier(
         );
         return Ok(None);
     }
-    flare_im_core_service_kit::staff_context::admin_staff_verifier_from_sources(
-        "conversation",
-        keys_spec.map(Secret::expose),
-        single_key.map(Secret::expose),
-    )
-    .map(Some)
+    let Some(keys) = KeySet::from_sources(
+        keys_spec.map(Secret::expose), single_key.map(Secret::expose),
+    )? else {
+        return Ok(None);
+    };
+    let signer = kid::ADMIN_GATEWAY;
+    Ok(keys.contains(signer).then(|| {
+        SignedContextVerifier::from_key_set(keys).require_staff_kid([signer])
+    }))
 }
 
 /// PurgeConversationHistory 逐 RPC 验受信业务集成服务的签名；没配公钥时该 RPC fail closed。

@@ -24,7 +24,7 @@ fn reason(body: &serde_json::Value) -> &str {
     body["reason"].as_str().unwrap_or_default()
 }
 
-const READ: (&str, &str) = ("GET", "/api/v1/admin/conversations");
+const READ: (&str, &str) = ("GET", "/api/v1/admin/users/u1/devices");
 const WRITE: (&str, &str) = ("POST", "/api/v1/admin/users/u1/kick");
 
 /// A platform-signed assertion of the retired admin shape (and of the live control shape): the
@@ -106,7 +106,7 @@ async fn non_staff_duplicate_and_platform_scoped_contexts_are_refused() {
     // Platform-scoped staff work (empty application) has no Core counterpart.
     let platform_scoped = h
         .gateway
-        .platform_staff_token(EMPLOYEE, "", "core:conversations:read");
+        .platform_staff_token(EMPLOYEE, "", "core:users:read");
     let (status, body) = send(
         &h.router,
         request(READ.0, READ.1, Some(&platform_scoped), &[]),
@@ -121,7 +121,7 @@ async fn non_staff_duplicate_and_platform_scoped_contexts_are_refused() {
 async fn permission_and_scope_mismatches_are_403_with_typed_reasons() {
     let h = harness(true).await;
     // The codes of other routes.
-    for permission in ["core:users:read", "core:messages:read"] {
+    for permission in ["core:gateway:read", "core:messages:read"] {
         let token = h.gateway.staff_token(EMPLOYEE, APP, permission);
         let (status, body) = send(&h.router, request(READ.0, READ.1, Some(&token), &[])).await;
         assert_eq!(status, StatusCode::FORBIDDEN, "{permission}: {body}");
@@ -188,7 +188,7 @@ async fn a_single_key_deployment_verifies_the_gateway_kid_with_its_only_key() {
             "admin-gateway",
         ))));
     let identity = SignedContextIdentity::new(SignedActorType::Staff, EMPLOYEE, APP, "req-1")
-        .with_staff_grant(None, Some("core:conversations:read".to_string()), 1);
+        .with_staff_grant(None, Some("core:users:read".to_string()), 1);
 
     let with_kid = SignedContextSigner::from_private_key(&private)
         .unwrap()

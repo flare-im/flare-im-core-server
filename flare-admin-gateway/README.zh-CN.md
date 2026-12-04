@@ -30,9 +30,6 @@ GET  /api/v1/admin/messages/{message_id}
 GET  /api/v1/admin/messages/{message_id}/events
 POST /api/v1/admin/messages/write-ledger/query
 POST /api/v1/admin/messages/export
-GET  /api/v1/admin/conversations
-GET  /api/v1/admin/conversations/{conversation_id}
-GET  /api/v1/admin/conversations/{conversation_id}/participants
 GET  /api/v1/admin/users/{user_id}/devices
 GET  /api/v1/admin/users/{user_id}/presence
 GET  /api/v1/admin/users/{user_id}/push-traces

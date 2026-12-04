@@ -26,12 +26,14 @@ use super::config::AdminGatewaySection;
 
 pub(super) const PACKAGE_SERVICE: &str = "flare.capability.v1.PluginPackageAdminService";
 const PLUGIN_INVOCATION_ADMIN_SERVICE: &str = "flare.capability.v1.PluginInvocationAdminService";
+const CONVERSATION_ADMIN_SERVICE: &str = "flare.conversation.v1.ConversationAdminService";
 
 pub(crate) fn management_routes() -> anyhow::Result<Routes> {
     Routes::load(FILE_DESCRIPTOR_SET, descriptor_digest(FILE_DESCRIPTOR_SET)).map(|routes| {
         routes.for_services(&[
             PACKAGE_SERVICE,
             PLUGIN_INVOCATION_ADMIN_SERVICE,
+            CONVERSATION_ADMIN_SERVICE,
             INSPECT_SERVICE,
         ])
     })
@@ -97,6 +99,16 @@ pub(super) async fn router(
         &downstream.service_url
     };
     let channel = channels.resolve(authority).await.map_err(invalid_config)?;
+    let grpc = service.grpc.downstream(GatewayScope::Admin, registry);
+    let conversation_authority = if registry.static_mode() {
+        &grpc.conversation_static_fallback
+    } else {
+        &grpc.conversation_service_url
+    };
+    let conversation = channels
+        .resolve(conversation_authority)
+        .await
+        .map_err(invalid_config)?;
     let request_timeout_secs = service
         .grpc
         .request_timeout_secs
@@ -119,6 +131,12 @@ pub(super) async fn router(
             static_fallback: Some(downstream.static_fallback.clone()),
             connect_timeout_secs: service.grpc.connect_timeout_secs,
             request_timeout_secs,
+        }, GatewayUpstream {
+            name: "conversation".to_owned(),
+            route: grpc.conversation_service_url,
+            static_fallback: Some(grpc.conversation_static_fallback),
+            connect_timeout_secs: service.grpc.connect_timeout_secs,
+            request_timeout_secs,
         }],
         verifier,
     );
@@ -128,6 +146,17 @@ pub(super) async fn router(
             max_in_flight: 8,
             requests_per_second: 16,
             burst: 16,
+            failure_threshold: 5,
+            open_for: Duration::from_secs(2),
+        },
+    )
+    .map_err(|error| invalid_config(error.to_string()))?;
+    let management_reads = Budget::new(
+        "management_reads",
+        BudgetConfig {
+            max_in_flight: 64,
+            requests_per_second: 128,
+            burst: 64,
             failure_threshold: 5,
             open_for: Duration::from_secs(2),
         },
@@ -143,12 +172,14 @@ pub(super) async fn router(
                 upstreams: HashMap::from([
                     (PACKAGE_SERVICE.to_owned(), channel.clone()),
                     (PLUGIN_INVOCATION_ADMIN_SERVICE.to_owned(), channel),
+                    (CONVERSATION_ADMIN_SERVICE.to_owned(), conversation),
                     (INSPECT_SERVICE.to_owned(), inspection),
                 ]),
                 budgets: HashMap::from([
                     ("package_uploads".to_owned(), budget),
                     ("plugin_admin".to_owned(), plugin_admin_budget),
                     ("inspection".to_owned(), inspection_budget),
+                    ("management_reads".to_owned(), management_reads),
                 ]),
             },
         )]),
@@ -312,6 +343,7 @@ mod tests {
 mode = "static"
 [registry.static.core]
 capability = "http://{address}"
+conversation = "http://{address}"
 [services.admin_gateway]
 ctx_public_key = "env:PUBLIC_KEY"
 rpc_signing_key = "env:PRIVATE_KEY"

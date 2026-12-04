@@ -26,31 +26,8 @@ use crate::domain::read_repo::ConversationAdminRepository;
 use crate::domain::{
     AdminConversation, AdminConversationPage, Conversation, ConversationLifecycleState,
     ConversationParticipant, ConversationParticipantsPage, ConversationType,
-    ConversationVisibility,
+    ConversationVisibility, admin_conversation_page_size, admin_participant_page_size,
 };
-
-/// 会话列表每页默认条数与上限。
-pub const ADMIN_CONVERSATION_PAGE_DEFAULT: i64 = 50;
-pub const ADMIN_CONVERSATION_PAGE_MAX: i64 = 200;
-/// 成员列表每页默认条数与上限。
-pub const ADMIN_PARTICIPANT_PAGE_DEFAULT: i32 = 200;
-pub const ADMIN_PARTICIPANT_PAGE_MAX: i32 = 500;
-
-pub fn clamp_admin_conversation_limit(limit: i64) -> i64 {
-    if limit <= 0 {
-        ADMIN_CONVERSATION_PAGE_DEFAULT
-    } else {
-        limit.min(ADMIN_CONVERSATION_PAGE_MAX)
-    }
-}
-
-pub fn clamp_admin_participant_limit(limit: i32) -> i32 {
-    if limit <= 0 {
-        ADMIN_PARTICIPANT_PAGE_DEFAULT
-    } else {
-        limit.min(ADMIN_PARTICIPANT_PAGE_MAX)
-    }
-}
 
 fn invalid_cursor(kind: &str) -> FlareError {
     ErrorBuilder::new(
@@ -282,7 +259,7 @@ impl ConversationAdminRepository for PostgresConversationAdminRepository {
         include_deleted: bool,
     ) -> Result<AdminConversationPage> {
         let cursor = AdminConversationCursor::decode(cursor)?;
-        let limit = clamp_admin_conversation_limit(limit);
+        let limit = admin_conversation_page_size(limit);
         // 与 idx_conversations_app_updated(app_id, updated_at DESC) 同序（DESC 默认 NULLS FIRST），
         // 所以 NULL 行排在最前：非 NULL 游标之后不会再有 NULL 行，NULL 游标之后先读完剩余 NULL 行。
         // 每个分支只绑定自己引用的参数：PostgreSQL 不接受多绑或跳号的参数。
@@ -410,7 +387,7 @@ impl ConversationAdminRepository for PostgresConversationAdminRepository {
         if !self.conversation_exists(app_id, conversation_id).await? {
             return Ok(None);
         }
-        let limit = clamp_admin_participant_limit(limit);
+        let limit = admin_participant_page_size(limit);
         let active_filter = if include_removed {
             ""
         } else {
@@ -620,11 +597,11 @@ mod cursor_tests {
 
     #[test]
     fn page_limits_have_defaults_and_ceilings() {
-        assert_eq!(clamp_admin_conversation_limit(0), 50);
-        assert_eq!(clamp_admin_conversation_limit(-3), 50);
-        assert_eq!(clamp_admin_conversation_limit(10_000), 200);
-        assert_eq!(clamp_admin_participant_limit(0), 200);
-        assert_eq!(clamp_admin_participant_limit(7), 7);
-        assert_eq!(clamp_admin_participant_limit(10_000), 500);
+        assert_eq!(admin_conversation_page_size(0), 50);
+        assert_eq!(admin_conversation_page_size(-3), 50);
+        assert_eq!(admin_conversation_page_size(10_000), 200);
+        assert_eq!(admin_participant_page_size(0), 200);
+        assert_eq!(admin_participant_page_size(7), 7);
+        assert_eq!(admin_participant_page_size(10_000), 500);
     }
 }
