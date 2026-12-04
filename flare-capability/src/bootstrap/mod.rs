@@ -25,9 +25,32 @@ pub async fn run() -> flare_im_server_runtime::error::Result<()> {
 //
 // 解析监听地址、调用 [`self::wire::initialize`] 装配依赖，并注册 **gRPC + 运行时**。
 
-use flare_im_server_runtime::error::Result;
+use std::sync::Arc;
+
+use flare_grpc_proto::control::{
+    application_token_material_service_server::ApplicationTokenMaterialServiceServer,
+    application_token_projection_service_server::ApplicationTokenProjectionServiceServer,
+    application_token_service_server::ApplicationTokenServiceServer,
+};
+use flare_im_core_service_kit::{
+    control_auth::ControlTicketVerifier,
+    staff_context::{RpcContextLayer, management_rpc_layer, required_internal_context_verifier},
+};
+use flare_im_server_runtime::{
+    auth::{AppCredential, token::application::ApplicationTokenSigner},
+    error::{FlareError, Result},
+};
+
 use flare_im_server_runtime_lifecycle::ServiceRuntime;
 use tracing::info;
+
+use crate::{
+    application::commands::application_tokens::ApplicationTokens,
+    domain::ports::application_tokens::ApplicationTokenRevocationNotice,
+    infrastructure::adapters::redis_token_revocation::RedisTokenRevocation,
+    infrastructure::postgres_write::application_tokens::PostgresApplicationTokens,
+    interface::grpc::application_tokens::{ApplicationTokenExchange, ApplicationTokenMaterial, SERVICE},
+};
 
 /// 应用启动器（仅进程生命周期与传输层）。
 pub struct ApplicationBootstrap;
@@ -202,16 +225,11 @@ impl ApplicationBootstrap {
         let realtime = context.realtime;
         let capability_admin = context.capability_admin;
         use flare_im_server_runtime::middleware::ContextLayer;
-
-        // ExtensionPlugin.Call: the Cell-signed `x-flare-ctx` is the only identity. Anonymous
-        // admission answers the health check alone; without a key set the router is served
-        // bare and answers nothing but the health check (caller metadata is never read).
         let (extension_plugin_signed, extension_plugin_unverified) =
             crate::interface::grpc::extensions::extension_plugin_services(
                 extension_router,
                 extension_verifier,
             );
-
         let registry_management_service = tower::Layer::layer(
             &context.registry_management_context,
             flare_grpc_proto::capability::plugin_registry_admin_service_server::PluginRegistryAdminServiceServer::from_arc(
@@ -226,13 +244,20 @@ impl ApplicationBootstrap {
             flare_grpc_proto::capability::plugin_invocation_admin_service_server::PluginInvocationAdminServiceServer::from_arc(
                 capability_grpc.clone(),
             );
+        let user_context = flare_im_core_service_kit::staff_context::management_rpc_layer(
+            "flare.capability.v1.CapabilityUserService", capability_grpc.gateway_verifier(),
+        )?;
+        let user_service = tower::Layer::layer(&user_context,
+            flare_grpc_proto::capability::capability_user_service_server::CapabilityUserServiceServer::from_arc(
+                capability_grpc.clone(),
+            )
+        );
         let capability_service = ContextLayer::new().allow_missing().layer(
             flare_grpc_proto::capability::capability_service_server::CapabilityServiceServer::from_arc(
                 capability_grpc,
             )
             .max_encoding_message_size(48 * 1024 * 1024),
         );
-
         let capability_admin_service = tower::Layer::layer(
             &context.capability_admin_context,
             flare_grpc_proto::capability::capability_admin_service_server::CapabilityAdminServiceServer::new(
@@ -252,7 +277,6 @@ impl ApplicationBootstrap {
                 ),
             )
         });
-
         let client_build_stats_service = client_build_stats.map(|server| {
             ContextLayer::new().allow_missing().layer(
                 flare_grpc_proto::control::client_build_stats_service_server::ClientBuildStatsServiceServer::new(
@@ -260,17 +284,15 @@ impl ApplicationBootstrap {
                 ),
             )
         });
-
-        info!(
-            app_projection = app_projection_service.is_some(),
-            client_build_stats = client_build_stats_service.is_some(),
-            "ExtensionPlugin (router) + CapabilityService registered"
-        );
+        let (exchange, material) = context.application_tokens
+            .map(|services| (services.exchange, Some(services.material)))
+            .unwrap_or_default();
         let server = Server::builder()
             .layer(grpc_metrics)
             .add_optional_service(extension_plugin_signed)
             .add_optional_service(extension_plugin_unverified)
             .add_service(capability_service)
+            .add_service(user_service)
             .add_service(capability_admin_service)
             .add_service(hook_management_service)
             .add_service(registry_management_service)
@@ -279,6 +301,12 @@ impl ApplicationBootstrap {
             .add_optional_service(plugin_resource_bridge.map(|bridge| flare_grpc_proto::capability::plugin_host_bridge_service_server::PluginHostBridgeServiceServer::new(bridge)
                 .max_decoding_message_size(16384).max_encoding_message_size(66560)))
             .add_optional_service(app_projection_service)
+            .add_optional_service(exchange.map(|(rpc, layer)| tower::Layer::layer(&layer, rpc)))
+            .add_optional_service(material.clone().map(ApplicationTokenMaterialServiceServer::new))
+            .add_optional_service(material.map(token_projection_server))
+            .add_optional_service(context.gateway_credentials.map(
+                flare_grpc_proto::control::gateway_credential_snapshot_service_server::GatewayCredentialSnapshotServiceServer::new,
+            ))
             .add_optional_service(client_build_stats_service)
             .add_service(
                 flare_grpc_proto::capability::app_notice_service_server::AppNoticeServiceServer::new(
@@ -290,7 +318,6 @@ impl ApplicationBootstrap {
                     realtime,
                 ),
             );
-
         server
             .serve_with_shutdown(address, async {
                 let _ = shutdown_rx.await;
@@ -312,4 +339,73 @@ fn serve_error(
         cause = error.source();
     }
     format!("gRPC server error: {detail} (address={address})").into()
+}
+
+type TokenExchange = (ApplicationTokenServiceServer<ApplicationTokenExchange>, RpcContextLayer);
+
+fn token_projection_server(material: ApplicationTokenMaterial) -> ApplicationTokenProjectionServiceServer<ApplicationTokenMaterial> {
+    ApplicationTokenProjectionServiceServer::new(material).max_decoding_message_size(8192)
+}
+
+pub(super) struct ApplicationTokenServices {
+    pub exchange: Option<TokenExchange>,
+    pub material: ApplicationTokenMaterial,
+}
+
+fn build_application_tokens(
+    config: &CapabilityConfig,
+    pool: Option<Arc<sqlx::PgPool>>,
+    verifier: Option<ControlTicketVerifier>,
+) -> Result<Option<ApplicationTokenServices>> {
+    let section = &config.service;
+    let Some(pool) = pool else {
+        if section.application_tokens.is_some() {
+            return Err(FlareError::system("application tokens require a database"));
+        }
+        return Ok(None);
+    };
+    let store = Arc::new(PostgresApplicationTokens(pool));
+    let exchange = build_token_exchange(config, store.clone())?;
+    Ok(Some(ApplicationTokenServices {
+        exchange,
+        material: ApplicationTokenMaterial {
+            store,
+            verifier,
+            identity_verifier: wire::internal_ctx::internal_ctx_verifier(section, "Token projection")?,
+            trusted_integrations: flare_im_core_service_kit::trusted_integration::TrustedIntegrationPrincipals::from_list(
+                &section.trusted_integration_principals,
+            ),
+        },
+    }))
+}
+
+fn build_token_exchange(config: &CapabilityConfig, store: Arc<PostgresApplicationTokens>) -> Result<Option<TokenExchange>> {
+    let section = &config.service;
+    let Some(settings) = &section.application_tokens else {
+        return Ok(None);
+    };
+    if settings.key_generation == 0 {
+        return Err(FlareError::system("application tokens require a nonzero key generation"));
+    }
+    let credentials = AppCredential::parse_list(settings.exchange_credentials.expose())
+        .map_err(|_| FlareError::system("invalid application token exchange credentials"))?;
+    let key_id = format!("application-{}", settings.key_generation);
+    let signer = ApplicationTokenSigner::new(settings.signing_key.expose(), &key_id)
+        .map_err(|_| FlareError::system("invalid application token signing key"))?;
+    let internal = required_internal_context_verifier(
+        SERVICE,
+        section.internal_ctx_public_keys.as_ref().map(|key| key.expose()),
+        section.internal_ctx_public_key.as_ref().map(|key| key.expose()),
+    )?;
+    let notice = config.notice_redis_url.as_deref()
+        .map(|url| RedisTokenRevocation::new(url, &section.notice_namespace))
+        .transpose()?
+        .map(|notice| Arc::new(notice) as Arc<dyn ApplicationTokenRevocationNotice>);
+    let exchange = ApplicationTokenExchange(Arc::new(ApplicationTokens::new(
+        store, signer, key_id, credentials, notice,
+    )));
+    Ok(Some((
+        ApplicationTokenServiceServer::new(exchange).max_decoding_message_size(8192),
+        management_rpc_layer(SERVICE, internal)?,
+    )))
 }

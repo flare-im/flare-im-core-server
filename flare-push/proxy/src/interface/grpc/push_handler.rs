@@ -31,6 +31,8 @@ use tracing::instrument;
 
 use crate::domain::{PushSubmission, PushSubmissionKind};
 
+mod user_routes;
+
 /// 代理不解释推送请求，整包编码后入队。
 fn submission(
     kind: PushSubmissionKind,

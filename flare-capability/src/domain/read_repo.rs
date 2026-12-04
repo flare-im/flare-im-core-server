@@ -55,6 +55,27 @@ pub trait PluginAuthorizationReader: Send + Sync {
     }
 }
 
+pub struct CredentialSnapshotPage {
+    pub version: u64,
+    pub keys: Vec<(
+        String,
+        flare_im_server_runtime::auth::credential_snapshot::CredentialKeyRecord,
+    )>,
+    pub next_key_id: Option<String>,
+}
+
+#[async_trait::async_trait]
+pub trait GatewayCredentialReader: Send + Sync {
+    async fn version(&self) -> flare_im_server_runtime::error::Result<u64>;
+
+    // Read no keys if the preceding page's version differs from the current one.
+    async fn page(
+        &self,
+        version: Option<u64>,
+        after_key_id: &str,
+    ) -> flare_im_server_runtime::error::Result<CredentialSnapshotPage>;
+}
+
 /// 应用运行时只读（管理员查看本进程持有的投影）。与写路径分开，读侧不需要写权限。
 #[async_trait::async_trait]
 pub trait AppRuntimeReader: Send + Sync {

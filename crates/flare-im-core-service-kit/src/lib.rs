@@ -3,17 +3,19 @@
 pub mod app_kick_fence;
 pub mod app_notice;
 pub mod app_runtime;
-pub mod application_tokens;
+pub mod application_token_watch;
 pub mod audit_effects;
 pub mod clients;
 pub mod config;
 pub mod consumer_retry;
 pub mod control_auth;
 pub mod credential_projection;
+pub mod credential_watch;
 pub mod discovery;
 pub mod gateway;
 pub mod gateway_auth;
 pub mod health;
+pub mod identity_revocation;
 pub mod metrics;
 pub mod push_delivery;
 pub mod push_provenance;
@@ -27,12 +29,12 @@ pub mod staff_context;
 pub mod tracing;
 pub mod trusted_integration;
 
+pub use discovery::view::RegistryConfig;
 pub use flare_im_core_contracts::{Ctx, service_names};
 pub use flare_im_server_runtime::TopicEventBus;
 pub use flare_im_server_runtime::discovery::{
     ServiceClient, ServiceDiscover, ServiceDiscoverUpdater, ServiceInstance, ServiceRegistry,
 };
-pub use discovery::view::RegistryConfig;
 
 pub use app_runtime::{
     AppAccessPolicy, AppLookup, AppRuntimeCache, AppRuntimeCacheOptions, AppRuntimeSource,

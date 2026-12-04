@@ -71,6 +71,10 @@ impl ApplicationBootstrap {
         let inventory_service = crate::interface::grpc::authenticated_inventory_service(
             handler.clone(), verifier.clone(),
         )?;
+        let user_context = flare_im_core_service_kit::staff_context::management_rpc_layer(
+            "flare.media.v1.MediaUserService",
+            verifier.clone(),
+        )?;
 
         info!(
             address = %address,
@@ -100,12 +104,19 @@ impl ApplicationBootstrap {
                     flare_grpc_proto::media::media_admin_service_server::MediaAdminServiceServer::new(handler.clone()),
                 );
                 // 只接受 Cell 签名的内部上下文；未签名的网内调用方无法冒用任意应用。
+                let user_service = tower::Layer::layer(
+                    &user_context,
+                    flare_grpc_proto::media::media_user_service_server::MediaUserServiceServer::new(
+                        handler.clone(),
+                    ),
+                );
                 let media_service =
                     crate::interface::grpc::authenticated_media_service(handler, verifier);
 
                 Server::builder()
                     .layer(grpc_metrics)
                     .add_service(media_service)
+                    .add_service(user_service)
                     .add_service(admin_service)
                     .add_service(inventory_service)
                     .serve_with_shutdown(address_clone, async {

@@ -53,8 +53,13 @@ impl ApplicationBootstrap {
     ) -> Result<()> {
         use flare_grpc_proto::push::push_admin_service_server::PushAdminServiceServer;
         use flare_grpc_proto::push::push_service_server::PushServiceServer;
+        use flare_grpc_proto::push::push_user_service_server::PushUserServiceServer;
         use tonic::transport::Server;
 
+        let user_context = flare_im_core_service_kit::staff_context::management_rpc_layer(
+            "flare.push.v1.PushUserService",
+            verifier.clone(),
+        )?;
         let address = runtime_plan.address;
         let service_name = runtime_plan.service_name.clone();
         let grpc_metrics =
@@ -67,7 +72,9 @@ impl ApplicationBootstrap {
         let runtime = runtime_plan.service_runtime().add_spawn_with_shutdown(
             "push-proxy-grpc",
             move |shutdown_rx| async move {
-                let svc = SignedContextLayer::new(verifier).layer(PushServiceServer::new(handler));
+                let svc =
+                    SignedContextLayer::new(verifier).layer(PushServiceServer::new(handler.clone()));
+                let user_svc = tower::Layer::layer(&user_context, PushUserServiceServer::new(handler));
                 let admin_svc =
                     tower::Layer::layer(&admin_context, PushAdminServiceServer::new(admin_handler));
 
@@ -75,6 +82,7 @@ impl ApplicationBootstrap {
                     .layer(grpc_metrics)
                     .add_service(svc)
                     .add_service(admin_svc)
+                    .add_service(user_svc)
                     .serve_with_shutdown(address_clone, async {
                         let _ = shutdown_rx.await;
                     })

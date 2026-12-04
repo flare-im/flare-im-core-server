@@ -1,38 +1,15 @@
-# API Gateway（业务系统和三方 HTTP facade）私有段。
-#
-# 下游 gRPC 一律按服务发现连接；registry.mode = "static" 时、以及发现失败时取 base.toml 的地址簿
-# [registry.static.core]。设备推送令牌接口直连地址簿里的 push_proxy，Platform 分区直连地址簿里的
-# conversation 与 message_ingest：多容器部署要把这几项改成对方容器的私网地址。
-
+# Descriptor-driven Core HTTP gateway for user and service audiences.
 [services.api_gateway]
 listen = "0.0.0.0:50050"
-# Prometheus 出口（端口表见 deploy/prometheus.yml）。
 metrics = { listen = "0.0.0.0:19187" }
 
-# 令牌签名密钥 token_secret 缺省读 FLARE_CORE_API_GATEWAY_TOKEN_SECRET（至少 32 字节，弱值拒绝启动）；
-# HTTP 发送签身份上下文的 ctx_private_key 缺省读 FLARE_CORE_INTERNAL_CTX_PRIVATE_KEY。
-token_issuer = "flare-im-core"
-token_ttl_seconds = 3600
-# 刷新令牌轮换与撤销的存储；去掉这一行即无状态（撤销为空操作）。
-token_store = "token_store"
+# usage = "usage"
+# capability_dispatch = true
+# ctx_private_key = "env:FLARE_CORE_INTERNAL_CTX_PRIVATE_KEY"
 
-# 与 Signaling Gateway 共用 Core apps 投影；已知 suspended/deleting 应用拒签发、拒刷新、拒普通 API。
-# 生产用 strict；Core-only 联调可用 lenient。
-app_runtime = "app_runtime"
-app_policy = "lenient"
+[services.api_gateway.application_tokens]
+signing_key = "env:FLARE_CORE_TOKEN_SUBSCRIBER_SIGNING_KEY"
 
-# 可选（写引用才启用）：
-# usage = "usage"                         # api.calls 用量上报，resources.nats.usage
-# capability_dispatch = true              # /api/v1/capabilities/dispatch
-# [services.api_gateway.auth]
-# app_credentials = "env:FLARE_CORE_API_GATEWAY_AUTH_APP_CREDENTIALS"   # 业务后端签发凭据 app:secret,...
-# dev_issue = true                        # 联调签发，生产档位拒绝
-# mode = "http_hook"
-# hook_url = "http://127.0.0.1:8088/internal/auth/validate"
-# hook_secret = "env:FLARE_CORE_API_GATEWAY_AUTH_HOOK_SECRET"
-# [services.api_gateway.platform]         # API Key 分区 /platform/v1；写这张表即开启
-# trusted_proxy_cidrs = ["10.0.0.0/8"]    # pepper 读 FLARE_CORE_API_KEY_PEPPER，签名私钥读 FLARE_CORE_API_GATEWAY_CTX_PRIVATE_KEY
-# origin_public_key = "env:FLARE_CORE_INTERNAL_CTX_PUBLIC_KEY"   # 验来源上下文；或 origin_public_keys（公钥集）
-# [[services.api_gateway.trusted_token_issuers]]
-# issuer = "business-auth"
-# secret = "env:FLARE_CORE_BUSINESS_AUTH_TOKEN_SECRET"
+# [services.api_gateway.platform]
+# trusted_proxy_cidrs = ["10.0.0.0/8"]
+# credential_signing_key = "env:FLARE_CORE_API_CREDENTIAL_SIGNING_KEY"

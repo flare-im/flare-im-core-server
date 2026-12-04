@@ -300,7 +300,7 @@ mod hook_runtime {
     }
 }
 
-mod internal_ctx {
+pub(super) mod internal_ctx {
     //! Cell 签名上下文（`x-flare-ctx`）的验签公钥集：`internal_ctx_public_keys` 叠加在
     //! `internal_ctx_public_key` 之上（见 flare-im-server-runtime `KeySet`）。
 
@@ -1110,6 +1110,8 @@ pub struct ApplicationContext {
     pub capability_runtime: Arc<CapabilityRuntimeConfig>,
     /// 控制面应用投影接收端（`flare.control.v1.AppProjectionService`）；仅当配置了 PostgreSQL。
     pub app_projection: Option<AppProjectionGrpcServer<PostgresAppProjectionRepository>>,
+    pub gateway_credentials: Option<crate::interface::grpc::gateway_credentials::GatewayCredentials>,
+    pub(super) application_tokens: Option<super::ApplicationTokenServices>,
     /// 平台读在线构建分布（`flare.control.v1.ClientBuildStatsService`）；没有 token_store Redis 时缺席。
     pub client_build_stats: Option<crate::interface::grpc::ClientBuildStatsGrpcServer>,
     /// 业务服务发布应用配置通知（`AppNoticeService`）；没有通知通道或验签器时 fail closed。
@@ -1162,18 +1164,16 @@ pub(crate) async fn initialize(
         )
         .await?;
     let capability_runtime = capability_grpc.runtime_config();
-    // 配置发现的端点已在上面进簿；再载入库里的登记（同键时登记覆盖配置），然后起周期重读与清理。
-    // 插件实体生命周期通知（卡片撤回、代发失败）：后台按系统票据投递 outbox。
     let entity_lifecycle_worker =
         plugin_routes::lifecycle_worker(&plugin_routes, capability_runtime.plugin_call_timeout);
 
-    // 应用投影只在有库时可用：没有库就没有 `apps` 表可写，控制面推送会得到 Unimplemented 的路由缺席错误。
     // 应用投影只接受登记的工作负载票据。
     let control_verifier = control_verifier(section)?;
     let plugin_reconciler = capability_grpc.plugin_reconciler();
     let app_projection_repository = db_pool
         .as_ref()
         .map(|pool| Arc::new(PostgresAppProjectionRepository::new(Arc::clone(pool))));
+    let gateway_credentials = gateway_credentials(db_pool.clone(), control_verifier.clone());
     let notices = app_notices(config)?;
     let app_notice_relay = db_pool.clone().zip(notices.clone()).map(|(pool, notices)| {
         AppNoticeRelay::new(Arc::new(PostgresAppNoticeOutbox { pool }), notices)
@@ -1226,6 +1226,7 @@ pub(crate) async fn initialize(
     Ok(ApplicationContext {
         plugin_resource_bridge,
         plugin_message_events,
+    let app_token_store = db_pool.clone();
         audit_delivery,
         hook_governance: hook.hook_governance,
         plugin_routes,
@@ -1240,6 +1241,8 @@ pub(crate) async fn initialize(
         app_notice,
         realtime,
         capability_admin,
+        gateway_credentials,
+        application_tokens: super::build_application_tokens(config, app_token_store, control_verifier)?,
         capability_admin_context,
         hook_management,
         hook_management_context,
@@ -1255,6 +1258,15 @@ fn build_client_stats_service(
     config: &CapabilityConfig,
     control_verifier: Option<flare_im_core_service_kit::control_auth::ControlTicketVerifier>,
 ) -> Result<Option<crate::interface::grpc::ClientBuildStatsGrpcServer>> {
+fn gateway_credentials(
+    pool: Option<Arc<sqlx::PgPool>>,
+    verifier: Option<flare_im_core_service_kit::control_auth::ControlTicketVerifier>,
+) -> Option<crate::interface::grpc::gateway_credentials::GatewayCredentials> {
+    use crate::infrastructure::postgres_read::gateway_credentials::PostgresGatewayCredentialReader;
+    use crate::interface::grpc::gateway_credentials::GatewayCredentials;
+    pool.map(|pool| GatewayCredentials::new(Arc::new(PostgresGatewayCredentialReader(pool)), verifier))
+}
+
     Ok(connection_build_stats(config)?.map(|source| {
         crate::interface::grpc::ClientBuildStatsGrpcServer::new(source, control_verifier)
     }))

@@ -106,18 +106,13 @@ flowchart TB
 上面那张图里的黄色部分不是遗漏，是分工。每家的用户体系都长得不一样，
 硬塞一套进来对谁都是负担。
 
-鉴权契约本身**完全在开源侧**，两条路任选：
+Core HTTP 与长连接共用同一种**应用令牌**。两个网关从签发方的版本化快照取得公钥和吊销材料，
+并在本地验签。
 
-- **`CoreJwtTokenValidator`** —— 本地验 JWT。手签一个 token 就能跑 demo / POC，
-  不需要任何用户体系。
-- **`HttpHookTokenValidator`** —— 把 token POST 到你自己的接口，
-  这是接入自有用户体系的入口。
+使用 opaque 会话的应用先在自己的后端校验会话，再在服务端换取 Core 应用令牌。
+客户端只接收应用令牌，换取凭据与签名私钥留在服务端。参见[令牌签发与刷新](docs/AUTH-TOKEN-ISSUANCE.zh-CN.md)。
 
-业务规则同理：`message.pre_send` Hook 在消息落库之前放行、拒绝或改写，运行时在
-`crates/flare-im-core-hooks`。
-
-这与 Sendbird / Twilio Conversations 的「自带身份」模型一致，区别是
-Flare 可自托管、协议与核心可审计。边界详情见 [GOVERNANCE.md](.github/GOVERNANCE.md)。
+会话消息的业务规则仍通过 `message.pre_send` Hook 执行。参见[集成指南](docs/INTEGRATION.zh-CN.md)。
 
 ## 核心边界
 
@@ -339,7 +334,7 @@ make stop   # 停止全部 Core 服务
 | 想做什么 | 去哪里 |
 |---|---|
 | **五分钟跑起来** | [QUICKSTART](https://github.com/flare-im/flare-im-core-server/blob/main/docs/QUICKSTART.md) —— 起服务、手签 token、调通接口，**不需要自建用户体系** |
-| 接入自己的用户系统 | 实现 `TokenValidator`（`CoreJwtTokenValidator` 本地验签 / `HttpHookTokenValidator` 调你的接口） |
+| 接入自己的用户系统 | 在服务端验证业务会话并换取 Core 应用令牌，提供签发方公钥与吊销快照 |
 | 加自己的业务规则 | `message.pre_send` Hook，见 [Hook 合同](docs/HOOK-PLUGIN-CONTRACT.md) |
 | 做界面 | [`@flare-im/vue-ui`](https://www.npmjs.com/package/@flare-im/vue-ui) —— 107 个组件，四端一致的契约 |
 | 报安全问题 | [SECURITY.md](.github/SECURITY.md)，**请勿开公开 issue** |

@@ -26,6 +26,7 @@ use crate::application::commands::{
 };
 use crate::application::handlers::command::DeviceKick;
 use crate::application::queries::GetOnlineStatusQuery;
+use crate::application::handlers::query::presence_watch::{PresenceWatchQuery, watch_presence};
 use crate::infrastructure::adapters::presence_conversion::timestamp;
 use crate::interface::grpc::convert::online::{devices, online_statuses};
 use flare_im_core_service_kit::audit_effects::durable::StaffAudit;
@@ -106,6 +107,26 @@ where
         }
     }
 
+    pub(crate) async fn handle_watch_user_presence(
+        &self,
+        request: Request<WatchUserPresenceRequest>,
+    ) -> Result<Response<WatchUserPresenceResponse>, Status> {
+        let (_, claims) = self.verified_identity(&request)?;
+        let input = request.into_inner();
+        let snapshot = watch_presence(
+            &self.presence_watcher_handler,
+            &self.user_handler,
+            &claims.app_id,
+            PresenceWatchQuery { user_ids: input.user_ids, cursor: input.cursor },
+        ).await.into_grpc()?;
+        Ok(Response::new(snapshot.map_or_else(WatchUserPresenceResponse::default, |snapshot| {
+            WatchUserPresenceResponse {
+                cursor: Some(snapshot.cursor),
+                presences: snapshot.presences.into_iter().map(|(user, presence)| (user, presence.into())).collect(),
+            }
+        })))
+    }
+
     pub fn with_control_verifier(mut self, verifier: Option<ControlTicketVerifier>) -> Self {
         self.control_verifier = verifier;
         self
@@ -129,15 +150,19 @@ where
         self
     }
 
-    fn verified_identity<T>(
+    pub(crate) fn verified_identity<T>(
         &self,
         request: &Request<T>,
     ) -> Result<(Ctx, SignedContextClaims), Status> {
-        let verifier = self
-            .identity_verifier
-            .as_ref()
-            .ok_or_else(|| Status::unavailable("online identity verifier not configured"))?;
-        let ctx = verify_signed_context_metadata(request.metadata(), verifier)?;
+        let ctx = if let Some(ctx) = request.extensions().get::<Ctx>()
+            && ctx.get_data::<VerifiedContext>().and_then(VerifiedContext::claims).is_some()
+        {
+            ctx.clone()
+        } else {
+            let verifier = self.identity_verifier.as_ref()
+                .ok_or_else(|| Status::unavailable("online identity verifier not configured"))?;
+            verify_signed_context_metadata(request.metadata(), verifier)?
+        };
         let claims = ctx
             .get_data::<VerifiedContext>()
             .and_then(|marker| marker.claims())
@@ -147,6 +172,12 @@ where
             return Err(Status::permission_denied("non-canonical online app"));
         }
         Ok((ctx, claims))
+    }
+
+    pub(crate) fn gateway_verifier(&self) -> SignedContextVerifier {
+        self.identity_verifier.clone().unwrap_or_else(|| {
+            SignedContextVerifier::from_key_set(flare_im_server_runtime::KeySet::empty())
+        })
     }
 
     fn require_user(claims: &SignedContextClaims, user_id: &str) -> Result<(), Status> {
@@ -466,41 +497,34 @@ where
         }))
     }
 
-    /// Private durable identity-owner effect. Staff and ordinary Service contexts
-    /// cannot use it, even when they can kick a device through another route.
+    pub(crate) fn authorize_identity_revocation(
+        &self,
+        request: &Request<flare_grpc_proto::auth_revoke::RevokeIdentitySessionsRequest>,
+    ) -> Result<SignedContextClaims, Status> {
+        let (_, claims) = self.verified_identity(request)?;
+        flare_im_core_service_kit::identity_revocation::validate_identity_revocation(
+            &self.trusted_integrations, &claims, request.get_ref(),
+        )?;
+        Ok(claims)
+    }
+
+    /// Apply the existing Online effects after the verification material has been projected.
+    #[cfg(test)]
     pub async fn handle_revoke_identity_sessions(
         &self,
         request: Request<flare_grpc_proto::auth_revoke::RevokeIdentitySessionsRequest>,
     ) -> Result<Response<flare_grpc_proto::auth_revoke::RevokeIdentitySessionsResponse>, Status>
     {
-        let (_, claims) = self.verified_identity(&request)?;
-        if claims.actor_type != SignedActorType::Service
-            || !self.trusted_integrations.contains(&claims.actor_id)
-            || claims.roles.as_slice() != ["identity.revoke"]
-            || claims.permission.is_some()
-        {
-            return Err(Status::permission_denied(
-                "identity revocation owner required",
-            ));
-        }
-        let input = request.into_inner();
-        let now = chrono::Utc::now().timestamp_millis();
-        if input.user_id.is_empty()
-            || input.user_id.len() > 128
-            || input.user_id.chars().any(char::is_control)
-            || uuid::Uuid::parse_str(&input.revocation_id).is_err()
-            || input.cutoff_ms <= 0
-            || input.cutoff_ms > now.saturating_add(30_000)
-            || input.session_ids.len() > 100
-            || input
-                .session_ids
-                .iter()
-                .any(|sid| uuid::Uuid::parse_str(sid).is_err())
-        {
-            return Err(Status::invalid_argument(
-                "invalid identity revocation intent",
-            ));
-        }
+        let claims = self.authorize_identity_revocation(&request)?;
+        self.apply_identity_revocation(request.into_inner(), claims).await
+    }
+
+    pub(crate) async fn apply_identity_revocation(
+        &self,
+        input: flare_grpc_proto::auth_revoke::RevokeIdentitySessionsRequest,
+        claims: SignedContextClaims,
+    ) -> Result<Response<flare_grpc_proto::auth_revoke::RevokeIdentitySessionsResponse>, Status>
+    {
         let kicked = self
             .user_handler
             .revoke_identity_sessions(

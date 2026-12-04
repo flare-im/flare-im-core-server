@@ -132,6 +132,7 @@ mod public_avatar;
 mod reclaim;
 mod references;
 mod storage;
+pub use storage::MediaDownload;
 mod staff_commands;
 #[cfg(test)]
 mod tests;

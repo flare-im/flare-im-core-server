@@ -13,10 +13,8 @@ fn api_gateway_runtime_identity_is_consistent() {
     let service_rs = fs::read_to_string(root.join("flare-api-gateway/src/bootstrap/mod.rs"))
         .expect("read service");
     for required in [
-        "GatewayScope::Api",
         "config::start(ApiGatewayConfig::load)",
-        "config/services/flare-api-gateway.toml",
-        "services.api_gateway.token_secret",
+        "API_GATEWAY",
     ] {
         assert!(
             service_rs.contains(required),
@@ -39,10 +37,7 @@ fn api_gateway_runtime_identity_is_consistent() {
 
     let start_script =
         fs::read_to_string(root.join("scripts/start_server.sh")).expect("read start script");
-    for required in [
-        "\"api-gateway\"",
-        "FLARE_CORE_API_GATEWAY_TOKEN_SECRET",
-    ] {
+    for required in ["\"api-gateway\"", "FLARE_CORE_TOKEN_SUBSCRIBER_SIGNING_KEY"] {
         assert!(
             start_script.contains(required),
             "start script must launch api-gateway with `{required}`"

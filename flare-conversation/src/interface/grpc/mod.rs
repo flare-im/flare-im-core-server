@@ -160,3 +160,4 @@ pub fn signed_notification_settings_service<A: ConversationAdapters>(
         .allow_actor_types([SignedActorType::User])
         .layer(UserNotificationSettingsServiceServer::new(handler))
 }
+mod gateway_routes;

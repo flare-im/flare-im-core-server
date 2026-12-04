@@ -51,11 +51,20 @@ impl ApplicationBootstrap {
     ) -> Result<()> {
         use flare_grpc_proto::message::message_action_service_server::MessageActionServiceServer;
         use flare_grpc_proto::message::message_event_service_server::MessageEventServiceServer;
+        use flare_grpc_proto::message::{
+            message_user_action_service_server::MessageUserActionServiceServer,
+            message_user_event_service_server::MessageUserEventServiceServer,
+        };
+        use flare_im_core_service_kit::staff_context::management_rpc_layer;
+        use tower::Layer;
         use tonic::transport::Server;
 
         let address = runtime_plan.address;
         let service_name = runtime_plan.service_name.clone();
-        let identity_layer = event_identity_layer(&config.service)?;
+        let verifier = event_identity_verifier(&config.service)?;
+        let identity_layer = event_identity_layer(verifier.clone());
+        let action_context = management_rpc_layer("flare.message.v1.MessageUserActionService", verifier.clone())?;
+        let event_context = management_rpc_layer("flare.message.v1.MessageUserEventService", verifier)?;
         let grpc_metrics =
             flare_im_core_service_kit::metrics::GrpcMetricsLayer::new(service_name.clone());
         let action_grpc = context.message_action_grpc.clone();
@@ -73,6 +82,8 @@ impl ApplicationBootstrap {
         let mut service_runtime = runtime_plan
             .service_runtime()
             .add_spawn_with_shutdown("orchestrator-grpc", move |shutdown_rx| async move {
+                let user_action = action_context.layer(MessageUserActionServiceServer::new(action_grpc.clone()));
+                let user_event = event_context.layer(MessageUserEventServiceServer::new(event_execute_grpc.clone()));
                 let action_service =
                     identity_layer.layer(MessageActionServiceServer::new(action_grpc));
                 let event_execute_service =
@@ -82,6 +93,8 @@ impl ApplicationBootstrap {
                     .layer(grpc_metrics)
                     .add_service(action_service)
                     .add_service(event_execute_service)
+                    .add_service(user_action)
+                    .add_service(user_event)
                     .serve_with_shutdown(address_clone, async {
                         let _ = shutdown_rx.await;
                     })
@@ -262,10 +275,9 @@ fn registration_metadata(
 /// The identity boundary of both RPC services: every call carries a signed `x-flare-ctx`
 /// (verified with the Cell key set, which includes Capability's own `capability` key when
 /// configured), the only source of the operator. The key is a required secret of the section.
-fn event_identity_layer(
+fn event_identity_verifier(
     section: &config::OrchestratorSection,
-) -> Result<flare_im_server_runtime::SignedIdentityLayer> {
-    use flare_im_server_runtime::SignedActorType;
+) -> Result<flare_im_server_runtime::SignedContextVerifier> {
     let keys = flare_im_server_runtime::auth::KeySet::from_sources(
         section.internal_ctx_public_keys.as_ref().map(|k| k.expose()),
         Some(section.internal_ctx_public_key.expose()),
@@ -280,13 +292,17 @@ fn event_identity_layer(
             "services.orchestrator.internal_ctx_public_key is required",
         )
     })?;
-    let verifier = flare_im_server_runtime::SignedContextVerifier::from_key_set(keys);
-    Ok(
-        flare_im_server_runtime::SignedIdentityLayer::new(verifier).allow_actor_types([
+    Ok(flare_im_server_runtime::SignedContextVerifier::from_key_set(keys))
+}
+
+fn event_identity_layer(
+    verifier: flare_im_server_runtime::SignedContextVerifier,
+) -> flare_im_server_runtime::SignedIdentityLayer {
+    use flare_im_server_runtime::SignedActorType;
+    flare_im_server_runtime::SignedIdentityLayer::new(verifier).allow_actor_types([
             SignedActorType::User,
             SignedActorType::AppAdmin,
             SignedActorType::Service,
             SignedActorType::System,
-        ]),
-    )
+        ])
 }

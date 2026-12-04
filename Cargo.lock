@@ -1602,7 +1602,6 @@ checksum = "1d674e81391d1e1ab681a28d99df07927c6d4aa5b027d7da16ba32d1d21ecd99"
 name = "flare-admin-gateway"
 version = "1.0.3"
 dependencies = [
- "anyhow",
  "axum",
  "base64",
  "ed25519-dalek",
@@ -1629,34 +1628,18 @@ version = "1.0.3"
 dependencies = [
  "async-trait",
  "axum",
- "base64",
- "chrono",
- "ed25519-dalek",
  "flare-grpc-proto",
- "flare-im-core-contracts",
  "flare-im-core-service-kit",
  "flare-im-core-usage",
  "flare-im-server-runtime",
- "flare-im-server-runtime-base",
  "flare-im-server-runtime-config",
+ "flare-im-server-runtime-gateway",
  "flare-im-server-runtime-lifecycle",
- "flare-media",
- "flare-proto",
- "futures",
- "prost",
- "prost-types",
- "reqwest",
  "serde",
- "serde_json",
  "tokio",
- "tokio-stream",
  "tonic",
- "tower",
  "tower-http",
  "tracing",
- "tracing-subscriber",
- "utoipa",
- "uuid",
 ]
 
 [[package]]
@@ -1693,6 +1676,7 @@ dependencies = [
  "prometheus",
  "prost",
  "prost-types",
+ "rand 0.8.7",
  "redis 0.32.7",
  "reqwest",
  "semver",
@@ -1700,6 +1684,7 @@ dependencies = [
  "serde_json",
  "sha2 0.10.9",
  "sqlx",
+ "subtle",
  "tokio",
  "tokio-stream",
  "tokio-test",
@@ -2350,6 +2335,7 @@ dependencies = [
  "tokio",
  "toml 0.9.8",
  "tonic",
+ "tower",
  "tracing",
  "tracing-subscriber",
  "uuid",
@@ -2386,6 +2372,7 @@ dependencies = [
  "tokio",
  "toml 0.9.8",
  "tonic",
+ "tower",
  "tracing",
  "tracing-subscriber",
  "uuid",
@@ -3415,8 +3402,6 @@ checksum = "6717a8d2a5a929a1a2eb43a12812498ed141a0bcfb7e8f7844fbdbe4303bba9f"
 dependencies = [
  "equivalent",
  "hashbrown 0.16.0",
- "serde",
- "serde_core",
 ]
 
 [[package]]
@@ -4416,30 +4401,6 @@ source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "219cb19e96be00ab2e37d6e299658a0cfa83e52429179969b0f0121b4ac46983"
 dependencies = [
  "toml_edit 0.23.9",
-]
-
-[[package]]
-name = "proc-macro-error"
-version = "1.0.4"
-source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "da25490ff9892aab3fcf7c36f08cfb902dd3e71ca0f9f9517bea02a73a5ce38c"
-dependencies = [
- "proc-macro-error-attr",
- "proc-macro2",
- "quote",
- "syn 1.0.109",
- "version_check",
-]
-
-[[package]]
-name = "proc-macro-error-attr"
-version = "1.0.4"
-source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "a1be40180e52ecc98ad80b184934baf3d0d29f979574e439af5a55274b35f869"
-dependencies = [
- "proc-macro2",
- "quote",
- "version_check",
 ]
 
 [[package]]
@@ -5746,6 +5707,7 @@ dependencies = [
  "tokio-stream",
  "tracing",
  "url",
+ "uuid",
  "webpki-roots 0.26.11",
 ]
 
@@ -5827,6 +5789,7 @@ dependencies = [
  "stringprep",
  "thiserror 2.0.18",
  "tracing",
+ "uuid",
  "whoami",
 ]
 
@@ -5865,6 +5828,7 @@ dependencies = [
  "stringprep",
  "thiserror 2.0.18",
  "tracing",
+ "uuid",
  "whoami",
 ]
 
@@ -5891,6 +5855,7 @@ dependencies = [
  "thiserror 2.0.18",
  "tracing",
  "url",
+ "uuid",
 ]
 
 [[package]]
@@ -5915,16 +5880,6 @@ name = "subtle"
 version = "2.6.1"
 source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "13c2bddecc57b384dee18652358fb23172facb8a2c51ccc10d74c157bdea3292"
-
-[[package]]
-name = "syn"
-version = "1.0.109"
-source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "72b64191b275b66ffe2469e8af2c1cfe3bafa67b529ead792a6d0160888b4237"
-dependencies = [
- "proc-macro2",
- "unicode-ident",
-]
 
 [[package]]
 name = "syn"
@@ -6713,30 +6668,6 @@ name = "utf8_iter"
 version = "1.0.4"
 source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "b6c140620e7ffbb22c2dee59cafe6084a59b5ffc27a8859a5f0d494b5d52b6be"
-
-[[package]]
-name = "utoipa"
-version = "4.2.3"
-source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "c5afb1a60e207dca502682537fefcfd9921e71d0b83e9576060f09abc6efab23"
-dependencies = [
- "indexmap",
- "serde",
- "serde_json",
- "utoipa-gen",
-]
-
-[[package]]
-name = "utoipa-gen"
-version = "4.3.1"
-source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "20c24e8ab68ff9ee746aad22d39b5535601e6416d1b0feeabf78be986a5c4392"
-dependencies = [
- "proc-macro-error",
- "proc-macro2",
- "quote",
- "syn 2.0.119",
-]
 
 [[package]]
 name = "uuid"

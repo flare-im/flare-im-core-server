@@ -54,6 +54,9 @@ impl ApplicationBootstrap {
     ) -> Result<()> {
         use flare_grpc_proto::signaling::online::online_admin_service_server::OnlineAdminServiceServer;
         use flare_grpc_proto::signaling::online::online_service_server::OnlineServiceServer;
+        use flare_grpc_proto::signaling::online::online_user_service_server::OnlineUserServiceServer;
+        use flare_im_core_service_kit::staff_context::management_rpc_layer;
+        use flare_im_core_service_kit::{discovery::{GrpcChannelResolver, RegistryView}, service_names::CAPABILITY};
         use tonic::transport::Server;
 
         let address = runtime_plan.address;
@@ -62,6 +65,10 @@ impl ApplicationBootstrap {
             flare_im_core_service_kit::metrics::GrpcMetricsLayer::new(service_name.clone());
         let online_handler = context.online_handler.clone();
         let admin_context = context.admin_context.clone();
+        let resolver = GrpcChannelResolver::new(consul.clone(), &registry);
+        let fallback = registry.static_endpoint(CAPABILITY).unwrap_or_default();
+        let capability = resolver.connect_with_fallback(CAPABILITY, &fallback).await
+            .map_err(|error| flare_im_server_runtime::error::FlareError::system(error))?;
 
         info!(
             address = %address,
@@ -81,7 +88,15 @@ impl ApplicationBootstrap {
                     &admin_context, OnlineAdminServiceServer::new(online_handler.clone()),
                 );
                 let auth_revocation_service = ContextLayer::new().allow_missing().layer(
-                    flare_grpc_proto::auth_revoke::auth_revocation_service_server::AuthRevocationServiceServer::new(online_handler.clone())
+                    flare_grpc_proto::auth_revoke::auth_revocation_service_server::AuthRevocationServiceServer::new(
+                        crate::interface::grpc::ProjectedRevocation {online: online_handler.clone(), capability},
+                    )
+                );
+                let user_context = management_rpc_layer(
+                    "flare.signaling.online.v1.OnlineUserService", online_handler.gateway_verifier(),
+                )?;
+                let user_service = tower::Layer::layer(
+                    &user_context, OnlineUserServiceServer::new(online_handler.clone()),
                 );
                 let online_service = ContextLayer::new()
                     .allow_missing()
@@ -90,6 +105,7 @@ impl ApplicationBootstrap {
                 Server::builder()
                     .layer(grpc_metrics)
                     .add_service(online_service)
+                    .add_service(user_service)
                     .add_service(online_admin_service)
                     .add_service(auth_revocation_service)
                     .serve_with_shutdown(address_clone, async {

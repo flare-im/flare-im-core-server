@@ -1,5 +1,9 @@
 use super::*;
 use crate::domain::aggregate::{authenticated_user, require_app, require_owner};
+use crate::domain::ports::LocalMediaReader;
+
+pub type MediaDownload =
+    std::pin::Pin<Box<dyn futures_util::Stream<Item = Result<Vec<u8>>> + Send>>;
 
 /// `(bucket, region, storage_class, versioning_enabled, metadata)` returned by `describe_bucket`.
 pub type BucketDescription = (String, String, String, bool, HashMap<String, String>);
@@ -495,7 +499,7 @@ impl MediaService {
         ))
     }
 
-    pub async fn download_local_file(&self, ctx: &Context, file_id: &str) -> Result<Vec<u8>> {
+    pub async fn stream_local_file(&self, ctx: &Context, file_id: &str) -> Result<MediaDownload> {
         ctx.ensure_not_cancelled().map_err(map_context_error)?;
 
         let metadata = self.get_readable_metadata(ctx, file_id).await?;
@@ -514,12 +518,27 @@ impl MediaService {
             )
         })?;
 
-        let bytes = local.read(target).await?;
-        if let Ok(app) = require_app(ctx) {
-            self.usage
-                .media_egress(app, u64::try_from(bytes.len()).unwrap_or(u64::MAX));
-        }
-        Ok(bytes)
+        let reader = local.open(target).await?;
+        let app = require_app(ctx)?.to_owned();
+        let usage = self.usage.clone();
+        Ok(Box::pin(futures_util::stream::try_unfold(reader, move |mut reader| {
+            let app = app.clone();
+            let usage = usage.clone();
+            async move {
+                let chunk = read_local_chunk(&mut reader).await?;
+                if let Some(chunk) = &chunk {
+                    usage.media_egress(&app, chunk.len() as u64);
+                }
+                Ok(chunk.map(|chunk| (chunk, reader)))
+            }
+        })))
+    }
+
+    #[cfg(test)]
+    pub async fn download_local_file(&self, ctx: &Context, file_id: &str) -> Result<Vec<u8>> {
+        use futures_util::TryStreamExt;
+        Ok(self.stream_local_file(ctx, file_id).await?
+            .try_collect::<Vec<_>>().await?.concat())
     }
 
     #[instrument(skip(self, ctx), fields(
@@ -822,6 +841,18 @@ impl MediaService {
         Ok((upload_url, resolved_key))
     }
 
+}
+
+async fn read_local_chunk(reader: &mut LocalMediaReader) -> Result<Option<Vec<u8>>> {
+    use tokio::io::AsyncReadExt;
+    let mut chunk = vec![0; 64 * 1024];
+    let count = reader.read(&mut chunk).await.map_err(|error| {
+        flare_im_server_runtime::error::map_infra_error(
+            error, ErrorCode::InternalError, "read local media",
+        )
+    })?;
+    chunk.truncate(count);
+    Ok((count != 0).then_some(chunk))
 }
 
 mod inventory;

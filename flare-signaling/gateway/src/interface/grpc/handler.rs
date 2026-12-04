@@ -544,6 +544,7 @@ mod realtime_relay_tests {
             perm_version: None,
             trace_id: None,
             session_id: None,
+            device_id: None,
             reason: None,
             kid: flare_im_server_runtime::auth::LEGACY_KID.to_owned(),
         }

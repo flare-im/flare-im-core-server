@@ -1097,6 +1097,98 @@ CREATE TABLE IF NOT EXISTS credential_keys (
 );
 CREATE INDEX IF NOT EXISTS credential_keys_app_idx ON credential_keys(app_id);
 
+CREATE TABLE IF NOT EXISTS gateway_credential_version (
+    singleton BOOLEAN PRIMARY KEY CHECK (singleton),
+    version BIGINT NOT NULL CHECK (version > 0)
+);
+INSERT INTO gateway_credential_version(singleton, version)
+VALUES (true, 1) ON CONFLICT DO NOTHING;
+
+-- Version and rows must become visible together. Updating the singleton also
+-- serializes version changes across concurrent projections for different apps.
+CREATE OR REPLACE FUNCTION advance_gateway_credential_version() RETURNS trigger
+LANGUAGE plpgsql AS $$
+BEGIN
+    UPDATE gateway_credential_version SET version = version + 1 WHERE singleton;
+    RETURN NULL;
+END;
+$$;
+
+DROP TRIGGER IF EXISTS gateway_credential_projection_changed ON credential_projection_versions;
+CREATE TRIGGER gateway_credential_projection_changed
+AFTER INSERT OR UPDATE OR DELETE ON credential_projection_versions FOR EACH ROW
+EXECUTE FUNCTION advance_gateway_credential_version();
+
+DROP TRIGGER IF EXISTS gateway_credential_app_changed ON apps;
+CREATE TRIGGER gateway_credential_app_changed
+AFTER INSERT OR UPDATE OF status OR DELETE ON apps FOR EACH ROW
+EXECUTE FUNCTION advance_gateway_credential_version();
+
+CREATE TABLE IF NOT EXISTS application_token_version (
+    singleton BOOLEAN PRIMARY KEY CHECK (singleton),
+    version BIGINT NOT NULL CHECK (version > 0)
+);
+INSERT INTO application_token_version(singleton, version)
+VALUES (true, 1) ON CONFLICT DO NOTHING;
+
+CREATE TABLE IF NOT EXISTS application_refresh_credentials (
+    digest BYTEA PRIMARY KEY CHECK (octet_length(digest) = 32),
+    app_id TEXT NOT NULL,
+    user_id TEXT NOT NULL,
+    device_id TEXT NOT NULL,
+    session_id UUID NOT NULL,
+    access_id UUID NOT NULL,
+    access_expires_at TIMESTAMPTZ NOT NULL,
+    expires_at TIMESTAMPTZ NOT NULL
+);
+CREATE INDEX IF NOT EXISTS application_refresh_user_idx
+ON application_refresh_credentials(app_id, user_id);
+
+CREATE TABLE IF NOT EXISTS application_verification_keys (
+    app_id TEXT NOT NULL,
+    issuer TEXT NOT NULL,
+    key_id TEXT NOT NULL,
+    audience TEXT NOT NULL,
+    token_use TEXT NOT NULL,
+    public_key BYTEA NOT NULL,
+    retired BOOLEAN NOT NULL DEFAULT false,
+    PRIMARY KEY (app_id, issuer, key_id),
+    CHECK (retired OR octet_length(public_key) = 32)
+);
+
+CREATE TABLE IF NOT EXISTS application_token_revocations (
+    app_id TEXT NOT NULL,
+    issuer TEXT NOT NULL,
+    kind TEXT NOT NULL CHECK (kind IN ('token', 'session', 'user', 'unbound_user')),
+    subject TEXT NOT NULL,
+    cutoff BIGINT NOT NULL,
+    expires_at TIMESTAMPTZ NOT NULL,
+    PRIMARY KEY (app_id, issuer, kind, subject)
+);
+
+CREATE OR REPLACE FUNCTION advance_application_token_version() RETURNS trigger
+LANGUAGE plpgsql AS $$
+BEGIN
+    UPDATE application_token_version SET version = version + 1 WHERE singleton;
+    RETURN NULL;
+END;
+$$;
+
+DROP TRIGGER IF EXISTS application_token_app_changed ON apps;
+CREATE TRIGGER application_token_app_changed
+AFTER INSERT OR UPDATE OF status OR DELETE ON apps FOR EACH ROW
+EXECUTE FUNCTION advance_application_token_version();
+
+DROP TRIGGER IF EXISTS application_token_revocation_changed ON application_token_revocations;
+CREATE TRIGGER application_token_revocation_changed
+AFTER INSERT OR UPDATE OR DELETE ON application_token_revocations FOR EACH ROW
+EXECUTE FUNCTION advance_application_token_version();
+
+DROP TRIGGER IF EXISTS application_verification_key_changed ON application_verification_keys;
+CREATE TRIGGER application_verification_key_changed
+AFTER INSERT OR UPDATE OR DELETE ON application_verification_keys FOR EACH ROW
+EXECUTE FUNCTION advance_application_token_version();
+
 -- Authenticated control-plane plugin snapshots. Empty snapshots retain the
 -- monotonic watermark; invocation never queries the Marketplace.
 CREATE TABLE IF NOT EXISTS plugin_authorization_snapshots (

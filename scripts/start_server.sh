@@ -46,7 +46,6 @@ if [ -z "$LOG_PYTHON" ]; then
   exit 1
 fi
 ROTATING_SERVICE="$SCRIPT_DIR/lib/rotating_service.py"
-LOCAL_GATEWAY_TOKEN_SECRET_FILE="$LOGS_DIR/.dev-token-secret"
 
 cleanup_launchctl_dev_labels() {
     if ! command -v launchctl >/dev/null 2>&1; then
@@ -127,38 +126,54 @@ source "$SCRIPT_DIR/lib/dev_process.sh"
 # shellcheck source=lib/capability_build.sh
 source "$SCRIPT_DIR/lib/capability_build.sh"
 
-generate_local_token_secret() {
-    if command -v openssl >/dev/null 2>&1; then
-        openssl rand -base64 48 | tr -d '\n'
-        return 0
-    fi
+load_local_application_token_material() {
+    local root="$LOGS_DIR/.dev-application-tokens"
+    local exchange_file="$root/exchange"
+    (umask 077
+        mkdir -p "$root"
+        for key in subscriber authority; do
+            [ -s "$root/$key.pem" ] || openssl genpkey -algorithm Ed25519 -out "$root/$key.pem"
+        done
+        [ -s "$exchange_file" ] || openssl rand -hex 32 > "$exchange_file"
+    )
+    CORE_TOKEN_SUBSCRIBER_KEY="$(openssl base64 -A -in "$root/subscriber.pem")"
+    CORE_TOKEN_SUBSCRIBER_PUBLIC="$(openssl pkey -in "$root/subscriber.pem" -pubout | openssl base64 -A)"
+    CORE_TOKEN_AUTHORITY_KEY="$(openssl base64 -A -in "$root/authority.pem")"
+    CORE_TOKEN_EXCHANGE_CREDENTIALS="${FLARE_CORE_APPLICATION_TOKEN_EXCHANGE_CREDENTIALS:-0:$(cat "$exchange_file")}"
+    unset FLARE_CORE_APPLICATION_TOKEN_EXCHANGE_CREDENTIALS
+    export -n CORE_TOKEN_SUBSCRIBER_KEY CORE_TOKEN_SUBSCRIBER_PUBLIC CORE_TOKEN_AUTHORITY_KEY CORE_TOKEN_EXCHANGE_CREDENTIALS
 
-    if command -v uuidgen >/dev/null 2>&1; then
-        printf '%s%s\n' "$(uuidgen | tr -d '-')" "$(uuidgen | tr -d '-')"
-        return 0
-    fi
+    CORE_CAPABILITY_ISSUERS="$(python3 - "$CORE_CAPABILITY_ISSUERS" <<'PYTHON'
+import json
+import sys
 
-    LC_ALL=C tr -dc 'A-Za-z0-9' < /dev/urandom | head -c 64
-}
-
-ensure_local_gateway_token_secrets() {
-    # Optional FLARE_CORE_API_GATEWAY_AUTH_APP_CREDENTIALS is passed only to API Gateway:
-    # app_id:app_id:secret (comma-separated). Do not reuse the signing secret.
-    # Gateway config rejects the old app_id:secret format at startup.
-    if [ -n "${FLARE_CORE_API_GATEWAY_TOKEN_SECRET:-}" ] && [ -n "${FLARE_CORE_ACCESS_GATEWAY_TOKEN_SECRET:-}" ]; then
-        return 0
-    fi
-
-    mkdir -p "$LOGS_DIR"
-    if [ ! -s "$LOCAL_GATEWAY_TOKEN_SECRET_FILE" ]; then
-        umask 077
-        generate_local_token_secret > "$LOCAL_GATEWAY_TOKEN_SECRET_FILE"
-    fi
-
-    local secret
-    secret="$(cat "$LOCAL_GATEWAY_TOKEN_SECRET_FILE")"
-    export FLARE_CORE_API_GATEWAY_TOKEN_SECRET="${FLARE_CORE_API_GATEWAY_TOKEN_SECRET:-$secret}"
-    export FLARE_CORE_ACCESS_GATEWAY_TOKEN_SECRET="${FLARE_CORE_ACCESS_GATEWAY_TOKEN_SECRET:-$secret}"
+existing = sys.argv[1].strip()
+if existing and not (existing.startswith("[") and existing.endswith("]")):
+    raise SystemExit("Capability control issuer override must be a TOML array")
+operations = ["/flare.control.v1.ApplicationTokenMaterialService/" + rpc for rpc in ("Snapshot", "Watch")]
+grants = []
+for subject in ("flare-api-gateway", "flare-signaling-gateway"):
+    grants.append(
+        '{subject=' + json.dumps(subject)
+        + ',audience="flare-core-application-token-material",operations=' + json.dumps(operations)
+        + ',apps=["*"],deployment_scope=true}'
+    )
+subscriber = (
+    '{issuer="flare-core-token-reader",public_key="env:FLARE_CORE_TOKEN_SUBSCRIBER_PUBLIC_KEY",grants=['
+    + ",".join(grants) + "]}"
+)
+prior = existing[1:-1].strip().rstrip(",")
+print("[" + ",".join(filter(None, (prior, subscriber))) + "]")
+PYTHON
+)"
+    CORE_TOKEN_AUTHORITY_ENV=(
+        "FLARE_CORE_TOKEN_SUBSCRIBER_PUBLIC_KEY=$CORE_TOKEN_SUBSCRIBER_PUBLIC"
+        "FLARE_CORE_APPLICATION_TOKEN_SIGNING_KEY=$CORE_TOKEN_AUTHORITY_KEY"
+        "FLARE_CORE_APPLICATION_TOKEN_EXCHANGE_CREDENTIALS=$CORE_TOKEN_EXCHANGE_CREDENTIALS"
+        "FLARE_CORE__SERVICES__CAPABILITY__APPLICATION_TOKENS__SIGNING_KEY=env:FLARE_CORE_APPLICATION_TOKEN_SIGNING_KEY"
+        "FLARE_CORE__SERVICES__CAPABILITY__APPLICATION_TOKENS__EXCHANGE_CREDENTIALS=env:FLARE_CORE_APPLICATION_TOKEN_EXCHANGE_CREDENTIALS"
+        "FLARE_CORE__SERVICES__CAPABILITY__APPLICATION_TOKENS__KEY_GENERATION=1"
+    )
 }
 
 # Keep the cell identity key outside the inherited process environment. Only
@@ -378,14 +393,13 @@ write_dev_env() {
         "FLARE_CORE_S3_SECRET_KEY=${FLARE_CORE_S3_SECRET_KEY:-rustfsadmin}"
     )
     local scoped=(
-        "FLARE_CORE_API_GATEWAY_TOKEN_SECRET=$CORE_API_TOKEN_SECRET"
-        "FLARE_CORE_ACCESS_GATEWAY_TOKEN_SECRET=$CORE_ACCESS_TOKEN_SECRET"
+        "FLARE_CORE_TOKEN_SUBSCRIBER_SIGNING_KEY=$CORE_TOKEN_SUBSCRIBER_KEY"
+        "${CORE_TOKEN_AUTHORITY_ENV[@]}"
         "FLARE_CORE_INTERNAL_CTX_PRIVATE_KEY=$CORE_INTERNAL_PRIVATE_KEY"
         "FLARE_CORE_INTERNAL_CTX_PUBLIC_KEY=$CORE_INTERNAL_PUBLIC_KEY"
         "FLARE_CORE_WRITE_PROOF_PRIVATE_KEY=$CORE_WRITE_PROOF_PRIVATE_KEY"
         "FLARE_CORE_WRITE_PROOF_PUBLIC_KEY=$CORE_WRITE_PROOF_PUBLIC_KEY"
     )
-    [ -n "$CORE_API_APP_CREDENTIALS" ] && scoped+=("FLARE_CORE_API_GATEWAY_AUTH_APP_CREDENTIALS=$CORE_API_APP_CREDENTIALS")
     [ -z "$CORE_CONTROL_ISSUER_PUBLIC_KEY" ] || scoped+=("FLARE_CORE_CONTROL_ISSUER_PUBLIC_KEY=$CORE_CONTROL_ISSUER_PUBLIC_KEY")
     [ -z "$CORE_CAPABILITY_ISSUERS" ] || scoped+=("FLARE_CORE__SERVICES__CAPABILITY__CONTROL_ISSUERS=$CORE_CAPABILITY_ISSUERS")
     [ -z "$CORE_ONLINE_ISSUERS" ] || scoped+=("FLARE_CORE__SERVICES__SIGNALING_ONLINE__CONTROL_ISSUERS=$CORE_ONLINE_ISSUERS")
@@ -516,21 +530,12 @@ fi
 
 # 创建日志目录
 mkdir -p "$LOGS_DIR"
-ensure_local_gateway_token_secrets
-# Credentials are passed only to the process that signs or validates its token
-# type. `start_detached_process` inherits exported variables, so merely
-# filtering env_args below would otherwise leak both secrets to every service.
-CORE_API_TOKEN_SECRET="$FLARE_CORE_API_GATEWAY_TOKEN_SECRET"
-CORE_ACCESS_TOKEN_SECRET="$FLARE_CORE_ACCESS_GATEWAY_TOKEN_SECRET"
-CORE_API_APP_CREDENTIALS="${FLARE_CORE_API_GATEWAY_AUTH_APP_CREDENTIALS:-}"
-unset FLARE_CORE_API_GATEWAY_TOKEN_SECRET FLARE_CORE_ACCESS_GATEWAY_TOKEN_SECRET FLARE_CORE_API_GATEWAY_AUTH_APP_CREDENTIALS
-export -n CORE_API_TOKEN_SECRET CORE_ACCESS_TOKEN_SECRET CORE_API_APP_CREDENTIALS
 load_internal_context_keys
 load_control_issuer_registries
+load_local_application_token_material
 load_write_proof_keys
 load_capability_env
 write_dev_env
-echo -e "${BLUE}🔐 本地网关 token secret 已准备: logs/.dev-token-secret（内容不会打印；本地客户端可将该文件内容作为 TOKEN_SECRET）${NC}"
 echo -e "${BLUE}🔐 本地密钥与连接串: logs/dev.env（0600，不提交）${NC}"
 echo ""
 
@@ -939,14 +944,6 @@ for service in "${CORE_SERVICES[@]}"; do
         "no_proxy=$no_proxy"
     )
     case "$service" in
-        api-gateway)
-            env_args+=("FLARE_CORE_API_GATEWAY_TOKEN_SECRET=$CORE_API_TOKEN_SECRET")
-            if [ -n "$CORE_API_APP_CREDENTIALS" ]; then
-                env_args+=("FLARE_CORE_API_GATEWAY_AUTH_APP_CREDENTIALS=$CORE_API_APP_CREDENTIALS")
-                env_args+=("FLARE_CORE__SERVICES__API_GATEWAY__AUTH__APP_CREDENTIALS=env:FLARE_CORE_API_GATEWAY_AUTH_APP_CREDENTIALS")
-            fi ;;
-    esac
-    case "$service" in
         signaling-online)
             # 网关失联交接与服务端吊销推送绑定都要以本服务身份签名调用 push proxy
             # （services.signaling_online.push_proxy，地址来自 registry）；没有私钥时 Online 拒绝启动。
@@ -955,7 +952,8 @@ for service in "${CORE_SERVICES[@]}"; do
         signaling-route|capability|push-proxy|media|conversation|storage-reader|sync-orchestrator)
             env_args+=("FLARE_CORE_INTERNAL_CTX_PUBLIC_KEY=$CORE_INTERNAL_PUBLIC_KEY") ;;
         api-gateway)
-            env_args+=("FLARE_CORE_INTERNAL_CTX_PRIVATE_KEY=$CORE_INTERNAL_PRIVATE_KEY") ;;
+            env_args+=("FLARE_CORE_INTERNAL_CTX_PRIVATE_KEY=$CORE_INTERNAL_PRIVATE_KEY")
+            env_args+=("FLARE_CORE_TOKEN_SUBSCRIBER_SIGNING_KEY=$CORE_TOKEN_SUBSCRIBER_KEY") ;;
         message-ingest)
             # Verifies sends, and signs its own Service identity for the seq floor reads of
             # Storage Reader, as release/supervise-core.toml gives it.
@@ -984,7 +982,7 @@ for service in "${CORE_SERVICES[@]}"; do
     esac
     case "$service" in
         capability)
-            env_args+=("${CORE_CAPABILITY_ENV[@]}")
+            env_args+=("${CORE_CAPABILITY_ENV[@]}" "${CORE_TOKEN_AUTHORITY_ENV[@]}")
             # The plugin resource bridge re-signs the invoking user's context for Core
             # conversation and IM Server group reads, and the card path reads the card's route,
             # with this Cell's key.
@@ -1148,7 +1146,7 @@ if [ "$GATEWAY_MODE" == "single" ]; then
         "RUST_LOG=$RUST_LOG"
         "NO_PROXY=$NO_PROXY"
         "no_proxy=$no_proxy"
-        "FLARE_CORE_ACCESS_GATEWAY_TOKEN_SECRET=$CORE_ACCESS_TOKEN_SECRET"
+        "FLARE_CORE_TOKEN_SUBSCRIBER_SIGNING_KEY=$CORE_TOKEN_SUBSCRIBER_KEY"
         "FLARE_CORE_INTERNAL_CTX_PRIVATE_KEY=$CORE_INTERNAL_PRIVATE_KEY"
         "FLARE_CORE_INTERNAL_CTX_PUBLIC_KEY=$CORE_INTERNAL_PUBLIC_KEY"
     )
@@ -1216,7 +1214,7 @@ else
             "RUST_LOG=$RUST_LOG"
             "NO_PROXY=$NO_PROXY"
             "no_proxy=$no_proxy"
-            "FLARE_CORE_ACCESS_GATEWAY_TOKEN_SECRET=$CORE_ACCESS_TOKEN_SECRET"
+            "FLARE_CORE_TOKEN_SUBSCRIBER_SIGNING_KEY=$CORE_TOKEN_SUBSCRIBER_KEY"
             "FLARE_CORE__SERVICES__SIGNALING_GATEWAY__GATEWAY_ID=$gateway_id"
             "FLARE_CORE__SERVICES__SIGNALING_GATEWAY__REGION=$region"
             "FLARE_CORE__SERVICES__SIGNALING_GATEWAY__WS_PORT=$ws_port"

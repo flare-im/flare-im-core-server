@@ -96,12 +96,12 @@ send-permission checks. See [INTEGRATION.md](./docs/INTEGRATION.md).
 The yellow boxes above are a deliberate split, not an omission. Every product's identity
 system looks different; bundling one would be a burden rather than a gift.
 
-The **authentication contract itself is fully open source**. Two routes:
+Core HTTP and long-lived connections accept the same **application token**. Both gateways
+verify it locally against the issuer's versioned public keys and revocations.
 
-- **`CoreJwtTokenValidator`** — validate JWT locally. Sign a token by hand and you can run
-  a demo or PoC with no identity system at all.
-- **`HttpHookTokenValidator`** — POST the token to your own endpoint. This is the entry
-  point for plugging in your existing users.
+If your product uses opaque sessions, validate the session in your own backend and exchange it
+there for a Core application token. Give clients the application token and keep exchange
+credentials and signing keys on the server. See [token issuance](docs/AUTH-TOKEN-ISSUANCE.md).
 
 Business rules work the same way: a `message.pre_send` hook can allow, reject or rewrite a
 message before it is stored. The runtime is `crates/flare-im-core-hooks`.

@@ -31,7 +31,10 @@ pub async fn run() -> Result<()> {
     );
 
     let consul = flare_im_core_service_kit::discovery::ConsulAgent::new();
-    let context = match wire::initialize(config.clone(), &consul).await {
+    let (tokens, watch) = config.service.application_tokens.subscribe(&config.registry, &consul, ACCESS_GATEWAY).await?;
+    tokens.register_age_metric(&flare_im_core_service_kit::metrics::REGISTRY)
+        .map_err(|error| flare_im_server_runtime::error::FlareError::system(error.to_string()))?;
+    let context = match wire::initialize(config.clone(), &consul, Arc::new(tokens)).await {
         Ok(ctx) => {
             info!("应用上下文创建成功");
             ctx
@@ -41,7 +44,7 @@ pub async fn run() -> Result<()> {
             return Err(e);
         }
     };
-    start_services(context, consul, &config).await
+    start_services(context, consul, &config, watch).await
 }
 
 /// 启动服务
@@ -49,6 +52,7 @@ pub async fn start_services(
     context: ApplicationContext,
     consul: flare_im_core_service_kit::discovery::ConsulAgent,
     config: &SignalingGatewayConfig,
+    watch: impl Future<Output = ()> + Send + 'static,
 ) -> Result<()> {
     use flare_im_server_runtime_lifecycle::RuntimeConfig;
 
@@ -62,7 +66,6 @@ pub async fn start_services(
     )
     .print();
 
-    // 必须在 context 被 move 进各任务闭包之前取出来
     let metrics_config = context.metrics_config.clone();
     let usage = context.usage;
     let zone = context.zone.clone();
@@ -79,12 +82,8 @@ pub async fn start_services(
 
     ensure_long_connection_server(&context.long_connection_server).await?;
 
-    // 配置 Runtime
     let config = RuntimeConfig::default().with_shutdown_timeout(std::time::Duration::from_secs(10));
 
-    // 创建 ServiceRuntime（使用简化模式 + 服务注册）。指标端点随共享运行时挂载：
-    // 网关此前只在 wire.rs 打了一句 "Prometheus metrics initialized"，却从没真正起
-    // serve_prometheus_metrics，连接数、推送成功/失败/耗时注册了却无处可读。
     let grpc_metrics = flare_im_core_service_kit::metrics::GrpcMetricsLayer::new(ACCESS_GATEWAY);
     let runtime = flare_im_core_service_kit::ImServiceRuntimePlan {
         service_name: ACCESS_GATEWAY.to_string(),
@@ -95,7 +94,6 @@ pub async fn start_services(
     }
     .service_runtime()
     .with_config(config)
-    // gRPC 服务任务
     .add_spawn_with_shutdown("grpc-server", move |shutdown_rx| {
         serve_grpc(
             context.grpc_services.access_gateway_handler.clone(),
@@ -104,9 +102,13 @@ pub async fn start_services(
             shutdown_rx,
         )
     })
-    // 用量 flush 循环：停机时补发当前窗口
     .add_spawn_with_shutdown("usage-flush", move |shutdown_rx| usage.run(shutdown_rx))
-    // 长连接服务器任务
+    .add_spawn_with_shutdown("application-token-material", move |shutdown| async move {
+        tokio::select! {
+            _ = shutdown => Ok(()),
+            _ = watch => Err(std::io::Error::other("application token Watch exited").into()),
+        }
+    })
     .add_spawn_with_shutdown("long-conn-server", move |shutdown_rx| {
         drain_long_connection_server(
             context.long_connection_server.clone(),

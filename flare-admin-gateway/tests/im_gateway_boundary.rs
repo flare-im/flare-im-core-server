@@ -1,4 +1,4 @@
-use flare_im_core_service_kit::gateway::{GatewayScope, GatewaySettings};
+use flare_im_core_service_kit::gateway::GatewayScope;
 use flare_im_server_runtime::{
     context::Ctx,
     http::{ContextFromHeaders, HttpApiError},
@@ -6,12 +6,10 @@ use flare_im_server_runtime::{
 
 #[test]
 fn gateway_shared_contracts_live_in_im_core_and_server_core() {
-    let settings_type = std::any::type_name::<GatewaySettings>();
     let scope_type = std::any::type_name::<GatewayScope>();
     let error_type = std::any::type_name::<HttpApiError>();
     let ctx_type = std::any::type_name::<Ctx>();
 
-    assert!(settings_type.starts_with("flare_im_core_service_kit::gateway::"));
     assert!(scope_type.starts_with("flare_im_core_service_kit::gateway::"));
     assert!(error_type.starts_with("flare_im_server_runtime_transport::http::"));
     assert!(

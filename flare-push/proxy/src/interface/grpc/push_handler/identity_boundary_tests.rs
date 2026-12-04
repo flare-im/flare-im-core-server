@@ -64,6 +64,7 @@ fn claims(actor_type: SignedActorType, app_id: &str) -> SignedContextClaims {
         perm_version: None,
         trace_id: None,
         session_id: None,
+        device_id: None,
         kid: flare_im_server_runtime::auth::LEGACY_KID.to_owned(),
     }
 }

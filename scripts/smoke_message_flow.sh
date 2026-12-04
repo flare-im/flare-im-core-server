@@ -47,10 +47,8 @@ Required:
   SMOKE_APP_ID          Isolated fixture app e2e-<20 lowercase hex>, active in
                            Core's app projection.
                            The default app "0" is never accepted.
-  SMOKE_APP_ID             App credential id configured on Core's api-gateway and
-                           bound to SMOKE_APP_ID.
   SMOKE_APP_SECRET_FILE    File holding that credential's secret (mode 600,
-                           8-4096 printable characters).
+                           16-4096 printable characters).
   SMOKE_PG_CONTAINER       PostgreSQL container used for the read-only check,
                            unless SMOKE_SKIP_DB_CHECK=1.
 
@@ -183,7 +181,7 @@ require_private_file() {
 run_grpc_mode() {
     local setting
     for setting in SMOKE_BASE_URL SMOKE_CA_FILE SMOKE_SERVER_NAME SMOKE_HOST_HEADER \
-        SMOKE_CORE_API_PREFIX SMOKE_APP_ID SMOKE_APP_SECRET_FILE \
+        SMOKE_CORE_API_PREFIX SMOKE_APP_SECRET_FILE \
         SMOKE_CONTAINER_RUNTIME SMOKE_PG_CONTAINER SMOKE_PG_DATABASE SMOKE_PG_USER \
         SMOKE_SKIP_DB_CHECK; do
         if [ -n "${!setting:-}" ]; then
@@ -246,7 +244,6 @@ ca_file="${SMOKE_CA_FILE:-}"
 server_name="${SMOKE_SERVER_NAME:-}"
 host_header_override="${SMOKE_HOST_HEADER:-}"
 core_prefix="${SMOKE_CORE_API_PREFIX-/api}"
-app_id="${SMOKE_APP_ID:-}"
 app_secret_file="${SMOKE_APP_SECRET_FILE:-}"
 container_runtime="${SMOKE_CONTAINER_RUNTIME:-podman}"
 pg_container="${SMOKE_PG_CONTAINER:-}"
@@ -256,7 +253,7 @@ skip_db_check="${SMOKE_SKIP_DB_CHECK:-0}"
 timeout_seconds="${SMOKE_TIMEOUT_SECONDS:-60}"
 
 [ -n "$base_url" ] || die "SMOKE_BASE_URL is required (see --help)"
-[[ "$app_id" =~ ^[A-Za-z0-9._:-]{1,128}$ ]] || die "SMOKE_APP_ID is required (an app credential id bound to SMOKE_APP_ID)"
+[ -n "$app_id" ] || die "SMOKE_APP_ID is required (see --help)"
 [ -n "$app_secret_file" ] || die "SMOKE_APP_SECRET_FILE is required (see --help)"
 if ! [[ "$app_id" =~ ^e2e-[0-9a-f]{20}$ ]]; then
     die "SMOKE_APP_ID must be an isolated fixture app e2e-<20 lowercase hex>; the default app is never used"
@@ -437,7 +434,7 @@ def cmd_auth_header(path, dotted, dest):
     return 0
 
 
-def cmd_app_auth(app_id, secret_path, dest):
+def cmd_issue_body(dest, user_id, app, device_id, secret_path):
     try:
         info = os.stat(secret_path)
     except OSError as error:
@@ -446,12 +443,9 @@ def cmd_app_auth(app_id, secret_path, dest):
         raise Failure("SMOKE_APP_SECRET_FILE must be a regular file")
     if info.st_mode & 0o077:
         raise Failure("SMOKE_APP_SECRET_FILE must not be accessible by group or others (chmod 600)")
-    write_private(dest, f"x-app-id: {app_id}\nx-app-secret: {read_secret(secret_path)}\n")
-    return 0
-
-
-def cmd_issue_body(dest, user_id, app, device_id):
-    write_json(dest, {"userId": user_id, "appId": app, "deviceId": device_id})
+    write_json(dest, {
+        "user_id": user_id, "app_id": app, "device_id": device_id, "app_secret": read_secret(secret_path),
+    })
     return 0
 
 
@@ -463,7 +457,6 @@ def cmd_send_body(dest, conversation_id, recipient, client_msg_id, text):
         "client_msg_id": client_msg_id,
         "message_type": MESSAGE_TYPE_CUSTOM,
         "content": {"text": text},
-        "sync": False,
     })
     return 0
 
@@ -484,8 +477,8 @@ def cmd_conversation_seq(path, conversation_id):
         raise Failure("conversation list missing")
     for item in conversations:
         if isinstance(item, dict) and item.get("conversation_id") == conversation_id:
-            seq = item.get("max_seq")
-            if isinstance(seq, int) and not isinstance(seq, bool) and seq >= 0:
+            seq = item.get("max_conversation_seq")
+            if isinstance(seq, str) and seq.isascii() and seq.isdecimal():
                 print(seq)
             return 0
     return 0
@@ -539,7 +532,6 @@ COMMANDS = {
     "check": lambda a: cmd_check(*a[:3], quiet=a[3:] == ["--quiet"]),
     "scalar": lambda a: cmd_scalar(*a),
     "auth-header": lambda a: cmd_auth_header(*a),
-    "app-auth": lambda a: cmd_app_auth(*a),
     "issue-body": lambda a: cmd_issue_body(*a),
     "send-body": lambda a: cmd_send_body(*a),
     "cid": lambda a: cmd_cid(*a),
@@ -586,8 +578,6 @@ while IFS='=' read -r key value; do
 done < "$work_dir/origin.env"
 [ -n "$scheme" ] && [ -n "$origin" ] || die "could not derive the request origin"
 
-py app-auth "$app_id" "$app_secret_file" "$work_dir/app.auth" || exit 1
-
 # 所有请求共用：不走本机代理（避免令牌发往无关代理）、不跟随重定向、只允许
 # 目标协议；鉴权头从私有文件读入，令牌不出现在 curl 的命令行参数里。
 last_status=""
@@ -632,10 +622,10 @@ run_id="$(py run-id)" || exit 1
 issue_token() {
     local who="$1" issued
     py issue-body "$work_dir/issue-$who.body" "smoke-${who}-${run_id}" "$app_id" \
-        "smoke-${run_id}-${who}" || exit 1
-    api "issue-$who" POST "$core_base/api/v1/auth/tokens" "$work_dir/app.auth" \
+        "smoke-${run_id}-${who}" "$app_secret_file" || exit 1
+    api "issue-$who" POST "$core_base/api/v1/auth/tokens" "" \
         "$work_dir/issue-$who.body" || die "Core token issuance failed"
-    issued="$(py scalar "$work_dir/issue-$who.json" userId)" || exit 1
+    issued="$(py scalar "$work_dir/issue-$who.json" user_id)" || exit 1
     py auth-header "$work_dir/issue-$who.json" token "$work_dir/token-$who.auth" \
         || die "Core token issuance returned no token"
     rm -f "$work_dir/issue-$who.body"
@@ -658,7 +648,7 @@ server_msg_id="$(py scalar "$work_dir/send.json" server_msg_id)" || exit 1
 conversation_seq="$(py scalar "$work_dir/send.json" seq)" || exit 1
 [[ "$conversation_seq" =~ ^[1-9][0-9]{0,18}$ ]] || die "Core send returned no positive conversation seq"
 
-# 回读：收发双方的 Core 会话列表都要看到该会话，且 max_seq 不低于发送序号。
+# 回读：收发双方的 Core 会话列表都要看到该会话，且 max_conversation_seq 不低于发送序号。
 readback() {
     local who="$1" deadline seen
     deadline=$(( $(now) + timeout_seconds ))

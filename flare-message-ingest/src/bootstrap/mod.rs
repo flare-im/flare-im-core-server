@@ -157,8 +157,19 @@ fn add_grpc_server(
 
     let address_clone = address;
     service_runtime.add_spawn_with_shutdown("message-ingest-grpc", move |shutdown_rx| async move {
+        use flare_grpc_proto::message::{
+            message_service_account_service_server::MessageServiceAccountServiceServer,
+            message_user_service_server::MessageUserServiceServer,
+        };
+        use flare_im_core_service_kit::staff_context::management_rpc_layer;
         use flare_im_server_runtime::middleware::ContextLayer;
+        use tower::Layer;
 
+        let verifier = send_grpc.gateway_verifier();
+        let user = management_rpc_layer("flare.message.v1.MessageUserService", verifier.clone())?
+            .layer(MessageUserServiceServer::new(send_grpc.clone()));
+        let accounts = management_rpc_layer("flare.message.v1.MessageServiceAccountService", verifier)?
+            .layer(MessageServiceAccountServiceServer::new(send_grpc.clone()));
         let notification_service = ContextLayer::new()
             .allow_missing()
             .layer(NotificationServiceServer::new(send_grpc.clone()));
@@ -169,6 +180,8 @@ fn add_grpc_server(
         Server::builder()
             .layer(grpc_metrics)
             .add_service(send_service)
+            .add_service(user)
+            .add_service(accounts)
             .add_service(notification_service)
             .serve_with_shutdown(address_clone, async {
                 let _ = shutdown_rx.await;

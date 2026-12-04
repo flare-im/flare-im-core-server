@@ -21,123 +21,13 @@
 
 ---
 
-## 1. 接你的用户体系（唯一必做的一步）
+## 1. 接入应用身份
 
-网关持有的是 `Arc<dyn TokenValidator>`，验签从一开始就是可插拔的。两条路：
+你的后端校验登录会话并确定应用、用户和设备，再用服务端应用凭据向 Core 换取应用令牌。
+客户端用同一枚应用令牌建立 WebSocket 或 QUIC 连接，并在 Core HTTP 请求中提供 Bearer。
+网关持续向 Capability 确认公钥与吊销快照，在本地验证请求。
 
-### 路线 A：你的服务签 JWT，Flare 验签（推荐，改配置不改代码）
-
-适合你已经有登录体系、能在登录成功时多签一个 token。
-
-```
-你的登录接口 ──签发 JWT──> App ──带 token 连接──> Flare 网关（用同一密钥验签）
-```
-
-配置 `config/services/flare-signaling-gateway.toml`：
-
-```toml
-[services.access_gateway]
-token_issuer = "your-auth-service"   # 与你签发时的 iss 一致
-token_ttl_seconds = 3600
-
-[services.access_gateway.auth_provider]
-mode = "core_jwt"                    # 默认值，用内置 JWT 验签
-```
-
-密钥不写进配置文件，经环境变量注入（见下）。若你还需要同时信任另一个签发者
-（比如迁移期间新旧并行），加 `trusted_token_issuers`：
-
-```toml
-[[services.access_gateway.trusted_token_issuers]]
-issuer = "legacy-auth"
-# secret 同样经环境变量注入
-```
-
-```bash
-export FLARE_CORE_ACCESS_GATEWAY_TOKEN_SECRET="<至少 32 字节的强密钥>"
-export FLARE_CORE_API_GATEWAY_TOKEN_SECRET="$FLARE_CORE_ACCESS_GATEWAY_TOKEN_SECRET"
-```
-
-你签发的 JWT 需要这几个 claim：
-
-| claim | 含义 | 必填 |
-|---|---|---|
-| `sub` | 用户 ID（Flare 用它作为消息的发送者） | 是 |
-| `iss` | 签发者，须与网关配置一致 | 是 |
-| `exp` | 过期时间 | 是 |
-| `app_id` | 应用，单应用填 `"0"` | 是 |
-| `device_id` | 设备标识，多端登录时用 | 否 |
-
-**就这些。** 你不需要把用户资料同步给 Flare —— 昵称头像由你的业务层提供，
-见下面第 4 节。
-
-### 路线 B：Flare 回调你的接口验签
-
-适合 token 不是 JWT、或验签逻辑复杂（比如要查封禁状态）的情况。
-
-```toml
-[services.access_gateway.auth_provider]
-mode = "http_hook"
-hook_url = "https://your-service/internal/verify-token"
-hook_timeout_ms = 800                          # 默认 800ms
-hook_secret_header = "x-flare-auth-hook-secret" # 默认值
-# hook_secret 经环境变量注入，Flare 会带在上面这个 header 里
-```
-
-Flare 会 POST：
-
-```json
-{ "token": "...", "trace_id": "...", "request_id": "...", "path": "...", "method": "..." }
-```
-
-你返回（注意字段是 `active`，不是 `valid`）：
-
-```json
-{
-  "active": true,
-  "user_id": "u_123",
-  "app_id": "0",
-  "device_id": "optional",
-  "expires_at": 1785999999,
-  "scopes": [],
-  "metadata": {}
-}
-```
-
-`active: false`、缺 `user_id` 或非 2xx 一律拒绝连接。这条路每次连接多一跳网络，
-超时默认 800ms，但换来的是验签逻辑完全在你手里。
-
-### 路线 C：你的身份服务按应用签 Ed25519，Flare 本地验签
-
-适合自带身份服务、每个应用（应用）一套密钥的业务系统。业务部署默认走这条：用户连接时
-Core 不向外发任何调用。把每个应用的公钥交给信令网关和 API 网关，可以内联，也可以给文件
-（每隔几秒重读，轮换不用重启）：
-
-```bash
-export FLARE_CORE_APPLICATION_TOKEN_KEYS_FILE=/run/flare/application-token-keys.json
-# 或 FLARE_CORE_APPLICATION_TOKEN_KEYS='<同一份 JSON>'
-```
-
-```json
-{
-  "issuer": "<你签发用的 iss>",
-  "audience": "<连接令牌的 aud>",
-  "token_use": "<可选：token_use 声明必须等于的值>",
-  "applications": {
-    "<app_id>": { "keys": [ { "kty": "OKP", "crv": "Ed25519", "kid": "<kid>", "x": "<base64url 公钥>" } ] }
-  }
-}
-```
-
-令牌头必须是 `alg: EdDSA` 且带 `kid`（不得带 `jku`、`jwk`、`x5u`、`crit`），`app_id`
-声明指向的应用里有这个 `kid`，签名验过，`iss`、`aud`、`token_use`（配了才查）、`sub`、`exp`
-都对，才接受。Core 读的声明：`sub`（用户）、`app_id`、`exp`，可选 `iat`、`device_id`、
-`app_id`、`sid`。带 `sid`（UUID）时连接绑定到这个身份会话，`AuthRevocationService.RevokeIdentitySessions`
-吊销它：Core 踢掉它的连接，之后建连时也拒绝这个会话，吊销同样不需要回调。这套密钥不认的
-令牌继续走路线 A，配了 `hook_url` 再走路线 B；只想本地验签就用 `mode = "core_jwt"` 且不配
-`hook_url`。
-
----
+[令牌签发、刷新和吊销契约](AUTH-TOKEN-ISSUANCE.zh-CN.md)
 
 ## 2. 客户端接入
 
@@ -202,7 +92,7 @@ docker compose -f deploy/docker-compose.yml -f deploy/docker-compose.nats.yml up
 
 ### 生产要改的三件事
 
-1. **密钥**：`FLARE_CORE_ACCESS_GATEWAY_TOKEN_SECRET` 等必须经密钥管理注入，
+1. **密钥**：`FLARE_CORE_TOKEN_SUBSCRIBER_SIGNING_KEY` 等必须经密钥管理注入，
    至少 32 字节。弱密钥 = 任何人都能伪造任意用户身份。
 2. **存储**：`config/services/*.toml` 里的 Postgres / 对象存储指向你自己的实例。
 3. **推送证书**：要离线推送的话配 APNs（.p8）与 FCM（service account JSON），
@@ -253,7 +143,6 @@ WebHook、本地插件。契约与配置方式见 [`flare-capability/README.md`]
 | `FLARE_CORE_TRUSTED_INTEGRATION_PRINCIPALS` | 受信的签名 `Service` 身份（逗号分隔）：可代用户操作本应用任意消息（撤回、编辑、删除）、清除会话历史、吊销用户身份会话、发系统消息与通知（不走用户 PreSend）、按 `external_key` 建会话、发收件箱通知与实时唤醒（见下表）。默认空：没有。 |
 | `FLARE_CORE_EXTERNAL_ROSTER_BUSINESS_TYPES` | 名单由业务系统管理的会话 `business_type`（逗号分隔）：这些会话的身份视图只按 `FLARE_CORE_CONVERSATION_ROSTER_POLICY_GRPC_URL` 的答复放行。默认空：没有。 |
 | `FLARE_CORE_MESSAGE_INGEST_HOOKS_CONFIG` | 业务系统自己的 Hook 注册文件路径。Core 只带空的 `hooks.core.toml`。 |
-| `FLARE_CORE_APPLICATION_TOKEN_KEYS` / `FLARE_CORE_APPLICATION_TOKEN_KEYS_FILE` | 按应用的 Ed25519 公钥，本地验终端用户令牌（第 1 节路线 C）。不配：不用。 |
 
 下面每个入口都只认 Cell 签名的 `Service` 上下文（`x-flare-ctx`），actor 必须列在
 `FLARE_CORE_TRUSTED_INTEGRATION_PRINCIPALS` 里；应用只取签名里的，不看请求体和调用方元数据。

@@ -4,6 +4,7 @@ use flare_im_server_runtime::error::AnyhowContext;
 use flare_im_server_runtime_config::Registry;
 use flare_im_server_runtime_lifecycle::ServiceRuntime;
 use tracing::info;
+use tower::Layer;
 
 use self::config::{ConversationConfig, ConversationSection};
 
@@ -56,12 +57,10 @@ impl ApplicationBootstrap {
                 "{CONVERSATION} needs services.conversation.internal_ctx_public_key(s)"
             ))
         })?;
-        let read_layer = flare_im_server_runtime::SignedIdentityLayer::new(
-            flare_im_server_runtime::SignedContextVerifier::from_key_set(read_keys),
-        );
+        let verifier = flare_im_server_runtime::SignedContextVerifier::from_key_set(read_keys);
 
         // 运行服务
-        Self::run_with_context(consul, config.registry, context, runtime_plan, read_layer).await
+        Self::run_with_context(consul, config.registry, context, runtime_plan, verifier).await
     }
 
     /// 运行服务（带应用上下文）
@@ -70,7 +69,7 @@ impl ApplicationBootstrap {
         registry: Registry,
         context: ApplicationContext,
         runtime_plan: flare_im_core_service_kit::ImServiceRuntimePlan,
-        read_layer: flare_im_server_runtime::SignedIdentityLayer,
+        verifier: flare_im_server_runtime::SignedContextVerifier,
     ) -> flare_im_server_runtime::error::Result<()> {
         use flare_grpc_proto::conversation::conversation_admin_service_server::ConversationAdminServiceServer;
         use flare_grpc_proto::conversation::conversation_manage_service_server::ConversationManageServiceServer;
@@ -98,12 +97,24 @@ impl ApplicationBootstrap {
 
                 let read_svc =
                     crate::interface::grpc::signed_read_service(handler.clone(), &read_layer);
-                let read_receipt_svc = crate::interface::grpc::signed_read_receipt_service(
-                    handler.clone(),
-                    &read_layer,
-                );
+                let read_receipt_svc = management_rpc_layer(
+                    "flare.conversation.v1.MessageReadReceiptService", verifier.clone(),
+                )?.layer(MessageReadReceiptServiceServer::new(handler.clone()));
+                let user = management_rpc_layer(
+                    "flare.conversation.v1.ConversationUserService", verifier.clone(),
+                )?.layer(ConversationUserServiceServer::new(handler.clone()));
+                let accounts = management_rpc_layer(
+                    "flare.conversation.v1.ConversationServiceAccountService", verifier,
+                )?.layer(ConversationServiceAccountServiceServer::new(handler.clone()));
+                use flare_grpc_proto::conversation::{
+                    conversation_service_account_service_server::ConversationServiceAccountServiceServer,
+                    conversation_user_service_server::ConversationUserServiceServer,
+                    message_read_receipt_service_server::MessageReadReceiptServiceServer,
+                };
+                use flare_im_core_service_kit::staff_context::management_rpc_layer;
                 // 服务身份按用户读：一律要求签名，只放行 Cell 内服务。
                 let internal_read_svc = crate::interface::grpc::signed_internal_read_service(
+                let read_layer = flare_im_server_runtime::SignedIdentityLayer::new(verifier.clone());
                     handler.clone(),
                     &read_layer,
                 );
@@ -135,6 +146,8 @@ impl ApplicationBootstrap {
                         let _ = shutdown_rx.await;
                     })
                     .await
+                    .add_service(user)
+                    .add_service(accounts)
                     .map_err(|e| -> Box<dyn std::error::Error + Send + Sync> {
                         Box::new(std::io::Error::other(format!("gRPC server error: {}", e)))
                     })

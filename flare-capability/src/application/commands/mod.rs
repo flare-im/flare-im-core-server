@@ -2,6 +2,7 @@
 
 mod app_notice;
 mod app_projection;
+pub mod application_tokens;
 mod client_policy;
 mod dispatch_context;
 mod plugin_registry;

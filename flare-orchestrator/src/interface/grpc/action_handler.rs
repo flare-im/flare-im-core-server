@@ -32,6 +32,9 @@ use crate::application::commands::{
     UnpinMessageCommand,
 };
 use flare_grpc_proto::message::message_action_service_server::MessageActionService;
+use flare_grpc_proto::message::{
+    RecallUserMessageRequest, message_user_action_service_server::MessageUserActionService,
+};
 use flare_im_server_runtime::error::grpc::IntoGrpc;
 use flare_im_server_runtime::require_ctx_from_request;
 
@@ -44,6 +47,20 @@ pub struct MessageActionGrpcHandler {
 impl MessageActionGrpcHandler {
     pub fn new(action_handler: Arc<MessageActionHandler>) -> Self {
         Self { action_handler }
+    }
+}
+
+#[tonic::async_trait]
+impl MessageUserActionService for MessageActionGrpcHandler {
+    async fn recall(
+        &self,
+        request: Request<RecallUserMessageRequest>,
+    ) -> Result<Response<MessageRecallMessageResponse>, Status> {
+        self.recall_message(request.map(|input| MessageRecallMessageRequest {
+            message_id: input.message_id,
+            conversation_id: input.conversation_id,
+            ..Default::default()
+        })).await
     }
 }
 

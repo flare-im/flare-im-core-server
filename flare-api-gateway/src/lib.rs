@@ -1,18 +1,1 @@
-// =============================================================================
-// Flare API Gateway
-// =============================================================================
-// 面向业务系统、后台和第三方的 HTTP -> gRPC BFF，不是客户端长连接入口。
-//
-// 架构: DDD + CQRS
-// - application/: 应用层(编排)
-// - interface/: 接口层(HTTP/gRPC)
-// =============================================================================
-
-pub mod application;
 pub mod bootstrap;
-pub mod interface;
-
-// 重新导出常用类型
-pub use flare_im_core_service_kit::gateway::GatewaySettings;
-pub use flare_im_server_runtime::context::Ctx;
-pub use flare_im_server_runtime::http::{HttpApiError as GatewayError, Result};

@@ -12,8 +12,6 @@ use crate::application::handlers::{
 use crate::infrastructure::adapters::build_floor_evictor::BuildFloorSettings;
 use flare_im_core_service_kit::app_runtime::AppAccessPolicy;
 use flare_im_core_service_kit::config::ServiceMetrics;
-use flare_im_core_service_kit::gateway::is_weak_token_secret;
-use flare_im_server_runtime::auth::{AuthProviderConfig, AuthProviderMode, TrustedIssuerConfig};
 use flare_im_server_runtime::error::{ErrorBuilder, ErrorCode, FlareError, Result};
 use flare_im_server_runtime_config::{
     ConfigError, ConfigTree, Nats, Postgres, Problems, Redis, Registry, ResourceRef, Secret,
@@ -41,53 +39,6 @@ impl PortConfig {
     }
 }
 
-/// 长连接鉴权（`[services.signaling_gateway.auth]`）。
-///
-/// - `core_jwt`：本地验 core JWT 与 `trusted_token_issuers`。配了 `hook_url` 时，本地验不过的令牌再转问
-///   验证钩子，本地认得的不走网络（与 API 网关一致）；不配 `hook_url` 只做本地校验。
-/// - `http_hook`：每枚令牌都交给验证钩子，`hook_url` 必填，不需要 `token_secret`。
-#[derive(Debug, Deserialize)]
-#[serde(deny_unknown_fields)]
-pub struct GatewayAuthSection {
-    #[serde(default)]
-    pub mode: AuthProviderMode,
-    #[serde(default)]
-    pub hook_url: Option<String>,
-    #[serde(default = "default_hook_timeout_ms")]
-    pub hook_timeout_ms: u64,
-    #[serde(default = "default_hook_secret_header")]
-    pub hook_secret_header: String,
-    #[serde(default)]
-    pub hook_secret: Option<Secret>,
-}
-
-impl Default for GatewayAuthSection {
-    fn default() -> Self {
-        Self {
-            mode: AuthProviderMode::default(),
-            hook_url: None,
-            hook_timeout_ms: default_hook_timeout_ms(),
-            hook_secret_header: default_hook_secret_header(),
-            hook_secret: None,
-        }
-    }
-}
-
-fn default_hook_timeout_ms() -> u64 {
-    AuthProviderConfig::default().hook_timeout_ms
-}
-fn default_hook_secret_header() -> String {
-    AuthProviderConfig::default().hook_secret_header
-}
-
-/// 额外信任的 JWT 发行方（业务系统的登录 token）。
-#[derive(Debug, Deserialize)]
-#[serde(deny_unknown_fields)]
-pub struct TrustedTokenIssuer {
-    pub issuer: String,
-    pub secret: Secret,
-}
-
 #[derive(Debug, Deserialize)]
 #[serde(deny_unknown_fields)]
 pub struct SignalingGatewaySection {
@@ -102,24 +53,11 @@ pub struct SignalingGatewaySection {
     #[serde(default)]
     pub metrics: Option<ServiceMetrics>,
 
-    #[serde(default)]
-    pub auth: GatewayAuthSection,
-    /// core_jwt 模式必填（至少 32 字节）。
-    #[serde(default)]
-    pub token_secret: Option<Secret>,
-    #[serde(default = "default_token_issuer")]
-    pub token_issuer: String,
-    #[serde(default = "default_token_ttl_seconds")]
-    pub token_ttl_seconds: u64,
-    #[serde(default)]
-    pub trusted_token_issuers: Vec<TrustedTokenIssuer>,
-    /// 应用令牌公钥（本地验应用签发的终端用户令牌）；不配则不本地验。
-    #[serde(default)]
-    pub application_tokens: flare_im_core_service_kit::application_tokens::ApplicationTokenKeys,
-    /// 令牌撤销、kick / notice 频道与构建分布所在的 Redis；不配则这几项都不启用。
+    pub application_tokens: flare_im_core_service_kit::application_token_watch::ApplicationTokenSettings,
+    /// Kick and application notifications and connection-build reporting.
     #[serde(default)]
     pub token_store: Option<ResourceRef<Redis>>,
-    /// 撤销键空间与频道前缀：**必须与 api-gateway 的 token_store 一致**。
+    /// 通知与连接构建分布的 Redis 命名空间。
     #[serde(default = "default_token_store_namespace")]
     pub token_store_namespace: String,
     /// Online 会话库（网关租约与连接索引）；不配则不写租约。
@@ -212,12 +150,6 @@ pub struct SignalingGatewaySection {
 fn default_ws_port() -> u16 {
     60051
 }
-fn default_token_issuer() -> String {
-    "flare-im-core".into()
-}
-fn default_token_ttl_seconds() -> u64 {
-    3600
-}
 fn default_token_store_namespace() -> String {
     "flare:token".into()
 }
@@ -263,11 +195,7 @@ impl ServiceSection for SignalingGatewaySection {
 }
 
 impl Validate for SignalingGatewaySection {
-    fn validate(&self, cx: &ValidateContext<'_>, out: &mut Problems) {
-        out.nested("application_tokens", &self.application_tokens, cx);
-        if self.auth.mode == AuthProviderMode::CoreJwt && self.token_secret.is_none() {
-            out.push("token_secret", "required when auth.mode = core_jwt");
-        }
+    fn validate(&self, _cx: &ValidateContext<'_>, out: &mut Problems) {
         if self.enable_encryption && self.encryption_key.is_none() {
             out.push("encryption_key", "required when enable_encryption = true");
         }
@@ -320,10 +248,6 @@ pub struct SignalingGatewayConfig {
     pub production: bool,
     /// `deployment.instance_id`（默认 `HOSTNAME`），否则 `/etc/hostname`。
     pub instance_name: Option<String>,
-    pub auth_provider: AuthProviderConfig,
-    /// core_jwt 模式下的令牌密钥（已过强度检查）。
-    pub token_secret: Option<String>,
-    pub trusted_token_issuers: Vec<TrustedIssuerConfig>,
     pub token_store_redis_url: Option<String>,
     pub session_redis_url: Option<String>,
     /// `service.postgres` 的连接串与连接数上限。
@@ -356,8 +280,6 @@ impl SignalingGatewayConfig {
                     .map(|s| Some(s.url.expose().to_string())),
                 None => Some(None),
             };
-            let auth_provider = p.take(auth_provider(&service.auth));
-            let token_secret = p.take(token_secret(&service));
 
             let listen = service
                 .listen
@@ -370,16 +292,6 @@ impl SignalingGatewayConfig {
                 ports,
                 production: deployment.tier == Tier::Production,
                 instance_name: deployment.instance_id.clone().or_else(etc_hostname),
-                auth_provider: auth_provider?,
-                token_secret: token_secret?,
-                trusted_token_issuers: service
-                    .trusted_token_issuers
-                    .iter()
-                    .map(|t| TrustedIssuerConfig {
-                        issuer: t.issuer.clone(),
-                        secret: t.secret.expose().to_string(),
-                    })
-                    .collect(),
                 token_store_redis_url: token_store_redis_url?,
                 session_redis_url: session_redis_url?,
                 app_runtime_postgres: app_runtime_postgres?,
@@ -418,46 +330,6 @@ impl SignalingGatewayConfig {
     /// `host:port` 的 gRPC 监听地址。
     pub fn grpc_addr(&self) -> SocketAddr {
         SocketAddr::new(self.host, self.ports.grpc_port)
-    }
-}
-
-fn problem(path: &str, message: impl Into<String>) -> ConfigError {
-    flare_im_core_service_kit::config::problem(
-        format!("services.{}.{path}", SignalingGatewaySection::KEY),
-        message,
-    )
-}
-
-fn auth_provider(
-    auth: &GatewayAuthSection,
-) -> std::result::Result<AuthProviderConfig, ConfigError> {
-    check_auth_hook(AuthProviderConfig {
-        mode: auth.mode,
-        hook_url: auth.hook_url.clone(),
-        hook_timeout_ms: auth.hook_timeout_ms,
-        hook_secret_header: auth.hook_secret_header.trim().to_string(),
-        hook_secret: auth.hook_secret.as_ref().map(|s| s.expose().to_string()),
-        ..AuthProviderConfig::default()
-    })
-    .map_err(|e| problem("auth", e.reason()))
-}
-
-/// core_jwt 下的令牌密钥要过强度检查（至少 32 字节、不是已知占位值）。
-fn token_secret(
-    service: &SignalingGatewaySection,
-) -> std::result::Result<Option<String>, ConfigError> {
-    match (service.auth.mode, &service.token_secret) {
-        (AuthProviderMode::CoreJwt, Some(secret)) if is_weak_token_secret(secret.expose()) => {
-            Err(problem(
-                "token_secret",
-                format!(
-                    "{} is weak or a known development placeholder; use a random secret of at least 32 bytes",
-                    secret.reference()
-                ),
-            ))
-        }
-        (AuthProviderMode::CoreJwt, Some(secret)) => Ok(Some(secret.expose().trim().to_string())),
-        _ => Ok(None),
     }
 }
 
@@ -511,46 +383,9 @@ fn etc_hostname() -> Option<String> {
         .and_then(non_empty)
 }
 
-/// 规整并校验验证钩子配置。
-fn check_auth_hook(mut auth: AuthProviderConfig) -> Result<AuthProviderConfig> {
-    // 配置文件里写空串等于没配，core_jwt 据此决定挂不挂钩子兜底层。
-    auth.hook_url = auth.hook_url.and_then(non_empty);
-
-    // 钩子会被用到就校验它的配置：http_hook 每枚令牌都问它，core_jwt 配了 hook_url 时
-    // 本地验不过的令牌也会转问它。
-    if auth.mode == AuthProviderMode::HttpHook || auth.hook_url.is_some() {
-        let hook_url = auth.hook_url.as_deref().ok_or_else(|| {
-            config_error(
-                "services.signaling_gateway.auth.hook_url is required when auth.mode=http_hook",
-            )
-        })?;
-        if !(hook_url.starts_with("http://") || hook_url.starts_with("https://")) {
-            return Err(config_error(
-                "services.signaling_gateway.auth.hook_url must be http:// or https://",
-            ));
-        }
-        if auth.hook_timeout_ms == 0 {
-            return Err(config_error(
-                "services.signaling_gateway.auth.hook_timeout_ms cannot be 0",
-            ));
-        }
-        if auth.hook_secret_header.trim().is_empty() {
-            return Err(config_error(
-                "services.signaling_gateway.auth.hook_secret_header cannot be empty",
-            ));
-        }
-    }
-
-    Ok(auth)
-}
-
 fn non_empty(value: String) -> Option<String> {
-    let trimmed = value.trim();
-    if trimmed.is_empty() {
-        None
-    } else {
-        Some(trimmed.to_string())
-    }
+    let value = value.trim();
+    (!value.is_empty()).then(|| value.to_owned())
 }
 
 fn config_error(reason: impl Into<String>) -> FlareError {
@@ -572,59 +407,6 @@ mod port_tests {
             }
         );
         assert_eq!(PortConfig::new(u16::MAX, 60060).quic_port, u16::MAX);
-    }
-}
-
-#[cfg(test)]
-mod auth_hook_tests {
-    use super::*;
-
-    fn auth(mode: AuthProviderMode, hook_url: Option<&str>) -> AuthProviderConfig {
-        AuthProviderConfig {
-            mode,
-            hook_url: hook_url.map(str::to_string),
-            ..Default::default()
-        }
-    }
-
-    /// core_jwt 配了钩子就按钩子的规矩校验；没配或写空串都按没配处理。
-    #[test]
-    fn core_jwt_hook_is_checked_only_when_configured() {
-        let checked = check_auth_hook(auth(
-            AuthProviderMode::CoreJwt,
-            Some(" http://auth-hook:8080/validate "),
-        ))
-        .unwrap();
-        assert_eq!(
-            checked.hook_url.as_deref(),
-            Some("http://auth-hook:8080/validate")
-        );
-        for hook_url in [None, Some(""), Some("   ")] {
-            let checked = check_auth_hook(auth(AuthProviderMode::CoreJwt, hook_url)).unwrap();
-            assert_eq!(checked.hook_url, None, "{hook_url:?}");
-        }
-
-        let err =
-            check_auth_hook(auth(AuthProviderMode::CoreJwt, Some("auth-hook:8080"))).unwrap_err();
-        assert!(err.reason().contains("must be http"), "{err}");
-        let mut zero_timeout = auth(AuthProviderMode::CoreJwt, Some("http://auth-hook/validate"));
-        zero_timeout.hook_timeout_ms = 0;
-        assert!(check_auth_hook(zero_timeout).is_err());
-    }
-
-    #[test]
-    fn http_hook_still_requires_a_hook_url() {
-        for hook_url in [None, Some("  ")] {
-            let err = check_auth_hook(auth(AuthProviderMode::HttpHook, hook_url)).unwrap_err();
-            assert!(err.reason().contains("required"), "{err}");
-        }
-        assert!(
-            check_auth_hook(auth(
-                AuthProviderMode::HttpHook,
-                Some("https://auth-hook/validate")
-            ))
-            .is_ok()
-        );
     }
 }
 

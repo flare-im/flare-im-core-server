@@ -13,6 +13,15 @@ use tonic::{Request, Status};
 pub use flare_im_server_runtime_base::control_plane::{CORE_BUILD_STATS_AUDIENCE, CORE_PROJECTION_AUDIENCE};
 
 pub const KICK_APP_OPERATION: &str = "/flare.signaling.online.v1.OnlineService/KickApp";
+pub const GATEWAY_CREDENTIAL_AUDIENCE: &str = "flare-core-gateway-credentials";
+pub const GATEWAY_CREDENTIAL_SNAPSHOT: &str = "/flare.control.v1.GatewayCredentialSnapshotService/Snapshot";
+pub const GATEWAY_CREDENTIAL_WATCH: &str = "/flare.control.v1.GatewayCredentialSnapshotService/Watch";
+pub const APPLICATION_TOKEN_MATERIAL_AUDIENCE: &str = "flare-core-application-token-material";
+pub const APPLICATION_TOKEN_SNAPSHOT: &str = "/flare.control.v1.ApplicationTokenMaterialService/Snapshot";
+pub const APPLICATION_TOKEN_WATCH: &str = "/flare.control.v1.ApplicationTokenMaterialService/Watch";
+pub const APPLICATION_TOKEN_PUBLISHER_AUDIENCE: &str = "flare-core-application-token-publisher";
+pub const REGISTER_VERIFICATION_KEY: &str = "/flare.control.v1.ApplicationTokenProjectionService/RegisterVerificationKey";
+pub const RETIRE_VERIFICATION_KEY: &str = "/flare.control.v1.ApplicationTokenProjectionService/RetireVerificationKey";
 pub const CONNECTION_BUILDS_OPERATION: &str = "/flare.control.v1.ClientBuildStatsService/GetConnectionBuilds";
 pub const PROJECTION_OPERATIONS: &[&str] = &[
     "/flare.control.v1.AppProjectionService/UpsertApp",

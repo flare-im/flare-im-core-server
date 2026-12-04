@@ -38,23 +38,23 @@ const CONVERSATION_ADMIN_SERVICE: &str = "flare.conversation.v1.ConversationAdmi
 const PUSH_ADMIN_SERVICE: &str = "flare.push.v1.PushAdminService";
 const ONLINE_ADMIN_SERVICE: &str = "flare.signaling.online.v1.OnlineAdminService";
 
-pub fn management_routes() -> anyhow::Result<Routes> {
-    Routes::load(FILE_DESCRIPTOR_SET, descriptor_digest(FILE_DESCRIPTOR_SET)).map(|routes| {
-        routes.for_services(&[
-            PACKAGE_SERVICE,
-            PLUGIN_INVOCATION_ADMIN_SERVICE,
-            CONVERSATION_ADMIN_SERVICE,
-            STORAGE_ADMIN_SERVICE,
-            MEDIA_ADMIN_SERVICE,
-            MEDIA_INVENTORY_ADMIN_SERVICE,
-            PUSH_ADMIN_SERVICE,
-            ONLINE_ADMIN_SERVICE,
-            CAPABILITY_ADMIN_SERVICE,
-            HOOK_MANAGEMENT_SERVICE,
-            REGISTRY_ADMIN_SERVICE,
-            INSPECT_SERVICE,
-        ])
-    })
+pub fn management_routes() -> Result<Routes> {
+    let routes = Routes::load(FILE_DESCRIPTOR_SET, descriptor_digest(FILE_DESCRIPTOR_SET))
+        .map_err(|error| invalid_config(error.to_string()))?;
+    Ok(routes.for_services(&[
+        PACKAGE_SERVICE,
+        PLUGIN_INVOCATION_ADMIN_SERVICE,
+        CONVERSATION_ADMIN_SERVICE,
+        STORAGE_ADMIN_SERVICE,
+        MEDIA_ADMIN_SERVICE,
+        MEDIA_INVENTORY_ADMIN_SERVICE,
+        PUSH_ADMIN_SERVICE,
+        ONLINE_ADMIN_SERVICE,
+        CAPABILITY_ADMIN_SERVICE,
+        HOOK_MANAGEMENT_SERVICE,
+        REGISTRY_ADMIN_SERVICE,
+        INSPECT_SERVICE,
+    ]))
 }
 
 fn invalid_config(message: impl Into<String>) -> flare_im_server_runtime::error::FlareError {
@@ -89,12 +89,10 @@ pub async fn router(
     let max_body_size = service
         .max_body_size
         .unwrap_or_else(|| GatewayScope::Admin.default_max_body_size());
-    let catalog = management_routes()
-        .map_err(|error| invalid_config(error.to_string()))?
-        .with_limits(
-            max_body_size,
-            service.grpc.request_timeout_secs.map(Duration::from_secs),
-        );
+    let catalog = management_routes()?.with_limits(
+        max_body_size,
+        service.grpc.request_timeout_secs.map(Duration::from_secs),
+    );
     let (mut upstreams, inspected) = connect_upstreams(service, registry, channels).await?;
     let request_timeout_secs = service
         .grpc

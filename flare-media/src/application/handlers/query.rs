@@ -11,7 +11,7 @@ use std::sync::Arc;
 use flare_im_server_runtime::context::Context;
 use flare_im_server_runtime::error::{ErrorCode, Result};
 
-use crate::application::handlers::command::media_service::MediaService;
+use crate::application::handlers::command::media_service::{MediaDownload, MediaService};
 use crate::domain::{
     DirectUploadSessionState, MediaFileMetadata, MediaReference, PresignedUploadPartUrl,
     PresignedUrl,
@@ -155,13 +155,8 @@ impl MediaQueryHandler {
             .await
     }
 
-    pub async fn handle_download_file(&self, ctx: &Context, file_id: &str) -> Result<Vec<Vec<u8>>> {
-        let bytes = self
-            .domain_service
-            .download_local_file(ctx, file_id)
-            .await?;
-        const CHUNK_SIZE: usize = 64 * 1024;
-        Ok(bytes.chunks(CHUNK_SIZE).map(<[u8]>::to_vec).collect())
+    pub async fn handle_download_file(&self, ctx: &Context, file_id: &str) -> Result<MediaDownload> {
+        self.domain_service.stream_local_file(ctx, file_id).await
     }
 
     pub async fn handle_generate_upload_url(

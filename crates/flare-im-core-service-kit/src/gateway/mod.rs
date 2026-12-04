@@ -9,8 +9,7 @@ pub mod lease;
 pub mod router;
 
 pub use config::{
-    GatewayAuthSettings, GatewayGrpcConfig, GatewayGrpcSettings, GatewayScope, GatewaySettings,
-    RateLimitConfig, ServerConfig, TracingConfig, capability_downstream, is_weak_token_secret,
+    GatewayGrpcConfig, GatewayGrpcSettings, GatewayScope, RateLimitConfig, capability_downstream,
     validate_max_body_size,
 };
 pub use router::{GatewayRouter, GatewayRouterConfig, GatewayRouterTrait};

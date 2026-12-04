@@ -41,7 +41,6 @@ from pathlib import Path
 
 SCRIPT = Path(__file__).resolve().parent / "smoke_message_flow.sh"
 APP = "e2e-" + "0123456789abcdef0123"
-APP_ID = "smoke-app"
 APP_SECRET = "Smoke-Fixture-App-Secret-0"
 BASE_URL = "https://edge.smoke.test:18443"
 PG_CONTAINER = "flare-p0e2e-postgres-1"
@@ -127,16 +126,16 @@ def header(name):
 
 status, payload = 404, {"code": 404, "reason": "NOT_FOUND"}
 if path == core + "/auth/tokens" and rec["method"] == "POST":
-    uid = users["a"] if body.get("userId", "").startswith("smoke-a-") else users["b"]
-    if header("x-app-id") != os.environ["FAKE_APP_ID"] or header("x-app-secret") != os.environ["FAKE_APP_SECRET"]:
+    uid = users["a"] if body.get("user_id", "").startswith("smoke-a-") else users["b"]
+    if body.get("app_secret") != os.environ["FAKE_APP_SECRET"]:
         status, payload = err(403, 403, "FORBIDDEN", "unknown app credential")
-    elif body.get("appId") != os.environ["FAKE_APP"]:
+    elif body.get("app_id") != os.environ["FAKE_APP"]:
         status, payload = err(403, 403, "FORBIDDEN", "appId does not match app credential")
     elif fail == "issue":
         status, payload = err(401, 401, "INVALID_CREDENTIALS", "rejected " + tokens["im:" + uid])
     else:
-        status, payload = ok({"token": tokens["im:" + uid], "expiresAt": 1900000000, "userId": uid,
-                              "appId": body["appId"], "refreshToken": "refresh-secret-value-a"})
+        status, payload = ok({"token": tokens["im:" + uid], "expires_at": 1900000000, "user_id": uid,
+                              "app_id": body["app_id"], "refresh_token": "refresh-secret-value-a"})
 elif path == core + "/messages/send" and rec["method"] == "POST":
     if who("im") != users["a"]:
         status, payload = err(401, 401, "UNAUTHORIZED", "IM token required")
@@ -152,7 +151,7 @@ elif path == core + "/conversations" and rec["method"] == "GET":
     elif fail == "readback" or "conversation_id" not in state:
         status, payload = ok({"conversations": [], "next_cursor": "", "has_more": False})
     else:
-        status, payload = ok({"conversations": [{"conversation_id": state["conversation_id"], "max_seq": 7}],
+        status, payload = ok({"conversations": [{"conversation_id": state["conversation_id"], "max_conversation_seq": "7"}],
                               "next_cursor": "", "has_more": False})
 
 json.dump(state, open(state_path, "w"))
@@ -249,13 +248,11 @@ class SmokeMessageFlowTests(unittest.TestCase):
             "SMOKE_BASE_URL": BASE_URL,
             "SMOKE_CA_FILE": str(self.ca_file),
             "SMOKE_APP_ID": APP,
-            "SMOKE_APP_ID": APP_ID,
             "SMOKE_APP_SECRET_FILE": str(self.secret_file),
             "SMOKE_PG_CONTAINER": PG_CONTAINER,
             "SMOKE_TIMEOUT_SECONDS": "2",
             "FAKE_LOG_DIR": str(log_dir),
             "FAKE_APP": APP,
-            "FAKE_APP_ID": APP_ID,
             "FAKE_APP_SECRET": APP_SECRET,
             "FAKE_USERS": json.dumps(USERS),
             "FAKE_TOKENS": json.dumps({f"{kind}:{uid}": token for (kind, uid), token in TOKENS.items()}),
@@ -324,8 +321,8 @@ class SmokeMessageFlowTests(unittest.TestCase):
         for rec in run.curl:
             if rec["url"].endswith("/auth/tokens"):
                 self.assertFalse(any(h.lower().startswith("authorization:") for h in rec["headers"]))
-                self.assertIn(f"x-app-id: {APP_ID}", rec["headers"])
-                self.assertEqual(json.loads(rec["body"])["appId"], APP)
+                self.assertFalse(any(h.lower().startswith("x-app-id:") for h in rec["headers"]))
+                self.assertEqual(json.loads(rec["body"])["app_id"], APP)
             else:
                 self.assertFalse(any(h.lower().startswith("x-app-") for h in rec["headers"]), rec["url"])
         self.assert_no_unsigned_identity(run)
@@ -427,13 +424,12 @@ class SmokeMessageFlowTests(unittest.TestCase):
         self.assertEqual(run.forbidden, [])
 
     def test_default_or_malformed_app_is_refused(self):
-        for app in ("0", "default", "", "e2e-old", "e2e-0123456789ABCDEF0123", "e2e-';select 1;--",
+        for app in ("0", "default", "e2e-old", "e2e-0123456789ABCDEF0123", "e2e-';select 1;--",
                        "app-0123456789abcdef0123"):
             with self.subTest(app=app):
                 run = self.run_smoke({"SMOKE_APP_ID": app})
                 self.assert_refused_before_network(run, "SMOKE_APP_ID must be an isolated fixture app")
-        run = self.run_smoke(drop=("SMOKE_APP_ID",))
-        self.assert_refused_before_network(run, "SMOKE_APP_ID must be an isolated fixture app")
+        self.assert_refused_before_network(self.run_smoke({"SMOKE_APP_ID": ""}), "SMOKE_APP_ID is required")
 
     def test_unsafe_origins_are_refused(self):
         cases = {

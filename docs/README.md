@@ -53,7 +53,7 @@
 
 - `docs/`：当前主文档，保持结构化、可维护、面向实现和接入。
 - `doc/`：旧设计记录、历史方案、临时报告、drawio 和深度讨论材料，后续可以逐步迁移。
-- 各 crate 内 README/设计文档：保留模块局部细节，例如 `flare-api-gateway/GATEWAY_SPEC.md`、`flare-orchestrator/docs/*`。
+- 各 crate 内 README/设计文档：保留模块局部细节，例如 `flare-api-gateway/README.md`、`flare-orchestrator/docs/*`。
 
 ## 写作约定
 

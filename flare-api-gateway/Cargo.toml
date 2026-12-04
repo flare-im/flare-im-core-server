@@ -13,57 +13,20 @@ name = "flare-api-gateway"
 path = "src/main.rs"
 
 [dependencies]
-flare-im-server-runtime-config = { workspace = true }
-# 内部依赖
-flare-im-server-runtime = { workspace = true, features = ["http", "proto"] }
-flare-im-server-runtime-lifecycle = { workspace = true }
-flare-im-server-runtime-base = { workspace = true }
-flare-im-core-service-kit = { workspace = true }
-flare-im-core-contracts = { workspace = true }
-flare-im-core-usage = { workspace = true }
-flare-proto = { workspace = true }
-flare-grpc-proto = { workspace = true }
-
-# 异步运行时
-tokio = { workspace = true }
 async-trait = { workspace = true }
-
-# HTTP 框架
 axum = { workspace = true }
-tower = { workspace = true }
-tower-http = { workspace = true }
-
-# gRPC
-tonic = { workspace = true }
-prost = { workspace = true }
-prost-types = { workspace = true }
-
-# 序列化
+flare-grpc-proto = { workspace = true }
+flare-im-core-service-kit = { workspace = true }
+flare-im-core-usage = { workspace = true }
+flare-im-server-runtime = { workspace = true }
+flare-im-server-runtime-config = { workspace = true }
+flare-im-server-runtime-gateway = { path = "../../flare-im-server-runtime/flare-im-server-runtime-gateway" }
+flare-im-server-runtime-lifecycle = { workspace = true }
 serde = { workspace = true }
-serde_json = { workspace = true }
-base64 = { workspace = true }
-
-# 日志追踪
+tokio = { workspace = true }
+tonic = { workspace = true }
+tower-http = { workspace = true }
 tracing = { workspace = true }
-tracing-subscriber = { workspace = true }
-
-# 工具库
-chrono = { workspace = true }
-uuid = { workspace = true, features = ["v4"] }
-futures = { workspace = true }
-tokio-stream = { workspace = true }
-reqwest = { workspace = true }
-
-# OpenAPI 文档。Swagger UI 页面不靠 utoipa-swagger-ui：静态资源内嵌自
-# assets/swagger-ui/（见 src/interface/http/router.rs）。
-utoipa = "4"
-
-# 验证
-
-[dev-dependencies]
-ed25519-dalek = { version = "2", features = ["pkcs8", "pem"] }
-# 契约测试：真实 Media gRPC 服务（内存端口）经公共 HTTP 路由读回，只在测试中使用。
-flare-media = { path = "../flare-media" }
 
 [lints]
 workspace = true

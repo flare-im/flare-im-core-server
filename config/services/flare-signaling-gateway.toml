@@ -8,22 +8,11 @@ ws_port = 60051
 # Prometheus 出口，就绪探针 /readyz 也挂在这里（端口表见 deploy/prometheus.yml）。
 metrics = { listen = "0.0.0.0:19183" }
 
-# core_jwt 模式的令牌密钥（至少 32 字节），由部署注入。
-token_secret = "env:FLARE_CORE_ACCESS_GATEWAY_TOKEN_SECRET"
-token_issuer = "flare-im-core"
-token_ttl_seconds = 3600
-
-# 令牌撤销、撤销即断（{namespace}:kick）、应用配置通知（{namespace}:notice）与构建分布都在 token_store。
-# namespace 必须与 api-gateway 的 token_store 一致，否则读不到它写的撤销位。
+# Session kick and application notifications and connection-build reporting.
 token_store = "token_store"
 token_store_namespace = "flare:token"
 # Online 会话库：网关租约与连接索引写在这里，Online 清扫器与推送路由读同一个资源。
 session_redis = "signaling_session"
-
-# 业务系统签发独立 JWT（例如 issuer=flare-im）时再加受信发行方：
-# [[services.signaling_gateway.trusted_token_issuers]]
-# issuer = "flare-im"
-# secret = "env:FLARE_IM_CONNECT_TOKEN_SECRET"
 
 # 跨地区网关路由：gateway_id 在生产档位必填（主机名 / Pod 名）；其余档位取 gateway-{实例名}-{WS 端口}。
 # gateway_id = "gateway-beijing-1"
@@ -50,15 +39,6 @@ internal_ctx_public_key = "env:FLARE_CORE_INTERNAL_CTX_PUBLIC_KEY"
 # usage_nats = "usage"
 # usage_window_secs = 60
 
-[services.signaling_gateway.auth]
-# core_jwt：本地验 core JWT 与 trusted_token_issuers；配了 hook_url 时本地验不过的令牌再转问验证钩子。
-# http_hook：每枚令牌都交给验证钩子，hook_url 必填，不需要 token_secret。
-mode = "core_jwt"
-hook_timeout_ms = 800
-hook_secret_header = "x-flare-auth-hook-secret"
-# hook_url = "http://flare-auth-sidecar:8080/internal/auth/validate"
-# hook_secret = "env:FLARE_CORE_ACCESS_GATEWAY_AUTH_HOOK_SECRET"
-
 # Sync 拉取限流（app + user 双令牌桶）；应用阈值先取投影 quota.core.sync_pull_qps（0 = 回落下面的 app 值）。
 # [services.signaling_gateway.sync_pull]
 # enabled = true
@@ -71,3 +51,6 @@ hook_secret_header = "x-flare-auth-hook-secret"
 # heartbeat_timeout_secs、auth_timeout_secs、max_handshake_concurrency、delivery_ack_active_deadline_ms、
 # delivery_ack_standby_deadline_ms、delivery_probe_timeout_ms、notice_refresh_rps_per_node，
 # 以及 [uplink_data]、[push_cache]、[build_floor] 三张表。
+
+[services.signaling_gateway.application_tokens]
+signing_key = "env:FLARE_CORE_TOKEN_SUBSCRIBER_SIGNING_KEY"

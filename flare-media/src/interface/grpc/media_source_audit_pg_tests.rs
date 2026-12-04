@@ -414,7 +414,7 @@ async fn check_cleanup(pool: Arc<PgPool>, root: PathBuf) {
             assert!(row.get(field).is_none());
         }
     }
-    assert!(local.read("app-b/sibling").await.is_ok());
+    assert!(local.open("app-b/sibling").await.is_ok());
     drop(client);
     let _ = shutdown.send(());
     // The test owns this server; never leave a listener on success or unwind.

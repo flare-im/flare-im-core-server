@@ -42,3 +42,9 @@ retention_delete_batch = 5000
 # state_event_url = "discovery://flare-orchestrator"
 # resource_conversation_url = "http://127.0.0.1:50090"
 # realtime_push_url = "discovery://flare-push-proxy"
+
+# Core-only application token authority. Register the subscriber workload in control_issuers.
+# [services.capability.application_tokens]
+# signing_key = "env:FLARE_CORE_APPLICATION_TOKEN_SIGNING_KEY"
+# exchange_credentials = "env:FLARE_CORE_APPLICATION_TOKEN_EXCHANGE_CREDENTIALS"
+# key_generation = 1

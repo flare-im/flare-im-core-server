@@ -25,6 +25,8 @@ use prost_types;
 use tonic::{Request, Response, Status};
 use tracing::instrument;
 
+mod gateway_routes;
+
 /// 上行发送 gRPC：`SendMessage` / `BatchSendMessage` / `SendSystemMessage` 等。
 #[derive(Clone)]
 pub struct MessageSendGrpcHandler {
@@ -58,11 +60,23 @@ impl MessageSendGrpcHandler {
         &self,
         request: &Request<T>,
     ) -> Result<flare_im_server_runtime::context::Ctx, Status> {
+        if let Some(ctx) = request.extensions().get::<flare_im_server_runtime::context::Ctx>()
+            && ctx.get_data::<flare_im_server_runtime::VerifiedContext>()
+                .and_then(flare_im_server_runtime::VerifiedContext::claims).is_some()
+        {
+            return Ok(ctx.clone());
+        }
         let verifier = self
             .message_verifier
             .as_ref()
             .ok_or_else(|| Status::unavailable("message identity verifier not configured"))?;
         verify_signed_context_metadata(request.metadata(), verifier)
+    }
+
+    pub(crate) fn gateway_verifier(&self) -> SignedContextVerifier {
+        self.message_verifier.clone().unwrap_or_else(|| {
+            SignedContextVerifier::from_key_set(flare_im_server_runtime::auth::KeySet::empty())
+        })
     }
 }
 
@@ -733,6 +747,7 @@ mod tests {
             perm_version: None,
             trace_id: None,
             session_id: None,
+            device_id: None,
             reason: None,
             kid: flare_im_server_runtime::auth::LEGACY_KID.to_owned(),
         }

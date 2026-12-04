@@ -25,130 +25,14 @@ So the first step of any integration is always: **tell Flare who this connection
 
 ---
 
-## 1. Connect your identity system (the only mandatory step)
+## 1. Connect your identity system
 
-The gateway holds an `Arc<dyn TokenValidator>` — validation has been pluggable from the
-start. Two routes:
+Your backend validates its session, determines the application, user and device, and exchanges
+that identity for a Core application token using its server-side application credential.
+The client sends the same token on WebSocket or QUIC and as a bearer token on Core HTTP.
+The gateways verify tokens locally using Capability's current key and revocation snapshot.
 
-### Route A: your service signs a JWT, Flare validates it (recommended — config, not code)
-
-Best when you already have a login flow and can mint one extra token on success.
-
-```
-your login API ──signs JWT──> app ──connects with token──> Flare gateway (validates with the same secret)
-```
-
-Configure `config/services/flare-signaling-gateway.toml`:
-
-```toml
-[services.access_gateway]
-token_issuer = "your-auth-service"   # must match the `iss` you sign with
-token_ttl_seconds = 3600
-
-[services.access_gateway.auth_provider]
-mode = "core_jwt"                    # the default: validate JWT in-process
-```
-
-Secrets never go in the config file; inject them through the environment:
-
-```bash
-export FLARE_CORE_ACCESS_GATEWAY_TOKEN_SECRET="<at least 32 bytes>"
-export FLARE_CORE_API_GATEWAY_TOKEN_SECRET="$FLARE_CORE_ACCESS_GATEWAY_TOKEN_SECRET"
-```
-
-If you also need to trust a second issuer (running old and new side by side during a
-migration), add `trusted_token_issuers`:
-
-```toml
-[[services.access_gateway.trusted_token_issuers]]
-issuer = "legacy-auth"
-# secret also injected via the environment
-```
-
-The JWT you issue needs these claims:
-
-| Claim | Meaning | Required |
-|---|---|---|
-| `sub` | User ID (Flare uses it as the message sender) | yes |
-| `iss` | Issuer; must match the gateway config | yes |
-| `exp` | Expiry | yes |
-| `app_id` | App; use `"0"` if single-app | yes |
-| `device_id` | Device identifier, for multi-device | no |
-
-**That's all.** You do not need to sync user profiles into Flare — display names and
-avatars come from your business layer, see section 4.
-
-### Route B: Flare calls your endpoint to validate
-
-Best when the token isn't a JWT, or validation is non-trivial (checking a ban list, say).
-
-```toml
-[services.access_gateway.auth_provider]
-mode = "http_hook"
-hook_url = "https://your-service/internal/verify-token"
-hook_timeout_ms = 800                           # default
-hook_secret_header = "x-flare-auth-hook-secret" # default
-# hook_secret injected via the environment; Flare sends it in the header above
-```
-
-Flare POSTs:
-
-```json
-{ "token": "...", "trace_id": "...", "request_id": "...", "path": "...", "method": "..." }
-```
-
-You return (note the field is `active`, not `valid`):
-
-```json
-{
-  "active": true,
-  "user_id": "u_123",
-  "app_id": "0",
-  "device_id": "optional",
-  "expires_at": 1785999999,
-  "scopes": [],
-  "metadata": {}
-}
-```
-
-`active: false`, a missing `user_id`, or a non-2xx response all reject the connection.
-This route costs one network hop per connection (800 ms timeout by default) in exchange
-for keeping validation entirely on your side.
-
-### Route C: your identity service signs with per-application Ed25519 keys, Flare verifies locally
-
-Best for a business system with its own identity service and one key set per application
-(app). This is the default for business deployments: no call leaves Core when a user
-connects. Hand Core each application's public keys, inline or as a file it re-reads every few
-seconds (rotation needs no restart), on the signaling gateway and the API gateway:
-
-```bash
-export FLARE_CORE_APPLICATION_TOKEN_KEYS_FILE=/run/flare/application-token-keys.json
-# or FLARE_CORE_APPLICATION_TOKEN_KEYS='<the same JSON inline>'
-```
-
-```json
-{
-  "issuer": "<the iss you sign with>",
-  "audience": "<the aud of connect tokens>",
-  "token_use": "<optional: required value of the token_use claim>",
-  "applications": {
-    "<app_id>": { "keys": [ { "kty": "OKP", "crv": "Ed25519", "kid": "<kid>", "x": "<base64url public key>" } ] }
-  }
-}
-```
-
-A token is accepted when its header is `alg: EdDSA` with a `kid` (no `jku`, `jwk`, `x5u`,
-`crit`), its `app_id` claim names an application whose key set holds that `kid`, the
-signature verifies, and `iss`, `aud`, `token_use` (when configured), `sub` and `exp` hold.
-Claims Core reads: `sub` (user), `app_id`, `exp`, optional `iat`, `device_id`, `app_id` and
-`sid`. A `sid` (UUID) binds the connection to an identity session that
-`AuthRevocationService.RevokeIdentitySessions` revokes: Core kicks its connections and refuses
-that session at admission afterwards, so revocation needs no callback either. Tokens these keys
-do not know fall through to Route A and, when `hook_url` is set, to Route B; keep `mode =
-"core_jwt"` without a `hook_url` to verify locally only.
-
----
+[Issuance, refresh and revocation contract](AUTH-TOKEN-ISSUANCE.md)
 
 ## 2. Client integration
 
@@ -214,7 +98,7 @@ docker compose -f deploy/docker-compose.yml -f deploy/docker-compose.nats.yml up
 
 ### Three things to change for production
 
-1. **Secrets.** `FLARE_CORE_ACCESS_GATEWAY_TOKEN_SECRET` and friends must come from a secret manager,
+1. **Secrets.** `FLARE_CORE_TOKEN_SUBSCRIBER_SIGNING_KEY` and friends must come from a secret manager,
    at least 32 bytes. A weak secret means anyone can forge any user's identity.
 2. **Storage.** Point the Postgres and object-storage entries in `config/services/*.toml`
    at your own instances.
@@ -344,7 +228,6 @@ business service, event or conversation type. The deployment states the business
 | `FLARE_CORE_TRUSTED_INTEGRATION_PRINCIPALS` | Comma-separated signed `Service` actors trusted to operate on any message of their app for a user (recall, edit, delete), purge a conversation's history, revoke a user's identity sessions, send system messages and notifications without the user PreSend, create conversations by `external_key`, notify user inboxes and send realtime wake-ups (table below). Empty (default): none. |
 | `FLARE_CORE_EXTERNAL_ROSTER_BUSINESS_TYPES` | Comma-separated conversation `business_type`s whose rosters the business system manages; their identity views are disclosed only as `FLARE_CORE_CONVERSATION_ROSTER_POLICY_GRPC_URL` allows. Empty (default): none. |
 | `FLARE_CORE_MESSAGE_INGEST_HOOKS_CONFIG` | Path of the business system's own Hook registration file. Core ships only the empty `hooks.core.toml`. |
-| `FLARE_CORE_APPLICATION_TOKEN_KEYS` / `FLARE_CORE_APPLICATION_TOKEN_KEYS_FILE` | Per-application Ed25519 public keys that verify end-user tokens locally (Route C in section 1). Unset: not used. |
 
 Every entry point below takes a Cell-signed `Service` context (`x-flare-ctx`) whose actor is
 listed in `FLARE_CORE_TRUSTED_INTEGRATION_PRINCIPALS`; the app comes from the signature only,

@@ -34,6 +34,8 @@ use super::file_info_mapping::{to_proto_file_info, to_proto_reference, to_proto_
 use crate::application::handlers::{MediaCommandHandler, MediaQueryHandler};
 use crate::domain::{MediaReferenceScope, MultipartChunkPayload};
 
+mod user_routes;
+
 #[derive(Clone)]
 pub struct MediaGrpcHandler {
     pub(super) command_handler: Arc<MediaCommandHandler>,
@@ -567,11 +569,9 @@ impl MediaService for MediaGrpcHandler {
             .handle_download_file(&ctx, &req.file_id)
             .await
             .into_grpc()?;
-        let stream = tokio_stream::iter(
-            chunks
-                .into_iter()
-                .map(|chunk_data| Ok(DownloadFileChunk { chunk_data })),
-        );
+        let stream = chunks.map(|chunk| {
+            chunk.into_grpc().map(|chunk_data| DownloadFileChunk { chunk_data })
+        });
         Ok(Response::new(Box::pin(stream) as Self::DownloadFileStream))
     }
 

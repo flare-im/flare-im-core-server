@@ -58,12 +58,22 @@ pub struct CapabilitySection {
     /// Explicit issuer grants for control-plane workload tickets.
     #[serde(default)]
     pub control_issuers: Vec<flare_im_core_service_kit::control_auth::ControlIssuerConfig>,
+    pub application_tokens: Option<ApplicationTokenSettings>,
     #[serde(default)]
     pub runtime: CapabilityRuntimeSettings,
     #[serde(default)]
     pub hook_executions: hook_retention::HookRetentionConfig,
     #[serde(default)]
     pub plugin: PluginSettings,
+}
+
+#[derive(Debug, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct ApplicationTokenSettings {
+    pub signing_key: Secret,
+    pub exchange_credentials: Secret,
+    /// Increase when replacing the signing key throughout the deployment.
+    pub key_generation: u16,
 }
 
 fn default_notice_namespace() -> String {

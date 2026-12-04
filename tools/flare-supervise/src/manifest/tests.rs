@@ -569,56 +569,6 @@ fn core_manifest_gives_the_plugin_card_path_its_keys_and_endpoints() {
 }
 
 #[test]
-fn core_manifest_requires_hmac_unless_explicit_http_hook_mode() {
-    let mut manifest: Manifest =
-        toml::from_str(include_str!("../../../../release/supervise-core.toml")).unwrap();
-    for service in &mut manifest.services {
-        service.command = "/usr/bin/true".into();
-    }
-    manifest.validate().unwrap();
-    for (service_name, mode_name, hmac_name) in [
-        (
-            "api-gateway",
-            "FLARE_CORE__SERVICES__API_GATEWAY__AUTH__MODE",
-            "FLARE_CORE_API_GATEWAY_TOKEN_SECRET",
-        ),
-        (
-            "signaling-gateway",
-            "FLARE_CORE__SERVICES__SIGNALING_GATEWAY__AUTH__MODE",
-            "FLARE_CORE_ACCESS_GATEWAY_TOKEN_SECRET",
-        ),
-    ] {
-        let service = manifest
-            .services
-            .iter()
-            .find(|s| s.name == service_name)
-            .unwrap();
-        let mut inputs: BTreeMap<String, String> = manifest
-            .required_env
-            .iter()
-            .chain(&service.required_env)
-            .filter(|name| name.as_str() != hmac_name)
-            .map(|name| (name.clone(), "test-input".into()))
-            .collect();
-        inputs.insert(mode_name.into(), "http_hook".into());
-        assert!(
-            manifest
-                .select_with_env(service_name, |name| inputs.get(name).cloned())
-                .is_ok()
-        );
-        for invalid in ["", " HTTP_HOOK", "configured", "http_hook "] {
-            inputs.insert(mode_name.into(), invalid.into());
-            assert!(
-                manifest
-                    .select_with_env(service_name, |name| inputs.get(name).cloned())
-                    .is_err(),
-                "{service_name}: {invalid}"
-            );
-        }
-    }
-}
-
-#[test]
 fn core_manifest_covers_all_existing_binaries_and_scopes_private_keys() {
     let manifest: Manifest =
         toml::from_str(include_str!("../../../../release/supervise-core.toml")).unwrap();
@@ -791,10 +741,6 @@ fn core_manifest_covers_all_existing_binaries_and_scopes_private_keys() {
             "FLARE_CORE__SERVICES__MESSAGE_INGEST__APP_POLICY",
         ),
         (
-            "api-gateway",
-            "FLARE_CORE__SERVICES__API_GATEWAY__APP_POLICY",
-        ),
-        (
             "signaling-gateway",
             "FLARE_CORE__SERVICES__SIGNALING_GATEWAY__APP_POLICY",
         ),
@@ -809,6 +755,16 @@ fn core_manifest_covers_all_existing_binaries_and_scopes_private_keys() {
             Some("strict"),
             "{service_name}"
         );
+    }
+    for (secret, allowed) in [
+        ("FLARE_CORE_APPLICATION_TOKEN_SIGNING_KEY", &["capability"][..]),
+        ("FLARE_CORE_TOKEN_SUBSCRIBER_SIGNING_KEY", &["api-gateway", "signaling-gateway"][..]),
+    ] {
+        let readers: Vec<_> = manifest.services.iter()
+            .filter(|service| manifest.env_allowed(service, secret))
+            .map(|service| service.name.as_str())
+            .collect();
+        assert_eq!(readers, allowed, "{secret}");
     }
 }
 

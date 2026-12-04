@@ -27,20 +27,8 @@ fn conversation_crate_does_not_own_send_or_sequence_allocation() {
 }
 
 #[test]
-fn gateway_send_paths_route_to_message_ingest_boundary() {
+fn signaling_send_path_routes_to_message_ingest_boundary() {
     let workspace = workspace_root();
-
-    let api_gateway_handler =
-        read_source(&workspace.join("flare-api-gateway/src/interface/http/message_handler.rs"));
-    assert!(
-        api_gateway_handler.contains("message_ingest")
-            || api_gateway_handler.contains("MessageIngest"),
-        "api-gateway message handler must route send requests to flare-message-ingest"
-    );
-    assert!(
-        !api_gateway_handler.contains("message_orchestrator"),
-        "api-gateway send path must not route new sends to message-orchestrator"
-    );
 
     let signaling_forwarder = read_source(
         &workspace

@@ -353,18 +353,18 @@ fn dispatch_command(
     })
 }
 
-#[tonic::async_trait]
-impl CapabilityService for CapabilityGrpcServer {
-    async fn dispatch(
-        &self,
-        request: Request<DispatchCapabilityRequest>,
-    ) -> Result<Response<DispatchCapabilityResponse>, Status> {
-        let verifier = self.dispatch_verifier.as_ref().ok_or_else(|| {
-            Status::unauthenticated("signed dispatch context verifier not configured")
-        })?;
-        let origin = verify_dispatch_origin(request.metadata(), verifier)?;
-        let r = request.into_inner();
+impl CapabilityGrpcServer {
+    pub(crate) fn gateway_verifier(&self) -> SignedContextVerifier {
+        self.dispatch_verifier.clone().unwrap_or_else(|| {
+            SignedContextVerifier::from_key_set(flare_im_server_runtime::KeySet::empty())
+        })
+    }
 
+    async fn dispatch_from_origin(
+        &self,
+        origin: crate::domain::aggregate::capability::VerifiedDispatchOrigin,
+        r: DispatchCapabilityRequest,
+    ) -> Result<Response<DispatchCapabilityResponse>, Status> {
         // Bind the body before policy lookup or plugin routing; normalization or
         // defaults must not turn a caller-supplied app/user into signed identity.
         require_user_binding(&origin, &r.app_id, &r.user_id, &r.request_id)?;
@@ -453,6 +453,24 @@ impl CapabilityService for CapabilityGrpcServer {
         Ok(Response::new(DispatchCapabilityResponse {
             result: Some(result),
         }))
+    }
+}
+
+mod user_routes;
+
+#[tonic::async_trait]
+impl CapabilityService for CapabilityGrpcServer {
+    async fn dispatch(
+        &self,
+        request: Request<DispatchCapabilityRequest>,
+    ) -> Result<Response<DispatchCapabilityResponse>, Status> {
+        let verifier = self.dispatch_verifier.as_ref().ok_or_else(|| {
+            Status::unauthenticated("signed dispatch context verifier not configured")
+        })?;
+        let origin = verify_dispatch_origin(request.metadata(), verifier)?;
+        let r = request.into_inner();
+
+        self.dispatch_from_origin(origin, r).await
     }
 
     async fn administer(

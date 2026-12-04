@@ -10,3 +10,4 @@ pub mod hook_config;
 pub mod plugin_entity_bindings;
 pub mod plugin_registry;
 pub mod resource_budget;
+pub mod application_tokens;

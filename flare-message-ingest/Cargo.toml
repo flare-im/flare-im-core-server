@@ -12,6 +12,7 @@ name = "flare-message-ingest"
 path = "src/main.rs"
 
 [dependencies]
+tower = { workspace = true }
 flare-im-server-runtime-config = { workspace = true }
 anyhow = { workspace = true }
 async-trait = { workspace = true }

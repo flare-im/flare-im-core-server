@@ -294,6 +294,7 @@ mod tests {
             perm_version: None,
             trace_id: None,
             session_id: None,
+            device_id: None,
             reason: None,
             kid: CARD_POST_KID.into(),
         }

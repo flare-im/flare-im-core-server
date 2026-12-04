@@ -196,10 +196,11 @@ impl MediaLocalStore for Files {
             .insert(key.clone(), context.payload.to_vec());
         Ok(key)
     }
-    async fn read(&self, key: &str) -> Result<Vec<u8>> {
-        self.0.lock().unwrap().get(key).cloned().ok_or_else(|| {
+    async fn open(&self, key: &str) -> Result<crate::domain::ports::LocalMediaReader> {
+        let bytes = self.0.lock().unwrap().get(key).cloned().ok_or_else(|| {
             flare_im_server_runtime::flare_err!(ErrorCode::MessageNotFound, "file not found")
-        })
+        })?;
+        Ok(Box::new(std::io::Cursor::new(bytes)))
     }
     async fn delete(&self, key: &str) -> Result<()> {
         self.0.lock().unwrap().remove(key);

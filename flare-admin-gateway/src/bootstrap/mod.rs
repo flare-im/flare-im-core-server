@@ -44,8 +44,11 @@ pub async fn run() -> Result<()> {
     }).await?)
 }
 
-pub fn admin_openapi() -> anyhow::Result<serde_json::Value> {
+pub fn admin_openapi() -> Result<serde_json::Value> {
     use flare_grpc_proto::flare::gateway::v1::route::Audience;
     use flare_im_server_runtime_gateway::catalog::Catalog;
-    Ok(Catalog::new(&management_routes()?, &[Audience::Staff])?.openapi().clone())
+    Ok(Catalog::new(&management_routes()?, &[Audience::Staff])
+        .map_err(|error| flare_im_server_runtime::error::FlareError::system(error.to_string()))?
+        .openapi()
+        .clone())
 }

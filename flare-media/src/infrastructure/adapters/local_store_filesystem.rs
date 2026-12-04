@@ -4,7 +4,7 @@ use std::sync::Arc;
 use tokio::fs;
 
 use crate::domain::UploadContext;
-use crate::domain::ports::MediaLocalStore;
+use crate::domain::ports::{LocalMediaReader, MediaLocalStore};
 use flare_im_server_runtime::error::{ErrorCode, Result, map_infra_error};
 
 #[derive(Clone)]
@@ -39,15 +39,12 @@ impl MediaLocalStore for FilesystemMediaStore {
         Ok(context.file_id.to_string())
     }
 
-    async fn read(&self, file_id: &str) -> Result<Vec<u8>> {
+    async fn open(&self, file_id: &str) -> Result<LocalMediaReader> {
         let path = self.file_path(file_id);
-        fs::read(&path).await.map_err(|e| {
-            map_infra_error(
-                e,
-                ErrorCode::InternalError,
-                format!("read file from {:?}", path),
-            )
-        })
+        let file = fs::File::open(&path)
+            .await
+            .map_err(|e| map_infra_error(e, ErrorCode::InternalError, "open local media"))?;
+        Ok(Box::new(file))
     }
 
     async fn delete(&self, file_id: &str) -> Result<()> {

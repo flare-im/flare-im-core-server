@@ -236,13 +236,15 @@ pub trait MediaMetadataCache: Send + Sync {
     async fn invalidate(&self, ctx: &Context, file_id: &str) -> Result<()>;
 }
 
+pub type LocalMediaReader = Box<dyn tokio::io::AsyncRead + Unpin + Send>;
+
 /// 本地存储接口
 ///
 /// 使用 `#[async_trait::async_trait]` 宏以支持 trait 对象（详见 `MediaObjectRepository` 说明）
 #[async_trait::async_trait]
 pub trait MediaLocalStore: Send + Sync {
     async fn write(&self, context: &UploadContext<'_>) -> Result<String>;
-    async fn read(&self, file_id: &str) -> Result<Vec<u8>>;
+    async fn open(&self, file_id: &str) -> Result<LocalMediaReader>;
     async fn delete(&self, file_id: &str) -> Result<()>;
     fn base_url(&self) -> Option<String>;
 }
