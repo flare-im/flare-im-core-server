@@ -124,6 +124,12 @@ impl PostgresPluginRegistry {
         desired: &DesiredAppState,
         runtime: Option<RuntimePatch>,
     ) -> RegistryResult<AppPluginState> {
+        // Prepared envelopes can exceed the plaintext size bound. Authenticate and
+        // open them before validating the configuration and restoring unchanged values.
+        let mut opened = desired.applied_to(None)?;
+        self.cipher.open_state(&mut opened)?;
+        let mut desired = desired.clone();
+        desired.configuration = opened.configuration;
         desired.validate()?;
         let development: bool = sqlx::query_scalar(
             "SELECT EXISTS(SELECT 1 FROM plugin_versions WHERE manifest_digest=$1 AND development)",
@@ -140,7 +146,7 @@ impl PostgresPluginRegistry {
         let current = self
             .locked_state(&mut *tx, &desired.app_id, &desired.binding_id)
             .await?;
-        let desired = self.with_stored_secrets(&mut *tx, desired, &current).await?;
+        let desired = self.with_stored_secrets(&mut *tx, &desired, &current).await?;
         let configuration = configuration_write(&current, &desired.configuration);
         let mut state = desired.applied_to(current)?;
         if let Some(patch) = runtime {

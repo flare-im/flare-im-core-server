@@ -88,7 +88,18 @@ async fn event_activation_secret_record_delivery_keeps_the_accepted_backlog() {
     };
     let now = chrono::Utc::now().timestamp_millis();
     sqlx::query("INSERT INTO plugin_deployments(deployment_id,plugin_id,plugin_version,manifest_digest,artifact_digest,grpc_authority,healthy_until_ms) VALUES('dep','observer','1.0.0',$1,$2,'http://127.0.0.1:1',$3)").bind(&digest).bind(format!("sha256:{}","a".repeat(64))).bind(now+60000).execute(pool.as_ref()).await.unwrap();
-    let initial = registry.put_config(&desired, None).await.unwrap();
+    let prepared = registry.prepare_config(&desired).await.unwrap();
+    assert!(prepared.sealed.value()["apiKey"].is_object());
+    assert_ne!(prepared.masked.value()["apiKey"], desired.configuration.value()["apiKey"]);
+    assert!(!prepared.sealed.value().to_string().contains("dummy-acceptance-secret"));
+    assert!(registry.app_states(&["app".into()], None).await.unwrap().is_empty());
+    let mut deferred = desired.clone();
+    deferred.configuration = prepared.sealed;
+    let mut transplanted = deferred.clone();
+    transplanted.binding_id = "other-grant".into();
+    assert!(registry.put_config(&transplanted, None).await.is_err());
+    let initial = registry.put_config(&deferred, None).await.unwrap();
+    assert_eq!(initial.configuration, desired.configuration);
     let config_digest = configuration_digest(&desired.configuration.value()).unwrap();
     registry
         .record_delivery(

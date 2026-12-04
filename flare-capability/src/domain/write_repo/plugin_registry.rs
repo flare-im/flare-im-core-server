@@ -40,6 +40,12 @@ pub enum RegistryStaffOutcome {
     Completed,
 }
 
+#[derive(serde::Serialize)]
+pub struct PreparedConfig {
+    pub sealed: crate::domain::aggregate::JsonDocument,
+    pub masked: crate::domain::aggregate::JsonDocument,
+}
+
 #[async_trait::async_trait]
 pub trait PluginRegistryRepository: Send + Sync {
     async fn staff_write(
@@ -100,6 +106,9 @@ pub trait PluginRegistryRepository: Send + Sync {
         healthy_until_ms: i64,
         last_error: Option<&str>,
     ) -> RegistryResult<()>;
+
+    /// Prepares configuration for deferred delivery without updating the binding.
+    async fn prepare_config(&self, desired: &DesiredAppState) -> RegistryResult<PreparedConfig>;
 
     async fn put_config(
         &self,

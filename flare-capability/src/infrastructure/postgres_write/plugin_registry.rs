@@ -23,7 +23,7 @@ use crate::domain::aggregate::plugin::{
     WebBundleAttachment, WebBundleFilter, WebBundleRef, namespace_conflict,
 };
 use crate::domain::ports::plugin_package::{PackageReference, RegistrationEvidence};
-use crate::domain::write_repo::plugin_registry::{PluginRegistryRepository, ReconcileCursor, RegistryStaffEvidence, RegistryStaffWrite, RegistryStaffOutcome};
+use crate::domain::write_repo::plugin_registry::{PluginRegistryRepository, ReconcileCursor, RegistryStaffEvidence, RegistryStaffWrite, RegistryStaffOutcome, PreparedConfig};
 use crate::infrastructure::adapters::plugin_config_cipher_aes::PluginConfigCipher;
 
 const VERSION_COLUMNS: &str = "plugin_id,plugin_version,display_name,publisher_id,manifest_digest,kind,published,revoked,suspended,created_at,updated_at";
@@ -800,6 +800,23 @@ impl PluginRegistryRepository for PostgresPluginRegistry {
             raise_revision(&mut tx, GLOBAL_SCOPE).await?;
         }
         tx.commit().await.map_err(unavailable)
+    }
+
+    async fn prepare_config(&self, desired: &DesiredAppState) -> RegistryResult<PreparedConfig> {
+        desired.validate()?;
+        let manifest = self.cached_manifest(&desired.manifest_digest).await?;
+        if manifest.plugin_id != desired.plugin_id || manifest.version != desired.plugin_version {
+            return Err(PluginRegistryError::Invalid("configuration release does not match".into()));
+        }
+        let mut state = desired.applied_to(None)?;
+        self.cipher.open_state(&mut state)?;
+        let masked = state.clone().present(&manifest).state.configuration;
+        self.cipher
+            .seal_state(&mut state, &manifest.secret_configuration_paths())?;
+        Ok(PreparedConfig {
+            sealed: state.configuration,
+            masked,
+        })
     }
 
     async fn put_config(

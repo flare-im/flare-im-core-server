@@ -36,6 +36,7 @@ const WEB_BUNDLE_WITHDRAW: &str = "flare.extension.v1.plugin_web_bundle.withdraw
 const WEB_BUNDLE_LIST: &str = "flare.extension.v1.plugin_web_bundle.list";
 const DEPLOYMENT_REGISTER: &str = "flare.extension.v1.plugin_deployment.register";
 const DEPLOYMENT_LIST: &str = "flare.extension.v1.plugin_deployment.list";
+const CONFIG_PREPARE: &str = "flare.extension.v1.plugin_config.prepare";
 const CONFIG_PUT: &str = "flare.extension.v1.plugin_config.put";
 const CONFIG_GET: &str = "flare.extension.v1.plugin_config.get";
 const STATUS_GET: &str = "flare.extension.v1.plugin_app_status.get";
@@ -82,7 +83,7 @@ pub(super) fn spec_of(operation: &str) -> Option<OperationSpec> {
         }
         CONFIG_PUT | DEV_REGISTER => (Access::Write, Scope::Application, false),
         CONFIG_GET | STATUS_GET => (Access::Read, Scope::Application, false),
-        RUNTIME_APPLY | DATA_CALL => (Access::Write, Scope::Application, true),
+        CONFIG_PREPARE | RUNTIME_APPLY | DATA_CALL => (Access::Write, Scope::Application, true),
         _ => return None,
     };
     Some(OperationSpec {
@@ -328,7 +329,7 @@ async fn run(
         | VERSION_ASSET => run_version(registry, operation, payload).await,
         WEB_BUNDLE_ATTACH | WEB_BUNDLE_WITHDRAW | WEB_BUNDLE_LIST | DEPLOYMENT_REGISTER
         | DEPLOYMENT_LIST | DEV_FLAG_APP => run_distribution(registry, operation, payload).await,
-        CONFIG_PUT | CONFIG_GET | STATUS_GET | RUNTIME_APPLY | DATA_CALL | DEV_REGISTER => {
+        CONFIG_PREPARE | CONFIG_PUT | CONFIG_GET | STATUS_GET | RUNTIME_APPLY | DATA_CALL | DEV_REGISTER => {
             run_application(registry, caller, operation, payload).await
         }
         _ => Err(Status::unimplemented("unknown plugin registry operation")),
@@ -481,6 +482,12 @@ async fn run_application(
         serialized.map_err(|_| Status::internal("plugin registry answer"))
     };
     match operation {
+        CONFIG_PREPARE => {
+            let desired: DesiredAppState = parse(&payload)?;
+            caller.require_application(&desired.app_id)?;
+            let prepared = registry.commands.prepare_config(&desired).await.map_err(into_status)?;
+            Ok((desired.app_id, value(serde_json::to_value(prepared))?))
+        }
         CONFIG_PUT => {
             let input: PutConfig = parse(&payload)?;
             caller.require_application(&input.desired.app_id)?;

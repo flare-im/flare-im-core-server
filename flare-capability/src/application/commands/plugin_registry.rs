@@ -14,7 +14,7 @@ use crate::domain::aggregate::plugin::{
 use crate::domain::ports::plugin_package::{
     PackageError, PackageReference, PackageStaging, PackageUpload, RegistrationEvidence,
 };
-use crate::domain::write_repo::plugin_registry::PluginRegistryRepository;
+use crate::domain::write_repo::plugin_registry::{PluginRegistryRepository, PreparedConfig};
 
 pub struct PluginRegistryCommands {
     repository: Arc<dyn PluginRegistryRepository>,
@@ -131,6 +131,10 @@ impl PluginRegistryCommands {
         registration: &DeploymentRegistration,
     ) -> RegistryResult<PluginDeploymentRecord> {
         self.repository.register_deployment(registration).await
+    }
+
+    pub async fn prepare_config(&self, desired: &DesiredAppState) -> RegistryResult<PreparedConfig> {
+        self.repository.prepare_config(desired).await
     }
 
     pub async fn put_config(
