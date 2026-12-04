@@ -133,7 +133,15 @@ Core Server 是成员资格、可见性、最终顺序与持久 ACK 的权威。
 - **核心契约名带 `core`**：共享 crate 命名为 `flare-im-core-*`，业务契约用 `flare-im-*` 时不撞名。
 - **服务地址是通用的（contracts §6 H2、D17）**：Core 发布的接入点模型可以在 Core API、WebSocket、QUIC 与媒体地址旁，带一张按 namespace 的服务地址表。Core 只按 namespace → 地址组存储和下发，换点、`ipHints` 与钉扎和自己的条目一致；它不解读 namespace 服务的是什么，Core 源码与 wire 契约里不出现任何业务服务名。
 
-建在这些契约上的业务服务端见 [Flare IM Server 目标边界](https://github.com/flare-im/flare-im-server/blob/dev/docs/TARGET-BOUNDARY.md)。
+开源 Core 的目标边界定义三份公开接入契约：
+
+| 契约 | 用途 |
+| --- | --- |
+| 用户 / 业务后端 API | 用户和业务后端经 `flare-api-gateway` 使用消息、会话、在线、媒体等能力。 |
+| 管理 API 与管理路由目录 | 运维方经 `flare-admin-gateway` 调用，生成的目录公布路由、作用域和权限码。网关只信部署配置中签发方注册表里的员工上下文，按登记项校验公钥、允许的权限码前缀、应用与部署级授权。 |
+| 控制面 gRPC | 工作负载凭服务票据开通应用、凭据和签名密钥，以期望状态投影支持幂等重放。 |
+
+Core 的交付范围包括网关、通用网关工具包、三份契约、自建控制台指南和最小开通 CLI。使用方自建控制台，维护员工身份、角色与审批，接入方式见[管理网关边界](flare-admin-gateway/README.zh-CN.md#边界)。
 
 ## 服务拓扑
 

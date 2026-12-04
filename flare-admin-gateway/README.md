@@ -8,15 +8,19 @@ Code layout: the crate follows the shared server skeleton (`interface/`, `bootst
 
 ## Boundary
 
-| Service | Exposed surface | Primary responsibility |
-|------|--------|----------|
-| `flare-api-gateway` | public/third-party HTTP API | Business access APIs for messages, conversations, presence, media, etc. |
-| `flare-admin-gateway` | internal Admin HTTP API | Management queries, export tasks, gateway operational snapshots, capability discovery |
-| Business admin console | Business side | UI, roles, approvals, menus, administrator lifecycle |
+The Core public integration contracts are:
+
+| Contract | Responsibility |
+| --- | --- |
+| User and business-backend API | `flare-api-gateway` exposes messages, conversations, presence and media. |
+| Management API and management route catalog | `flare-admin-gateway` exposes auditable management operations. The generated catalog lists route scopes and permission codes. |
+| Control-plane gRPC | Workloads provision applications, credentials and signing keys through idempotent desired-state projection using workload service tickets. |
+
+Operators build their own console and manage staff identities, roles, and approvals. Core publishes the permission vocabulary and staff-context format for that integration.
 
 For production deployment, it is recommended to place `flare-admin-gateway` behind an internal network, VPN, mTLS, or a service mesh policy, and not share the public exposure surface with the public gateway.
 
-## Default endpoints
+## Current endpoints
 
 ```http
 GET  /api/v1/admin/auth/check
@@ -98,31 +102,13 @@ Locally it listens on `0.0.0.0:50051` by default, and its configuration file is 
 
 `GET /swagger-ui` serves Swagger UI for `GET /api-doc/openapi.json`. The Swagger UI stylesheet and script are embedded in the binary and served from `/swagger-ui/swagger-ui.css` and `/swagger-ui/swagger-ui-bundle.js`, so the page loads no external resources and works on isolated networks. They are unmodified Swagger UI 5.3.1 `dist/` files under Apache-2.0; the license and NOTICE are kept in `assets/swagger-ui/`.
 
-## Authentication
+## Authentication boundary
 
-The Admin Gateway does not issue, refresh or store tokens, and it holds no platform key. Every `/api/v1/admin/**` request carries exactly one Staff context signed by the IM Server gateway admin partition, the only caller of this surface:
+The target management interface accepts exactly one `x-flare-ctx` staff context per request. The gateway trusts only the deployment's issuer registry, configured under `services.admin_gateway.issuers[]`. Each entry binds a `kid` to a public key, allowed permission prefixes, allowed applications, and permission to sign deployment-scoped requests.
 
-```http
-x-flare-ctx: <staff context>
-```
+The caller signs the HTTP method, path, application, route permission code, request ID and expiry (at most 60 seconds). Include the audit reason when the route requires one. The gateway verifies the signature, issuer grants and the route's requirements for the `app` or `deployment` scope. Core services verify the signed context again for the receiving method. Follow the generated route catalog for audit reasons and idempotency keys. The receiving service deduplicates commands in the same transaction as the business write.
 
-- the cell-internal signed context (EdDSA, lifetime at most 60 seconds) with `actor_type=staff`, signed with the Cell key registered as `kid=gateway`;
-- `app_id` is the application being administered, one concrete app (empty and `*` are refused);
-- `permission` is the route's code from the shared route table `core_admin::ROUTES` (for example `core:users:kick`); `tenant_id` is absent for platform staff, and the two `plugins/*` writes are for platform staff only.
-
-The gateway verifies the context with the Cell key set (`FLARE_CORE_INTERNAL_CTX_PUBLIC_KEYS` layered over `FLARE_CORE_INTERNAL_CTX_PUBLIC_KEY`, Staff pinned to `kid=gateway`), which it requires at startup, resolves the route with the same table the admin partition used, and compares the signed code with the route's. It then drops every identity header from the request. A missing, duplicated, malformed, expired, foreign-signed or hook-signed context is 401; another route's code is 403 `ADMIN_PERMISSION_DENIED`; tenant staff on a platform-only route is 403 `ADMIN_SCOPE_DENIED`. `x-app-id` and `x-actor-id` are neither required nor read. The private section `services.admin_gateway` has no `auth` (no `core_jwt` or `http_hook`) and no `rate_limit` (the gateway applies no rate limit); either is an unknown key and fails startup.
-
-Downstream calls carry no caller-supplied identity. The conversation, online, capability, plugin, hook and message routes forward the same context unchanged, and those services verify it again and re-check the code. Media does not accept the staff context: the media routes sign the employee as `app_admin` of the application in a Cell internal context under `kid=admin-gateway`, using `FLARE_CORE_INTERNAL_CTX_PRIVATE_KEY`. Without that key they answer 500 `MEDIA_SIGNER_UNAVAILABLE` and never call Media. Every downstream call is bounded by `services.admin_gateway.grpc.request_timeout_secs` (default 5 seconds). See [docs/admin-api.md](../docs/admin-api.md) and [SEC02](../docs/SEC02-console-control-auth.md).
-
-Admin write operations must also carry:
-
-```http
-x-audit-reason: compliance-investigation
-idempotency-key: request-1
-```
-
-`x-request-id` may replace `idempotency-key`. Either one only correlates the request in audit logs; the gateway does not store or deduplicate it, so a replay runs again. After a successful write the gateway publishes a `flare.audit.effect.v1` event to `FLARE_CORE_AUDIT_NATS_URL` (unset: not audited, one startup warning).
-The two bounded read-only POSTs, `/messages/query` and `/messages/write-ledger/query`, require the staff context with `core:messages:read` but not write-operation audit headers. `/messages/export` remains a protected write-class operation (`core:messages:export`).
+The endpoint list above describes the current implementation. See the [current management API reference](../docs/admin-api.md) for its request and deployment settings.
 
 ## Message write-path ledger query
 

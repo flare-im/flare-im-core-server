@@ -8,15 +8,19 @@
 
 ## 边界
 
-| 服务 | 暴露面 | 主要职责 |
-|------|--------|----------|
-| `flare-api-gateway` | public/third-party HTTP API | 消息、会话、在线、媒体等业务接入 API |
-| `flare-admin-gateway` | internal Admin HTTP API | 管理查询、导出任务、网关运维快照、能力发现 |
-| 业务管理后台 | 业务侧 | UI、角色、审批、菜单、管理员生命周期 |
+Core 提供三份公开接入契约：
+
+| 契约 | 职责 |
+| --- | --- |
+| 用户 / 业务后端 API | `flare-api-gateway` 提供消息、会话、在线与媒体接入。 |
+| 管理 API 与管理路由目录 | `flare-admin-gateway` 提供可审计的管理操作，生成的目录公布路由作用域和权限码。 |
+| 控制面 gRPC | 工作负载凭服务票据开通应用、凭据和签名密钥，以期望状态投影支持幂等重放。 |
+
+使用方自建控制台，维护员工身份、角色与审批。Core 对外公布权限码词表和员工签名上下文格式。
 
 生产部署建议把 `flare-admin-gateway` 放在内网、VPN、mTLS 或 service mesh policy 后面，不与 public gateway 共用公网暴露面。
 
-## 默认入口
+## 现有入口
 
 ```http
 GET  /api/v1/admin/auth/check
@@ -98,31 +102,13 @@ POST /api/v1/admin/medias/object-acl
 
 `GET /swagger-ui` 提供 `GET /api-doc/openapi.json` 的 Swagger UI 页面。Swagger UI 的样式与脚本内嵌在二进制中，经 `/swagger-ui/swagger-ui.css` 与 `/swagger-ui/swagger-ui-bundle.js` 提供，页面不加载任何外部资源，隔离网络中也能打开。这两个文件是未经修改的 Swagger UI 5.3.1 `dist/` 产物，许可为 Apache-2.0，许可证与 NOTICE 保存在 `assets/swagger-ui/`。
 
-## 认证
+## 认证边界
 
-Admin Gateway 不签发、不刷新、不存储 token，也不持有平台密钥。每个 `/api/v1/admin/**` 请求都带且只带一个网关 admin 分区签的 Staff 上下文（网关 admin 分区是本面的唯一调用方）：
+目标管理接口的每个请求只带一份 `x-flare-ctx` 员工上下文。管理网关只信部署配置 `services.admin_gateway.issuers[]` 中的签发方注册表。每条登记以 `kid` 关联公钥、允许的权限码前缀、应用范围及能否签发部署级上下文。
 
-```http
-x-flare-ctx: <Staff 上下文>
-```
+调用方签名绑定 HTTP 方法、路径、应用、路由权限码、请求 ID 与过期时间（有效期不超过 60 秒）。路由要求审计原因时一并签入。网关校验签名、签发方授权和路由要求的 `app` 或 `deployment` 作用域，Core 服务按被调方法复验签名上下文。按生成的管理路由目录传递审计原因与幂等键，由被调服务将命令去重与业务写放在同一事务。
 
-- Cell 内部签名上下文（EdDSA，有效期不超过 60 秒），`actor_type=staff`，用登记为 `kid=gateway` 的 Cell 钥签；
-- `app_id` 是被管理的应用，只能是一个具体应用（空与 `*` 被拒绝）；
-- `permission` 是共享路由表 `core_admin::ROUTES` 里该路由的权限码（如 `core:users:kick`）；平台员工没有 `tenant_id`，两条 `plugins/*` 写路由只允许平台员工。
-
-网关用 Cell 公钥集（`FLARE_CORE_INTERNAL_CTX_PUBLIC_KEYS` 叠加在 `FLARE_CORE_INTERNAL_CTX_PUBLIC_KEY` 之上，Staff 钉死 `kid=gateway`）验签，启动时缺失即失败；再用与 admin 分区相同的路由表解析路由，核对签名里的权限码；验过后删掉请求里所有身份头。上下文缺失、重复、格式错误、过期、由其他密钥或 hook 钥签发时回 401；权限码不符回 403 `ADMIN_PERMISSION_DENIED`；租户员工调平台专属路由回 403 `ADMIN_SCOPE_DENIED`。`x-app-id` 与 `x-actor-id` 既不要求也不读。私有段 `services.admin_gateway` 没有 `auth`（没有 `core_jwt`、`http_hook`）也没有 `rate_limit`（网关不做限流）；写了即为未知键，启动失败。
-
-下游调用不带调用方自报的身份。会话、在线、能力、插件、Hook 与消息路由把同一枚上下文原样转发，由下游服务再验一次并复核权限码。Media 不认 Staff 上下文：媒资路由用 `FLARE_CORE_INTERNAL_CTX_PRIVATE_KEY` 按 `kid=admin-gateway` 把该员工签成应用的 `app_admin`，作为 Cell 内部上下文发给 Media；没有这把私钥时媒资路由回 500 `MEDIA_SIGNER_UNAVAILABLE`，不会调用 Media。每次下游调用受 `services.admin_gateway.grpc.request_timeout_secs`（缺省 5 秒）限时。详见 [docs/admin-api.md](../docs/admin-api.md) 与 [SEC02](../docs/SEC02-console-control-auth.md)。
-
-Admin 写操作还必须携带：
-
-```http
-x-audit-reason: compliance-investigation
-idempotency-key: request-1
-```
-
-也可以用 `x-request-id` 替代 `idempotency-key`。两者都只用于审计日志关联，网关不保存也不去重，同一个键重放会再执行一次。写操作成功后网关向 `FLARE_CORE_AUDIT_NATS_URL` 发一条 `flare.audit.effect.v1` 事件（未设则不记审计，启动告警一次）。
-两个受限的只读 POST：`/messages/query` 与 `/messages/write-ledger/query`，要求带 `core:messages:read` 的 Staff 上下文，但不要求写操作审计头；`/messages/export` 仍按受保护的写类操作处理（`core:messages:export`）。
+前文入口清单对应现有实现，现有请求与部署配置见[管理 API 文档](../docs/admin-api.md)。
 
 ## 消息写链路账本查询
 
