@@ -34,7 +34,7 @@ RUN if [ "$APT_MIRROR" != "deb.debian.org" ]; then \
     && apt-get update \
     && apt-get install -y --no-install-recommends \
         build-essential clang cmake pkg-config \
-        libssl-dev libprotobuf-dev protobuf-compiler zlib1g-dev \
+        libcurl4-openssl-dev libssl-dev libprotobuf-dev protobuf-compiler zlib1g-dev \
     && rm -rf /var/lib/apt/lists/*
 
 ENV PROTOC=/usr/bin/protoc
