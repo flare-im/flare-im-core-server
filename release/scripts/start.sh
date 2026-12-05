@@ -44,7 +44,8 @@ done
 
 flare_load_env_file "$APP_HOME"
 flare_configure_runtime_env "$APP_HOME"
-flare_ensure_token_secrets "$APP_HOME"
+[ -n "${FLARE_CORE_TOKEN_SUBSCRIBER_SIGNING_KEY:-}" ] ||
+    flare_die "configure FLARE_CORE_TOKEN_SUBSCRIBER_SIGNING_KEY in the release environment"
 
 mkdir -p "$APP_HOME/logs" "$APP_HOME/run" "$APP_HOME/data" "$APP_HOME/data/rustfs"
 

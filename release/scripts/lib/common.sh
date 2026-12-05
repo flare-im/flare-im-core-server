@@ -78,35 +78,6 @@ flare_load_env_file() {
     fi
 }
 
-flare_ensure_token_secrets() {
-    local app_home="$1"
-    mkdir -p "$app_home/data" "$app_home/logs" "$app_home/run"
-    # Admin management no longer accepts the end-user HMAC secret. Do not
-    # propagate a legacy dotenv value to every Core process.
-    unset FLARE_CORE_ADMIN_GATEWAY_TOKEN_SECRET
-
-    if [ -n "${FLARE_CORE_API_GATEWAY_TOKEN_SECRET:-}" ] && [ -n "${FLARE_CORE_ACCESS_GATEWAY_TOKEN_SECRET:-}" ]; then
-        return 0
-    fi
-
-    local secret_file="$app_home/data/.dev-token-secret"
-    if [ ! -s "$secret_file" ]; then
-        umask 077
-        if command -v openssl >/dev/null 2>&1; then
-            openssl rand -base64 48 | tr -d '\n' > "$secret_file"
-        elif command -v uuidgen >/dev/null 2>&1; then
-            printf '%s%s\n' "$(uuidgen | tr -d '-')" "$(uuidgen | tr -d '-')" > "$secret_file"
-        else
-            LC_ALL=C tr -dc 'A-Za-z0-9' < /dev/urandom | head -c 64 > "$secret_file"
-        fi
-    fi
-
-    local secret
-    secret="$(cat "$secret_file")"
-    export FLARE_CORE_API_GATEWAY_TOKEN_SECRET="${FLARE_CORE_API_GATEWAY_TOKEN_SECRET:-$secret}"
-    export FLARE_CORE_ACCESS_GATEWAY_TOKEN_SECRET="${FLARE_CORE_ACCESS_GATEWAY_TOKEN_SECRET:-$secret}"
-}
-
 flare_release_service_specs() {
     cat <<'SPECS'
 signaling-online:flare-signaling-online:50061

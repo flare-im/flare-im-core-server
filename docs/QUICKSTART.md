@@ -11,9 +11,7 @@ The open-source part is **communication infrastructure**. It does not include an
 system — no signup/login, no friends, no group governance, no moments. So this guide will
 not have you "register an account and log in"; that path lives in the commercial layer.
 
-What it does have is the **bring-your-own-identity** model: you sign a token yourself and
-the server validates it with a shared secret. When you go to production, replace the
-hand-signing with your own user system (see the end of this page).
+The development stack can exchange an application credential for Alice’s Core access token. The gateways validate it using public keys published by Capability.
 
 ## 1. Start dependencies
 
@@ -27,52 +25,38 @@ Loki, Prometheus and Tempo are in `docker-compose.observability.yml` — useful 
 you run this for real, but pulling them just to evaluate the core costs you several
 minutes and a few GB for nothing.
 
-## 2. Start services
+## 2. Initialize and start Core
+
+Initialize a dedicated database using the [initial schema guide](../initial/README.md).
+Set `FLARE_CORE_POSTGRES_URL` to the runtime role’s connection string before starting Core.
+Use the [application provisioning guide](./MANAGEMENT-INTEGRATION.md#4-provision-an-application-through-capability)
+to register a control issuer and project the active development application `0` through Capability.
 
 ```bash
-./scripts/start_server.sh
-```
-
-Check readiness:
-
-```bash
+./scripts/start_server_core.sh
 ./scripts/check_services.sh
 ```
 
-## 3. Sign a token — this is the "no identity system needed" step
+## 3. Exchange an application token
 
-**The signer and the server must use the same secret.** The server ships no default
-secret. `start_server.sh` generates a random one into `logs/.dev-token-secret` and injects
-it into the gateways, so read it from there:
-
-```bash
-export FLARE_TOKEN_SECRET="$(cat logs/.dev-token-secret)"
-
-cd ../flare-im-server-runtime
-TOKEN=$(cargo run -q --example mint_token -- alice)
-echo "$TOKEN"
-```
-
-With an explicit app or TTL:
+The development launcher generates an exchange credential for application `0`.
+Send it to the local gateway through standard input.
 
 ```bash
-cargo run -q --example mint_token -- alice --app 0 --ttl 86400
+TOKEN=$(
+  jq -n --rawfile secret logs/.dev-application-tokens/exchange \
+    '{app_id: "0", user_id: "alice", app_secret: ($secret | rtrimstr("\n"))}' |
+    curl -fsS -H "Content-Type: application/json" --data-binary @- \
+      http://127.0.0.1:50050/api/v1/auth/tokens |
+    jq -er '.data.token'
+)
 ```
-
-The issuer defaults to `flare-im-core`, matching `token_issuer` in
-`config/services/flare-api-gateway.toml`. **A mismatched secret or issuer gives you a 401 in
-step 4** — the single most common trip-up in this guide, which is why the tool exits with
-an error when it can't find a secret instead of minting a token that is guaranteed not to
-work.
-
-> 注意：That is a local development secret. In production, inject a strong one (at least 32
-> bytes) via `FLARE_CORE_API_GATEWAY_TOKEN_SECRET` and sign with the same key — a weak secret
-> means anyone can forge any user's identity.
 
 ## 4. Call an API
 
 ```bash
-curl -H "Authorization: Bearer $TOKEN" http://127.0.0.1:50050/api/v1/conversations
+printf "Authorization: Bearer %s\n" "$TOKEN" |
+  curl -fsS --header @- http://127.0.0.1:50050/api/v1/conversations
 ```
 
 Getting this far means transport, token validation and the service chain all work.
@@ -96,23 +80,7 @@ commercial component**. Exit code 0 means all passed:
 > the example skips the step with a note instead of failing — otherwise anyone who cloned
 > only the public repos would think the core path is broken.
 
-No extra secret configuration needed — the examples read the
-`logs/.dev-token-secret` generated in step 2.
-
-## 6. Look at a full client
-
-The example client signs its own token, so it needs the same secret:
-
-```bash
-export TOKEN_SECRET="$(cat logs/.dev-token-secret)"
-NEGOTIATION_HOST=localhost:60051 \
-  cargo run -p flare-im-core-examples --example chatroom_client -- user1
-```
-
-Once connected the log shows `收到 CONNECT_ACK` (from the SDK) followed by `✅ 已连接到 localhost:60051` — the example's interactive UI is Chinese; the checkmark line with your host in it is the success marker.
-
-`examples/` also has `integration_client.rs` (business integration) and
-`perf_message_send.rs` (load test); same invocation.
+The examples obtain application tokens using the credential created by the local launcher.
 
 `capability_link_preview.rs` is a capability plugin. Core only routes plugin calls a
 control plane has authorized (a platform-signed, leased projection), so on the open-source
@@ -123,19 +91,9 @@ locally. `scripts/smoke_plugin_lifecycle.sh` runs the whole sequence (see `scrip
 
 ## From demo to production
 
-Hand-signing a token above exists purely so you can **evaluate without building an
-identity system**. For a real integration you replace two things, and both contracts are
-in the open-source part:
-
-### Replace the identity source
-
-The gateway holds an `Arc<dyn TokenValidator>` — validation has been pluggable from the
-start:
-
-| Implementation | When to use |
-|---|---|
-| `CoreJwtTokenValidator` | Validate JWT locally. Your user system signs with the same secret; configuration change, no code change. |
-| `HttpHookTokenValidator` | POST the token to your own endpoint. Suits an existing standalone auth service. |
+Your backend validates its user session and exchanges it for a Core application token.
+Keep exchange credentials and signing private keys on the server. See the
+[application token contract](./AUTH-TOKEN-ISSUANCE.md).
 
 ### Plug in your business rules
 
@@ -149,7 +107,7 @@ before it is stored. Content moderation and send permissions belong at this laye
 
 | Symptom | Cause |
 |---|---|
-| API returns 401 | Token secret differs from the server's; or the issuer isn't `flare-im-core`; or the app doesn't match (default `"0"`) |
+| API returns 401 | Check the application, issuer, token purpose and expiry |
 | Connection reports "negotiation timeout" | Almost always **token validation failure**, not a network problem — check the gateway log for `Token validation failed` |
 | A service won't start | `./scripts/check_services.sh` points at whichever dependency isn't ready |
 

@@ -20,7 +20,7 @@
 ```bash
 cd flare-im-core
 cp deploy/.env.example deploy/.env
-# 至少填 FLARE_TOKEN_SECRET：openssl rand -base64 48 | tr -d '\n' | head -c 64
+# 按 .env.example 配置订阅者密钥和部署授权
 # 以及三项 Ed25519 密钥 FLARE_CORE_INTERNAL_CTX_SIGNING_KEY / FLARE_CORE_INTERNAL_CTX_PUBLIC_KEY /
 # 按 config/README.md 为工作负载配置各接收方的签发方登记表
 
@@ -48,7 +48,7 @@ NATS；使用 Kafka 时同时设置 `FLARE_CORE__PRODUCT__MQ__DEFAULT_BACKEND=ka
 首次本地构建约 10 分钟（编译整个 workspace），镜像约 450MB，装着全部 15 个二进制
 ——服务只差跑哪个二进制，拆 15 个镜像会让 registry 体积和版本偏斜翻倍。
 
-**`FLARE_TOKEN_SECRET` 没有默认值，不填直接启动失败。** 发一个默认签名密钥等于发一个
+**`FLARE_CORE_TOKEN_SUBSCRIBER_SIGNING_KEY` 必须显式配置。** 发一个默认签名密钥等于发一个
 漏洞：拿到它的人能伪造任意用户身份，而且完全没有症状——服务正常启动、登录正常、
 日志干净。三项 Ed25519 密钥同理：缺任何一项，`docker compose` 直接拒绝启动。
 

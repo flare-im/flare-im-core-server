@@ -1,9 +1,6 @@
 # Full Flare IM Core stack from a prebuilt image — no Rust toolchain required.
 #
-#   export FLARE_TOKEN_SECRET="$(openssl rand -base64 48 | tr -d '\n' | head -c 64)"
-#   # also required: FLARE_CORE_INTERNAL_CTX_SIGNING_KEY, FLARE_CORE_INTERNAL_CTX_PUBLIC_KEY,
-#   # the control issuer registries and the FLARE_CORE_WRITE_PROOF_* pair (Ed25519; how to
-#   # generate them is in deploy/.env.example)
+#   Fill the subscriber and issuer settings in deploy/.env.example before starting.
 #   docker compose -f deploy/docker-compose.yml -f deploy/docker-compose.nats.yml \
 #                  -f deploy/docker-compose.stack.yml up -d
 #
@@ -40,8 +37,6 @@ x-flare-service: &flare-service
     # 环境名选 environments/<env>.toml；非密钥值用 FLARE_CORE__<PATH> 覆盖（进程启动时按类型校验，
     # 拼错即拒绝启动），密钥按 config/ 里的 env: 引用注入。
     FLARE_CORE_ENV: ${FLARE_CORE_ENV:-development}
-    # End-user JWT secrets are injected only into the two actual gateways below.
-    # Admin control tokens use an unrelated EdDSA public key.
     # Inside the compose network services reach each other by service name on the
     # container-internal port, not through the host-side mapping.
     CONSUL_HTTP_ADDR: http://consul:8500
@@ -108,14 +103,8 @@ services:
       # 注册进 Consul 的对外地址。绑的是 0.0.0.0，而登记 127.0.0.1 在容器里
       # 指向服务自己——注册成功、健康检查也过，跨服务调用却全部 tcp connect error。
       FLARE_CORE__REGISTRY__ADVERTISE_HOST: api-gateway
-      FLARE_CORE_API_GATEWAY_TOKEN_SECRET: ${FLARE_TOKEN_SECRET:?set FLARE_TOKEN_SECRET to a strong secret of 32+ bytes}
-      FLARE_CORE__SERVICES__API_GATEWAY__APP_POLICY: strict
+      FLARE_CORE_TOKEN_SUBSCRIBER_SIGNING_KEY: ${FLARE_CORE_TOKEN_SUBSCRIBER_SIGNING_KEY:?set FLARE_CORE_TOKEN_SUBSCRIBER_SIGNING_KEY to an Ed25519 private key}
       FLARE_CORE_INTERNAL_CTX_PRIVATE_KEY: ${FLARE_CORE_INTERNAL_CTX_SIGNING_KEY:?set the Cell Ed25519 private key for authenticated ingress}
-      # 设备推送令牌登记（PUT/DELETE /api/v1/devices/{id}/push-token）直连地址簿里的 push_proxy
-      # （上面 FLARE_CORE__REGISTRY__STATIC__CORE__PUSH_PROXY）。服务端签发凭据要同时给值与引用：
-      #   FLARE_CORE_API_GATEWAY_AUTH_APP_CREDENTIALS=<app_id:app_id:secret,...>
-      #   FLARE_CORE__SERVICES__API_GATEWAY__AUTH__APP_CREDENTIALS=env:FLARE_CORE_API_GATEWAY_AUTH_APP_CREDENTIALS
-      # 引用了却没有值是启动错误，所以这里不带空缺省；需要时在 compose override 里加这两行。
     command: ["flare-api-gateway"]
     ports: ["50050:50050"]
 
@@ -126,7 +115,7 @@ services:
       # 注册进 Consul 的对外地址。绑的是 0.0.0.0，而登记 127.0.0.1 在容器里
       # 指向服务自己——注册成功、健康检查也过，跨服务调用却全部 tcp connect error。
       FLARE_CORE__REGISTRY__ADVERTISE_HOST: signaling-gateway
-      FLARE_CORE_ACCESS_GATEWAY_TOKEN_SECRET: ${FLARE_TOKEN_SECRET:?set FLARE_TOKEN_SECRET to a strong secret of 32+ bytes}
+      FLARE_CORE_TOKEN_SUBSCRIBER_SIGNING_KEY: ${FLARE_CORE_TOKEN_SUBSCRIBER_SIGNING_KEY:?set FLARE_CORE_TOKEN_SUBSCRIBER_SIGNING_KEY to an Ed25519 private key}
       FLARE_CORE__SERVICES__SIGNALING_GATEWAY__APP_POLICY: strict
       FLARE_CORE_INTERNAL_CTX_PRIVATE_KEY: ${FLARE_CORE_INTERNAL_CTX_SIGNING_KEY:?set the Cell Ed25519 private key for authenticated ingress}
       FLARE_CORE_INTERNAL_CTX_PUBLIC_KEY: ${FLARE_CORE_INTERNAL_CTX_PUBLIC_KEY:?set the Cell Ed25519 public key}
@@ -309,7 +298,8 @@ services:
       FLARE_CORE_INTERNAL_CTX_PUBLIC_KEY: ${FLARE_CORE_INTERNAL_CTX_PUBLIC_KEY:?set the Cell Ed25519 public key}
       # 平台公钥只验应用投影的 worker 断言。
       FLARE_CORE_CONTROL_ISSUER_PUBLIC_KEY: ${FLARE_CORE_CONTROL_ISSUER_PUBLIC_KEY:-}
-      FLARE_CORE__SERVICES__CAPABILITY__CONTROL_ISSUERS: ${FLARE_CORE__SERVICES__CAPABILITY__CONTROL_ISSUERS:-[]}
+      FLARE_CORE_TOKEN_SUBSCRIBER_PUBLIC_KEY: ${FLARE_CORE_TOKEN_SUBSCRIBER_PUBLIC_KEY:?set the subscriber Ed25519 public key}
+      FLARE_CORE__SERVICES__CAPABILITY__CONTROL_ISSUERS: ${FLARE_CORE__SERVICES__CAPABILITY__CONTROL_ISSUERS:?register both gateway subscriber grants}
       FLARE_CORE__SERVICES__CAPABILITY__TRUSTED_INTEGRATION_PRINCIPALS: *trusted-principals
       # 哪些业务服务能发布应用配置通知、各自的 topic 命名空间（`服务=前缀,前缀[,*]`，`*` 允许发给全部应用）。
       # 空：AppNoticeService 拒绝所有发布者，插件目录通知不受影响。

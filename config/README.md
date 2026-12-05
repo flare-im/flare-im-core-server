@@ -67,8 +67,8 @@ token_secret = "file:/run/secrets/core-api"  # read the file (absolute path, at 
 ```
 
 Connection strings with passwords (Postgres, Redis, NATS) are secrets. Many secret fields default to
-a reference (for example `services.api_gateway.token_secret` defaults to
-`env:FLARE_CORE_API_GATEWAY_TOKEN_SECRET`); optional ones are off until a file or override writes the
+a reference (for example `services.api_gateway.application_tokens.signing_key` defaults to
+`env:FLARE_CORE_TOKEN_SUBSCRIBER_SIGNING_KEY`); optional ones are off until a file or override writes the
 reference, and a written reference whose variable is unset or empty is a startup error. A service
 resolves only the secrets of its own section and the resources it refers to.
 

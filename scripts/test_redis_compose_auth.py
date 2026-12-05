@@ -100,7 +100,12 @@ class ComposeEntryTest(unittest.TestCase):
                     rendered = json.loads(subprocess.check_output(command, env=dict(env, **values), text=True, stderr=subprocess.PIPE))
                     gateway = rendered["services"]["api-gateway"]["environment"]
                     self.assertEqual(gateway["REDIS_URL"], expected)
-                    self.assertEqual(rendered["services"]["signaling-gateway"]["environment"]["FLARE_CORE_ACCESS_GATEWAY_TOKEN_SECRET"], "test-value")
+                    subscriber_key = "FLARE_CORE_TOKEN_SUBSCRIBER_SIGNING_KEY"
+                    self.assertEqual(gateway[subscriber_key], "test-value")
+                    self.assertEqual(rendered["services"]["signaling-gateway"]["environment"][subscriber_key], "test-value")
+                    capability = rendered["services"]["capability"]["environment"]
+                    self.assertEqual(capability["FLARE_CORE_TOKEN_SUBSCRIBER_PUBLIC_KEY"], "test-value")
+                    self.assertNotIn(subscriber_key, capability)
                     self.assertEqual(rendered["services"]["redis"]["environment"]["REDISCLI_AUTH"], values.get("REDIS_PASSWORD", "pa/ss"))
             override.write_text("REDIS_PASSWORD=pa/ss\nREDIS_URL=rediss://:file@external:6380\n")
             rendered = json.loads(subprocess.check_output(command, env=env, text=True, stderr=subprocess.PIPE))

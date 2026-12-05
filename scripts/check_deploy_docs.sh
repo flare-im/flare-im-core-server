@@ -11,7 +11,7 @@
 #   1. 文档里点名的每个 compose 文件都存在；
 #   2. 文档里给出的每种叠加组合，填齐 compose 的必填变量（`${VAR:?}`）后
 #      `docker compose config` 都能通过；
-#   3. 不设 FLARE_TOKEN_SECRET 时必须**失败**，而且报错点名的就是它——这是刻意的护栏，
+#   3. 不设 FLARE_CORE_TOKEN_SUBSCRIBER_SIGNING_KEY 时必须**失败**，而且报错点名的就是它——这是刻意的护栏，
 #      默认签名密钥等于默认漏洞，退化成有默认值时没人会发现；
 #   4. compose 的每个必填变量都写在 deploy/.env.example 里且留空：照模板填的人要知道有它，
 #      模板也不能替他给出一把公开的密钥。
@@ -126,26 +126,26 @@ fi
 
 # ── 3. 缺签名密钥必须失败，而且是因为它 ─────────────────────────────────────
 # 只看退出码不够：别的必填变量没填时 config 一样失败，这条会在根本没验到护栏时报绿。
-# 所以其余必填变量照填，只空出 FLARE_TOKEN_SECRET，再核对报错点名的就是它。
+# 所以其余必填变量照填，只空出 FLARE_CORE_TOKEN_SUBSCRIBER_SIGNING_KEY，再核对报错点名的就是它。
 stack_files=(deploy/docker-compose.yml deploy/docker-compose.nats.yml deploy/docker-compose.stack.yml)
 stack_args=()
 for f in "${stack_files[@]}"; do stack_args+=(-f "$f"); done
 others=()
-while IFS= read -r a; do others+=("$a"); done < <(placeholders_for FLARE_TOKEN_SECRET "${stack_files[@]}")
-if out="$(env -u FLARE_TOKEN_SECRET ${others[@]+"${others[@]}"} \
+while IFS= read -r a; do others+=("$a"); done < <(placeholders_for FLARE_CORE_TOKEN_SUBSCRIBER_SIGNING_KEY "${stack_files[@]}")
+if out="$(env -u FLARE_CORE_TOKEN_SUBSCRIBER_SIGNING_KEY ${others[@]+"${others[@]}"} \
       python3 deploy/compose.py --env-file /dev/null "${stack_args[@]}" config 2>&1)"; then
-  note_fail "不设 FLARE_TOKEN_SECRET 竟然通过了 —— 默认签名密钥等于默认漏洞，这个护栏不能丢"
-elif printf '%s\n' "$out" | grep -q 'FLARE_TOKEN_SECRET'; then
-  note_ok "缺 FLARE_TOKEN_SECRET 时拒绝启动"
+  note_fail "不设 FLARE_CORE_TOKEN_SUBSCRIBER_SIGNING_KEY 竟然通过了 —— 默认签名密钥等于默认漏洞，这个护栏不能丢"
+elif printf '%s\n' "$out" | grep -q 'FLARE_CORE_TOKEN_SUBSCRIBER_SIGNING_KEY'; then
+  note_ok "缺 FLARE_CORE_TOKEN_SUBSCRIBER_SIGNING_KEY 时拒绝启动"
 else
-  note_fail "不设 FLARE_TOKEN_SECRET 时 config 失败了，但报错没点名它 —— 护栏没验到"
+  note_fail "不设 FLARE_CORE_TOKEN_SUBSCRIBER_SIGNING_KEY 时 config 失败了，但报错没点名它 —— 护栏没验到"
   printf '%s\n' "$out" | tail -4 | sed 's/^/      /'
 fi
 
 # ── 4. .env.example 覆盖文档里提到的每个变量 ────────────────────────────────
 if [ -f deploy/.env.example ]; then
   vmiss=0
-  for v in FLARE_TOKEN_SECRET POSTGRES_USER POSTGRES_PASSWORD POSTGRES_DB \
+  for v in FLARE_CORE_TOKEN_SUBSCRIBER_SIGNING_KEY POSTGRES_USER POSTGRES_PASSWORD POSTGRES_DB \
            REDIS_PASSWORD RUSTFS_ACCESS_KEY RUSTFS_SECRET_KEY GRAFANA_ADMIN_PASSWORD; do
     grep -q "^$v=" deploy/.env.example || { note_fail ".env.example 缺变量 $v"; vmiss=1; }
   done
@@ -166,10 +166,10 @@ if [ -f deploy/.env.example ]; then
   done < <(required_vars deploy/docker-compose*.yml)
   [ $rmiss -eq 0 ] && note_ok "compose 的 $rcount 个必填变量都在模板里且留空"
   # 签名密钥必须留空：给了默认值就等于把漏洞写进模板
-  if grep -qE '^FLARE_TOKEN_SECRET=.+' deploy/.env.example; then
-    note_fail ".env.example 里的 FLARE_TOKEN_SECRET 有默认值 —— 必须留空"
+  if grep -qE '^FLARE_CORE_TOKEN_SUBSCRIBER_SIGNING_KEY=.+' deploy/.env.example; then
+    note_fail ".env.example 里的 FLARE_CORE_TOKEN_SUBSCRIBER_SIGNING_KEY 有默认值 —— 必须留空"
   else
-    note_ok "FLARE_TOKEN_SECRET 在模板里留空"
+    note_ok "FLARE_CORE_TOKEN_SUBSCRIBER_SIGNING_KEY 在模板里留空"
   fi
 else
   note_fail "缺 deploy/.env.example"

@@ -305,7 +305,7 @@ export FLARE_DEPLOY_PASSWORD='your-password'
 
 每次 deploy/update 只新增一个 `releases/*` 并切换 `current`；`shared/data` 不会被覆盖。
 
-默认不会把 `.env.example` 自动复制成 `.env`，避免示例 secret 被误用。没有 `.env` 时，启动脚本会在 `shared/data/.dev-token-secret` 自动生成本机 token secret。需要固定生产 secret 时，再手工创建 `/opt/flare-im-core/shared/.env`。
+在 `/opt/flare-im-core/shared/.env` 配置网关的应用凭据订阅密钥，并在 Capability 登记公钥及订阅授权。参见 [管理接入指南](../docs/MANAGEMENT-INTEGRATION.md)。
 
 ## 服务器本地启动
 
