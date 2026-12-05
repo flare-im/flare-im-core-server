@@ -139,14 +139,24 @@ jobs:
           make dev-reset
           echo "FLARE_CORE_POSTGRES_URL=postgresql://core_runtime:$FLARE_CORE_RUNTIME_PASSWORD@127.0.0.1:$PGPORT/$FLARE_CORE_INITIAL_DATABASE" >>"$GITHUB_ENV"
 
+      - name: Prepare the plugin smoke fixture
+        working-directory: flare-im-core-server
+        env:
+          PLUGIN_SMOKE_DIR: ${{ runner.temp }}/plugin-smoke
+          PGHOST: 127.0.0.1
+          PGPORT: "25432"
+          PGUSER: flare
+          PGPASSWORD: flare123
+          PGDATABASE: postgres
+        run: |
+          ./scripts/smoke_plugin_lifecycle.sh --prepare "$PLUGIN_SMOKE_DIR"
+          ./scripts/smoke_plugin_lifecycle.sh --provision-storage "$PLUGIN_SMOKE_DIR"
+
       - name: 起 Flare IM Core
         working-directory: flare-im-core-server
         env:
           PLUGIN_SMOKE_DIR: ${{ runner.temp }}/plugin-smoke
         run: |
-          # 能力插件冒烟要扮演控制面（开源栈没有）：先现生成一把平台密钥与一把调用票据密钥，
-          # Core 只信任这把平台公钥、用这把密钥签调用票据——都是 Core 已有的配置项。
-          ./scripts/smoke_plugin_lifecycle.sh --prepare "$PLUGIN_SMOKE_DIR"
           set -a; . "$PLUGIN_SMOKE_DIR/core.env"; set +a
           ./scripts/start_server.sh
           ./scripts/check_services.sh
@@ -168,17 +178,12 @@ jobs:
           FLARE_SDK_ROOT: ${{ github.workspace }}/flare-im-core-engine
         run: ./scripts/smoke_opensource.sh
 
-      # 能力插件是「装上就能用」这条承诺的全部内容：登记、授权投影、调用票据、转发、撤销、
-      # 注销任意一处坏掉都不会有信号——单测覆盖不到跨进程链路。控制面由
-      # examples/capability_dev_control 在本机扮演（见上一步生成的夹具密钥）。
-      #
-      # 先编好两个样例再跑冒烟：要在冒烟里现场编译的话，首次实测 60 秒内没编完，
-      # 冒烟报「插件未注册」，指向的却是一个不存在的问题。
-      - name: 构建插件样例
+      - name: Build the plugin smoke examples
         working-directory: flare-im-core-server
-        run: >-
-          cargo build --manifest-path examples/Cargo.toml
-          --example capability_link_preview --example capability_dev_control
+        run: |
+          export CARGO_TARGET_DIR="$PWD/target"
+          cargo build --manifest-path examples/Cargo.toml --example capability_dev_control
+          cargo build --manifest-path ../flare-im-plugin-runtime/flare-im-plugin-host/Cargo.toml --example echo_plugin
 
       - name: 能力插件生命周期（6 项）
         working-directory: flare-im-core-server

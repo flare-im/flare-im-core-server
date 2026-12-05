@@ -18,9 +18,8 @@
 //!
 //! # 跑起来
 //!
-//! 授权投影由控制面签发。开源栈没有控制面，`capability_dev_control` 样例在
-//! 本机扮演它：`scripts/smoke_plugin_lifecycle.sh` 就是这样走完整个生命周期的，照着它的
-//! `--prepare` 与各步做即可。
+//! 本例展示链接预览的能力处理。完整的部署与签名授权流程使用插件运行时仓的
+//! Echo 宿主样例，见 `scripts/smoke_plugin_lifecycle.sh`。
 //!
 //! 环境变量：
 //!

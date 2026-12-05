@@ -82,10 +82,8 @@ commercial component**. Exit code 0 means all passed:
 
 The examples obtain application tokens using the credential created by the local launcher.
 
-`capability_link_preview.rs` is a capability plugin. Core only routes plugin calls a
-control plane has authorized (a platform-signed, leased projection), so on the open-source
-stack it runs together with `capability_dev_control.rs`, which plays that control plane
-locally. `scripts/smoke_plugin_lifecycle.sh` runs the whole sequence (see `scripts/README.md`).
+The plugin lifecycle smoke uses the Echo host to register a signed package and deployment,
+receive an application projection and verify Core's call ticket. See [the smoke setup](../scripts/README.md#能力插件生命周期冒烟).
 
 ---
 

@@ -1,17 +1,17 @@
-//! 本机开发用的控制面：让 `capability_link_preview` 在没有控制面的开源栈上走完整个生命周期。
+//! 本机开发用的控制面：在没有控制面的开源栈上验证已签包的插件生命周期。
 //!
 //! 核心的远程插件调用使用控制面下发、带租约的插件授权投影
 //! （`AppProjectionService.UpsertPlugins`）。
-//! 本样例模拟控制面的投影工作负载：
+//! 本样例持有部署级运维密钥与控制面投影密钥：
 //!
+//! - `register`：通过运维授权 RPC 上传已签包、发布版本、登记部署和应用配置。
 //! - `project`：签发并推送一份插件授权投影（可撤销、可设短租约）。
 //!
 //! `dispatch` 扮演已认证的调用方，用 Cell 私钥签内部上下文，身份与网关、插件宿主签的相同：
 //!
 //! - `dispatch`：以终端用户身份调 `CapabilityService.Dispatch`；
 //!
-//! 核心照常验签：它只信任部署时配置给它的控制签发方公钥与 Cell
-//! 公钥，本样例不打开任何开关、不跳过任何校验。私钥只从文件读（PKCS#8 PEM），不进命令行、
+//! 核心使用部署配置中的运维、控制签发方和 Cell 公钥验签。私钥只从文件读（PKCS#8 PEM），不进命令行、
 //! 不回显。只用于开发与冒烟，见 `scripts/smoke_plugin_lifecycle.sh`。
 //!
 //! ```text
@@ -32,7 +32,8 @@ use flare_grpc_proto::control::app_projection_service_client::AppProjectionServi
 use flare_im_core_capability_core::plugin::PluginManifest;
 use flare_im_core_capability_core::plugin::authorization::AppPluginGrant;
 use flare_im_core_capability_core::plugin::runtime::{
-    MAX_PROJECTION_LEASE_MS, PluginProjection, ProjectedLifecycle, ProjectedPlugin, digest_bytes,
+    BindingLifecycle, MAX_PROJECTION_LEASE_MS, PluginProjection, ProjectedBinding,
+    ProjectedLifecycle, ProjectedPlugin, digest_bytes,
 };
 use flare_im_server_runtime::error::grpc::decode_error_detail;
 use flare_im_server_runtime::grpc::client::set_signed_context_token;
@@ -40,6 +41,9 @@ use flare_im_server_runtime::{
     SignedActorType, SignedContextIdentity, SignedContextSigner, TokenService,
 };
 use tonic::Request;
+
+#[path = "capability_dev_registration.rs"]
+mod registration;
 
 type Result<T> = std::result::Result<T, Box<dyn std::error::Error>>;
 
@@ -50,8 +54,9 @@ const PROJECTION_WORKER: &str = "plugin-projector";
 const PROJECTION_AUDIENCE: &str = "flare-core-projection";
 const CONTROL_USE: &str = "control";
 const ASSERTION_TTL_SECS: u64 = 30;
+const SMOKE_TENANT: &str = "plugin-smoke-tenant";
 
-const USAGE: &str = "usage: capability_dev_control <project|dispatch> [--key value]... \
+const USAGE: &str = "usage: capability_dev_control <register|project|dispatch> [--key value]... \
                      (see the header of examples/capability_dev_control.rs)";
 
 #[tokio::main(flavor = "current_thread")]
@@ -60,6 +65,7 @@ async fn main() -> Result<()> {
     let command = args.next().ok_or(USAGE)?;
     let options = Options::parse(args)?;
     match command.as_str() {
+        "register" => registration::register(&options).await,
         "project" => project(&options).await,
         "dispatch" => dispatch(&options).await,
         _ => Err(USAGE.into()),
@@ -112,6 +118,10 @@ fn cell_signer(path: &str) -> Result<SignedContextSigner> {
         .map_err(|_| format!("{path} is not the Cell Ed25519 private key").into())
 }
 
+fn binding_id(plugin: &str) -> String {
+    format!("dev-{plugin}")
+}
+
 fn request_id() -> String {
     format!("dev-{}", uuid::Uuid::new_v4().simple())
 }
@@ -153,39 +163,65 @@ fn snapshot(
     } = *projection;
     let manifest = PluginManifest::from_json(manifest_json.as_bytes())?;
     let digest = digest_bytes(manifest_json.as_bytes());
+    let grant = AppPluginGrant {
+        grant_id: binding_id(&manifest.plugin_id),
+        revision: version,
+        app_id: app.to_owned(),
+        plugin_id: manifest.plugin_id.clone(),
+        plugin_version: manifest.version.clone(),
+        manifest_digest: digest,
+        approved_operations: manifest.operation_ids(),
+        approved_permissions: manifest.permissions.iter().map(|p| p.id.clone()).collect(),
+        approved_data_scopes: manifest
+            .permissions
+            .iter()
+            .flat_map(|p| p.data_scopes.iter().cloned())
+            .collect::<BTreeSet<_>>(),
+        enabled: true,
+        revoked,
+        suspended: false,
+        valid_from_ms: now,
+        valid_until_ms: now + lease_ms,
+    };
+    let features: std::collections::BTreeMap<_, _> = manifest
+        .features
+        .iter()
+        .map(|feature| (feature.id.clone(), true))
+        .collect();
+    let binding = |grant: &AppPluginGrant| ProjectedBinding {
+        binding_id: grant.grant_id.clone(),
+        plugin_id: grant.plugin_id.clone(),
+        plugin_version: grant.plugin_version.clone(),
+        manifest_digest: grant.manifest_digest.clone(),
+        tenant_id: SMOKE_TENANT.into(),
+        revision: 1,
+        lifecycle: BindingLifecycle::Installed,
+        enabled: true,
+        configured: true,
+        owned: true,
+        suspended: false,
+        hold: false,
+        export_until_ms: None,
+        approved_operations: grant.approved_operations.clone(),
+        approved_permissions: grant.approved_permissions.clone(),
+        approved_data_scopes: grant.approved_data_scopes.clone(),
+        features: features.clone(),
+    };
+    let bindings = (!revoked).then(|| binding(&grant)).into_iter().collect();
     let snapshot = PluginProjection {
-        tenant_id: None, // This local Core-only control has no tenant directory.
+        tenant_id: Some(SMOKE_TENANT.into()),
         app_id: app.to_owned(),
         version,
         issued_at_ms: now,
         valid_until_ms: now + lease_ms,
         plugins: vec![ProjectedPlugin {
-            grant: AppPluginGrant {
-                grant_id: format!("dev-{}", manifest.plugin_id),
-                revision: version,
-                app_id: app.to_owned(),
-                plugin_id: manifest.plugin_id.clone(),
-                plugin_version: manifest.version.clone(),
-                manifest_digest: digest,
-                approved_operations: manifest.operation_ids(),
-                approved_permissions: manifest.permissions.iter().map(|p| p.id.clone()).collect(),
-                approved_data_scopes: manifest
-                    .permissions
-                    .iter()
-                    .flat_map(|p| p.data_scopes.iter().cloned())
-                    .collect::<BTreeSet<_>>(),
-                enabled: true,
-                revoked,
-                suspended: false,
-                valid_from_ms: now,
-                valid_until_ms: now + lease_ms,
-            },
+            grant,
             lifecycle: ProjectedLifecycle::Installed,
             export_until_ms: None,
-            features: Default::default(),
+            features,
             web_bundles: Vec::new(),
         }],
-        bindings: Vec::new(),
+        bindings,
     };
     // 核心收到后按同一份协议校验；这里先校验，错在本地就不必发出去。
     snapshot.validate(now)?;
@@ -286,7 +322,7 @@ async fn dispatch(options: &Options) -> Result<()> {
 mod tests {
     use super::*;
 
-    const MANIFEST: &str = include_str!("capability_link_preview.manifest.json");
+    const MANIFEST: &str = include_str!("../scripts/smoke_plugin_lifecycle.manifest.json");
 
     fn projection(version: u64, lease_ms: i64, revoked: bool) -> Projection<'static> {
         Projection {
@@ -302,17 +338,24 @@ mod tests {
         let now = chrono::Utc::now().timestamp_millis();
         let s = snapshot(&projection(3, 5_000, false), MANIFEST, now).unwrap();
         let plugin = &s.plugins[0];
-        assert!(plugin.grant.approved_operations.contains("link.preview.v1"));
+        assert!(
+            plugin
+                .grant
+                .approved_operations
+                .contains("example.echo.say")
+        );
         assert_eq!(
             plugin.grant.manifest_digest,
             digest_bytes(MANIFEST.as_bytes())
         );
         assert_eq!((s.version, plugin.grant.revision), (3, 3));
+        assert_eq!(s.bindings[0].binding_id, plugin.grant.grant_id);
         assert_eq!(s.valid_until_ms, now + 5_000);
         // 租约在投影本身里：到期以后同一份投影不再成立。
         assert!(s.validate(now + 5_000).is_err());
         let revoked = snapshot(&projection(4, 5_000, true), MANIFEST, now).unwrap();
         assert!(revoked.plugins[0].grant.revoked);
+        assert!(revoked.bindings.is_empty());
     }
 
     #[test]

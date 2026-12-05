@@ -1,0 +1,52 @@
+{
+  "manifestVersion": 1,
+  "pluginId": "flare-smoke-echo",
+  "version": "0.1.0",
+  "apiVersion": "1.0",
+  "displayName": "Lifecycle smoke echo",
+  "description": "Checks admission to a publisher-signed plugin release.",
+  "publisher": {
+    "publisherId": "flare-examples",
+    "displayName": "Flare IM examples"
+  },
+  "runtime": {
+    "kind": "grpc",
+    "service": "flare.capability.v1.ExtensionPluginService",
+    "protocol": "flare.capability.v1"
+  },
+  "capabilities": [
+    {
+      "id": "example.echo",
+      "operations": [
+        {
+          "id": "say",
+          "inputSchema": { "type": "object" },
+          "outputSchema": { "type": "object" },
+          "permissionIds": ["example.echo.invoke"],
+          "idempotent": true,
+          "timeoutMs": 1000
+        },
+        {
+          "id": "upper",
+          "inputSchema": { "type": "object" },
+          "outputSchema": { "type": "object" },
+          "permissionIds": ["example.echo.invoke"],
+          "idempotent": true,
+          "timeoutMs": 1000
+        }
+      ]
+    }
+  ],
+  "permissions": [
+    {
+      "id": "example.echo.invoke",
+      "description": "Invoke the smoke echo operations.",
+      "dataScopes": [],
+      "riskLevel": "low"
+    }
+  ],
+  "artifact": {
+    "digest": "sha256:0000000000000000000000000000000000000000000000000000000000000000",
+    "signatureRef": "plugin-smoke-publisher"
+  }
+}

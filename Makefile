@@ -52,7 +52,7 @@ check-dashboard-metrics:
 	bash scripts/check_dashboard_metrics.sh
 	PYTHONDONTWRITEBYTECODE=1 python3 -m unittest discover -s scripts -p 'test_check_dashboard_metrics.py'
 
-# 文档教人传的 --build-arg 必须在 Dockerfile 里声明；扫描整个多仓工作区，冻结仓除外。
+# 文档教人传的 --build-arg 必须在 Dockerfile 里声明；扫描本仓。
 check-dockerfile-build-args:
 	bash scripts/check_dockerfile_build_args.sh
 	PYTHONDONTWRITEBYTECODE=1 python3 -m unittest discover -s scripts -p 'test_check_dockerfile_build_args.py'

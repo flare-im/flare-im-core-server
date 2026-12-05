@@ -75,9 +75,8 @@ printf "Authorization: Bearer %s\n" "$TOKEN" |
 
 示例从本地开发启动器生成的交换凭据领取应用令牌。
 
-`capability_link_preview.rs` 是一个能力插件。核心只转发控制面授权过的插件调用（平台签名、
-带租约的投影），所以在开源栈上要和 `capability_dev_control.rs` 一起跑——它在本机扮演控制面。
-完整步骤就是 `scripts/smoke_plugin_lifecycle.sh`（说明见 `scripts/README.md`）。
+能力插件生命周期冒烟使用 Echo 宿主样例，覆盖签名包与部署登记、应用授权投影和调用票据验签。
+参见[冒烟步骤](../scripts/README.md#能力插件生命周期冒烟)。
 
 ---
 
