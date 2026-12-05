@@ -1,4 +1,4 @@
-"""check_dockerfile_build_args.sh 的回归测试：冻结仓整目录排除，其余照常拦截。
+"""验证构建参数门禁只检查本仓，并能拦截本仓缺少参数的构建镜像。
 
 每个用例在临时目录里搭一个最小的多仓布局，经 FLARE_DOCKERFILE_SCAN_ROOT 指给门禁，
 不读也不改真实工作区里的文件。
@@ -22,7 +22,6 @@ ENV RUST_MIN_STACK=16777216
 RUN cargo build --release
 """
 
-# 与冻结仓 flare-im-console/deploy/Dockerfile.api 同形：从源码编译，却一个参数都没声明。
 BAD = """FROM rust:1 AS build
 RUN cargo build --release
 """
@@ -49,34 +48,29 @@ class DockerfileBuildArgsGateTest(unittest.TestCase):
             ["bash", str(SCRIPT)], env=env, capture_output=True, text=True, timeout=60
         )
 
-    def test_frozen_console_repo_is_not_scanned(self):
-        self.write("flare-im-core-server/deploy/Dockerfile", GOOD)
-        self.write("flare-im-console/deploy/Dockerfile.api", BAD)
-        result = self.run_gate()
+    def test_default_root_ignores_sibling_repos(self):
+        script = self.tmp / "core/scripts/check_dockerfile_build_args.sh"
+        script.parent.mkdir(parents=True)
+        shutil.copyfile(SCRIPT, script)
+        self.write("core/deploy/Dockerfile", GOOD)
+        self.write("sibling/deploy/Dockerfile", BAD)
+        result = subprocess.run(
+            ["bash", str(script)], cwd=self.tmp,
+            env={k: v for k, v in os.environ.items() if k != "FLARE_DOCKERFILE_SCAN_ROOT"},
+            capture_output=True, text=True, timeout=60,
+        )
         self.assertEqual(result.returncode, 0, result.stderr)
         self.assertIn("1 个源码构建 Dockerfile", result.stdout)
-        self.assertIn("1 个 Dockerfile 属已冻结仓", result.stdout)
 
-    def test_other_repo_missing_args_still_fails(self):
-        self.write("flare-im-console/deploy/Dockerfile.api", BAD)
-        self.write("flare-im-server/deploy/Dockerfile", BAD)
+    def test_nested_build_is_checked(self):
+        self.write("vendor/nested/Dockerfile", BAD)
         result = self.run_gate()
         self.assertEqual(result.returncode, 1)
-        self.assertIn("flare-im-server/deploy/Dockerfile", result.stderr)
-        self.assertNotIn("flare-im-console", result.stderr)
-
-    def test_exclusion_is_exact_top_level_name(self):
-        # 同名前缀的新仓、更深层的同名目录都不属于冻结仓，必须照常拦截。
-        self.write("flare-im-console-next/Dockerfile", BAD)
-        self.write("flare-im-server/vendor/flare-im-console/Dockerfile", BAD)
-        result = self.run_gate()
-        self.assertEqual(result.returncode, 1)
-        self.assertIn("flare-im-console-next/Dockerfile", result.stderr)
-        self.assertIn("flare-im-server/vendor/flare-im-console/Dockerfile", result.stderr)
+        self.assertIn("vendor/nested/Dockerfile", result.stderr)
 
     def test_each_missing_item_is_named(self):
         self.write(
-            "flare-im-deploy/Dockerfile.bundle",
+            "deploy/Dockerfile.bundle",
             GOOD.replace("ARG CARGO_BUILD_JOBS\n", "").replace(
                 "ENV RUST_MIN_STACK=16777216\n", ""
             ),
@@ -86,14 +80,14 @@ class DockerfileBuildArgsGateTest(unittest.TestCase):
         self.assertIn("缺少 CARGO_BUILD_JOBS, RUST_MIN_STACK", result.stderr)
 
     def test_runtime_only_and_build_dirs_are_skipped(self):
-        self.write("flare-im-server/deploy/Dockerfile.runtime", RUNTIME_ONLY)
-        self.write("flare-im-core-server/target/debug/Dockerfile", BAD)
-        self.write("flare-im-core-server/deploy/Dockerfile", GOOD)
+        self.write("deploy/Dockerfile.runtime", RUNTIME_ONLY)
+        self.write("target/debug/Dockerfile", BAD)
+        self.write("deploy/Dockerfile", GOOD)
         result = self.run_gate()
         self.assertEqual(result.returncode, 0, result.stderr)
         self.assertIn("1 个源码构建 Dockerfile", result.stdout)
 
-    def test_real_workspace_layout_passes(self):
+    def test_real_core_repo_passes(self):
         result = subprocess.run(
             ["bash", str(SCRIPT)],
             env={k: v for k, v in os.environ.items() if k != "FLARE_DOCKERFILE_SCAN_ROOT"},
