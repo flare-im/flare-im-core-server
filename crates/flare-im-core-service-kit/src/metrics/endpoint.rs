@@ -145,10 +145,10 @@ pub async fn serve_prometheus_metrics(
         return Ok(());
     }
 
-    let path = normalize_metrics_path(config.path);
-    let app = Router::new().route(&path, get(metrics_handler));
     let listener = config.bind_private().await?;
     let address = listener.local_addr()?;
+    let path = normalize_metrics_path(config.path);
+    let app = Router::new().route(&path, get(metrics_handler));
 
     tracing::info!(
         %address,
@@ -260,12 +260,12 @@ pub(super) async fn serve_metrics_and_readiness<D>(
 where
     D: std::future::Future<Output = ()> + Send + 'static,
 {
+    let listener = config.bind_private().await?;
+    let address = listener.local_addr()?;
     let path = normalize_metrics_path(config.path);
     let app = Router::new()
         .route(&path, get(metrics_handler))
         .merge(crate::health::readyz_router(readiness.clone()));
-    let listener = config.bind_private().await?;
-    let address = listener.local_addr()?;
 
     tracing::info!(
         %address,
