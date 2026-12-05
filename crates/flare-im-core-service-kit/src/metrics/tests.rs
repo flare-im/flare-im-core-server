@@ -293,6 +293,23 @@ fn app_label_switch_aggregates_apps() {
 }
 
 #[tokio::test]
+async fn exporter_rejects_public_and_zero_port_listeners() {
+    for (host, port) in [("8.8.8.8", 9901), ("2001:4860::1", 9901), ("::", 0)] {
+        let (_shutdown, receiver) = oneshot::channel();
+        let error = serve_prometheus_metrics(MetricsEndpointConfig::new(host, port), receiver)
+            .await
+            .unwrap_err();
+        assert!(error.to_string().contains("private-network"), "{error}");
+    }
+    assert_eq!(
+        MetricsEndpointConfig::new("fd12::1", 9901)
+            .socket_addr()
+            .unwrap(),
+        "[fd12::1]:9901".parse().unwrap()
+    );
+}
+
+#[tokio::test]
 async fn attached_endpoint_serves_identity_metrics_and_stops_on_shutdown() {
     let listener = std::net::TcpListener::bind("127.0.0.1:0").expect("bind probe");
     let port = listener.local_addr().expect("probe addr").port();

@@ -1,6 +1,8 @@
 //! 指标端点：路径配置、各注册表的 Prometheus 文本编码、HTTP 服务与就绪探针。
 
 use super::*;
+use axum::serve::Listener;
+use flare_im_server_runtime_gateway::metrics::{ExporterConfig, PrivateMetricsListener};
 
 /// Prometheus 指标 HTTP 出口配置。
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -36,7 +38,19 @@ impl MetricsEndpointConfig {
     }
 
     pub fn socket_addr(&self) -> std::result::Result<SocketAddr, std::net::AddrParseError> {
-        format!("{}:{}", self.address, self.port).parse()
+        let ip = self
+            .address
+            .strip_prefix('[')
+            .and_then(|address| address.strip_suffix(']'))
+            .unwrap_or(&self.address)
+            .parse::<std::net::IpAddr>()?;
+        Ok(SocketAddr::new(ip, self.port))
+    }
+
+    async fn bind_private(&self) -> anyhow::Result<PrivateMetricsListener> {
+        ExporterConfig::new(self.socket_addr()?)?
+            .bind_private()
+            .await
     }
 
     /// 私有段的 `metrics`；不写则关闭。
@@ -121,7 +135,7 @@ pub(super) async fn metrics_handler() -> Response {
     }
 }
 
-/// 启动轻量 Prometheus `/metrics` HTTP 出口。
+/// 启动 private-network Prometheus `/metrics` HTTP 出口。
 pub async fn serve_prometheus_metrics(
     config: MetricsEndpointConfig,
     shutdown_rx: oneshot::Receiver<()>,
@@ -131,15 +145,15 @@ pub async fn serve_prometheus_metrics(
         return Ok(());
     }
 
-    let address = config.socket_addr()?;
     let path = normalize_metrics_path(config.path);
     let app = Router::new().route(&path, get(metrics_handler));
-    let listener = TcpListener::bind(address).await?;
+    let listener = config.bind_private().await?;
+    let address = listener.local_addr()?;
 
     tracing::info!(
         %address,
         path = %path,
-        "Prometheus metrics endpoint listening"
+        "Private-network Prometheus metrics endpoint listening"
     );
 
     axum::serve(listener, app)
@@ -246,17 +260,17 @@ pub(super) async fn serve_metrics_and_readiness<D>(
 where
     D: std::future::Future<Output = ()> + Send + 'static,
 {
-    let address = config.socket_addr()?;
     let path = normalize_metrics_path(config.path);
     let app = Router::new()
         .route(&path, get(metrics_handler))
         .merge(crate::health::readyz_router(readiness.clone()));
-    let listener = TcpListener::bind(address).await?;
+    let listener = config.bind_private().await?;
+    let address = listener.local_addr()?;
 
     tracing::info!(
         %address,
         path = %path,
-        "Prometheus metrics and /readyz endpoint listening"
+        "Private-network Prometheus metrics and /readyz endpoint listening"
     );
 
     axum::serve(listener, app)
