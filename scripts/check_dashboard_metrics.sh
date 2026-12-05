@@ -143,6 +143,10 @@ CONSTRUCTOR = re.compile(
     r"\b(?:(?P<kind>HistogramOpts|Opts|IntCounter|IntGauge|UIntCounter|UIntGauge|Counter|Gauge)::new"
     r"|(?P<macro>register_\w+|histogram_opts|opts)!)\(\s*\"(?P<name>[a-zA-Z_:][a-zA-Z0-9_:]*)\""
 )
+KIT_CONSTRUCTOR = re.compile(
+    r'\bregistered_(?:counter_vec|counter|gauge)\(\s*"(?P<name>[a-zA-Z_:][a-zA-Z0-9_:]*)"'
+)
+service_kit = root / "crates/flare-im-core-service-kit"
 LABEL_ARRAY = re.compile(r"&\[\s*((?:\"[^\"]*\"\s*,?\s*)*)\]")
 RUST_STRING = re.compile(r'"(?:[^"\\]|\\.)*"')
 REGISTERS = re.compile(r"\bregister\s*\(|\bregister_\w+!\s*\(")
@@ -166,7 +170,11 @@ for repo, base in source_roots:
         if not REGISTERS.search(text):
             continue
         via_default = "default_registry()" in text
-        for m in CONSTRUCTOR.finditer(text):
+        constructors = list(CONSTRUCTOR.finditer(text))
+        # These three kit helpers register the metric directly in REGISTRY.
+        if path == service_kit / "src/metrics/mod.rs":
+            constructors.extend(KIT_CONSTRUCTOR.finditer(text))
+        for m in constructors:
             window = text[m.end():m.end() + 800]
             # 找构造语句的结尾时要屏蔽字符串：help 文本里的分号（"identity; value is always 1"）
             # 曾让标签数组被截掉，flare_service_info 被当成无标签指标。
@@ -175,8 +183,9 @@ for repo, base in source_roots:
                        if pos >= 0] or [len(window)])
             labels_match = LABEL_ARRAY.search(window[:cut])
             labels = set(re.findall(r"\"([^\"]*)\"", labels_match.group(1))) if labels_match else set()
-            macro = m.group("macro") or ""
-            is_histogram = m.group("kind") == "HistogramOpts" or "histogram" in macro
+            groups = m.groupdict()
+            macro = groups.get("macro") or ""
+            is_histogram = groups.get("kind") == "HistogramOpts" or "histogram" in macro
             origin = f"{repo}/{path.relative_to(base)}"
             registered.setdefault(
                 m.group("name"),
@@ -184,10 +193,9 @@ for repo, base in source_roots:
             )
 
 # 默认注册表只有在 service-kit 合并它时才有出口；进程指标也来自那里（prometheus 的 process 特性，仅 Linux）。
-service_kit = root / "crates/flare-im-core-service-kit"
 kit_manifest = (service_kit / "Cargo.toml").read_text()
-kit_metrics = strip_test_modules(strip_comments((service_kit / "src/metrics/mod.rs").read_text()))
-merges_default_registry = "prometheus::default_registry()" in kit_metrics
+kit_endpoint = strip_test_modules(strip_comments((service_kit / "src/metrics/endpoint.rs").read_text()))
+merges_default_registry = re.search(r"\bprometheus::default_registry\(\)\s*\.gather\(\)", kit_endpoint)
 process_feature = re.search(r"^prometheus\s*=\s*\{[^}]*features\s*=\s*\[[^\]]*\"process\"", kit_manifest, re.M)
 unexported = set()
 if not merges_default_registry:

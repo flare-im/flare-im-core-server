@@ -91,6 +91,10 @@ class DashboardMetricsGateTest(unittest.TestCase):
         self.add_alert('sum(rate(mq_process_ack_total{action=~"nack|term"}[5m])) > 5')
         self.assert_rejected(self.run_gate(), "mq_process_ack_total 没有标签 action")
 
+    def test_registered_counter_helper_keeps_its_labels(self):
+        self.add_panel_query('sum(rate(push_failure_total{unknown_label="x"}[5m]))')
+        self.assert_rejected(self.run_gate(), "push_failure_total 没有标签 unknown_label")
+
     def test_grouping_label_missing_from_all_metrics_is_rejected(self):
         self.add_panel_query(
             "histogram_quantile(0.99, sum by (le, app_id) "
