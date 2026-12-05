@@ -2,6 +2,7 @@
 
 use super::*;
 use axum::serve::Listener;
+use flare_im_server_runtime::error::{ErrorCode, FlareError, Result};
 use flare_im_server_runtime_gateway::metrics::{ExporterConfig, PrivateMetricsListener};
 
 /// Prometheus 指标 HTTP 出口配置。
@@ -47,10 +48,20 @@ impl MetricsEndpointConfig {
         Ok(SocketAddr::new(ip, self.port))
     }
 
-    async fn bind_private(&self) -> anyhow::Result<PrivateMetricsListener> {
-        ExporterConfig::new(self.socket_addr()?)?
+    async fn bind_private(&self) -> Result<PrivateMetricsListener> {
+        let address = self.socket_addr().map_err(|_| {
+            FlareError::localized(
+                ErrorCode::ConfigurationError,
+                "invalid private-network metrics address",
+            )
+        })?;
+        let config = ExporterConfig::new(address).map_err(|error| {
+            FlareError::localized(ErrorCode::ConfigurationError, error.to_string())
+        })?;
+        config
             .bind_private()
             .await
+            .map_err(|error| FlareError::system(error.to_string()))
     }
 
     /// 私有段的 `metrics`；不写则关闭。
