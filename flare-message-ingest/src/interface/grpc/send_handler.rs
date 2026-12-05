@@ -60,9 +60,13 @@ impl MessageSendGrpcHandler {
         &self,
         request: &Request<T>,
     ) -> Result<flare_im_server_runtime::context::Ctx, Status> {
-        if let Some(ctx) = request.extensions().get::<flare_im_server_runtime::context::Ctx>()
-            && ctx.get_data::<flare_im_server_runtime::VerifiedContext>()
-                .and_then(flare_im_server_runtime::VerifiedContext::claims).is_some()
+        if let Some(ctx) = request
+            .extensions()
+            .get::<flare_im_server_runtime::context::Ctx>()
+            && ctx
+                .get_data::<flare_im_server_runtime::VerifiedContext>()
+                .and_then(flare_im_server_runtime::VerifiedContext::claims)
+                .is_some()
         {
             return Ok(ctx.clone());
         }

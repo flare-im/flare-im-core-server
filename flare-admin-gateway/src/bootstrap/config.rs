@@ -24,7 +24,6 @@ pub struct AdminGatewaySection {
     #[serde(default)]
     pub issuers: Vec<StaffIssuerConfig>,
     pub rpc_signing_key: Option<Secret>,
-
 }
 
 #[derive(Debug, Deserialize)]
@@ -47,7 +46,10 @@ impl Validate for AdminGatewaySection {
         validate_max_body_size(self.max_body_size, out);
         out.nested("grpc", &self.grpc, cx);
         if self.rpc_signing_key.is_none() {
-            out.push("rpc_signing_key", "required to sign downstream RPC contexts");
+            out.push(
+                "rpc_signing_key",
+                "required to sign downstream RPC contexts",
+            );
         }
         if self.issuers.is_empty() {
             out.push("issuers", "at least one HTTP signer is required");

@@ -13,8 +13,10 @@ use crate::domain::{
 use ed25519_dalek::SigningKey;
 use ed25519_dalek::pkcs8::{EncodePrivateKey, EncodePublicKey};
 use flare_grpc_proto::media::media_service_client::MediaServiceClient;
-use flare_grpc_proto::media::{AdminCleanupAssetsRequest, GetFileInfoRequest, UploadFileMetadata,
-    media_inventory_admin_service_client::MediaInventoryAdminServiceClient};
+use flare_grpc_proto::media::{
+    AdminCleanupAssetsRequest, GetFileInfoRequest, UploadFileMetadata,
+    media_inventory_admin_service_client::MediaInventoryAdminServiceClient,
+};
 use flare_im_core_service_kit::clients::{MediaCaller, MediaServiceClientWrapper};
 use flare_im_server_runtime::context::Context;
 use flare_im_server_runtime::{
@@ -34,14 +36,12 @@ fn keys(seed: u8) -> (SignedContextSigner, SignedContextVerifier) {
         .verifying_key()
         .to_public_key_pem(Default::default())
         .unwrap();
-    (
-        SignedContextSigner::from_private_key(&private).unwrap(),
-        {
-            let mut keys = flare_im_server_runtime::KeySet::single(&public).unwrap();
-            keys.insert(flare_im_server_runtime::auth::kid::ADMIN_GATEWAY, &public).unwrap();
-            SignedContextVerifier::from_key_set(keys)
-        },
-    )
+    (SignedContextSigner::from_private_key(&private).unwrap(), {
+        let mut keys = flare_im_server_runtime::KeySet::single(&public).unwrap();
+        keys.insert(flare_im_server_runtime::auth::kid::ADMIN_GATEWAY, &public)
+            .unwrap();
+        SignedContextVerifier::from_key_set(keys)
+    })
 }
 
 struct Harness {
@@ -88,9 +88,12 @@ async fn serve_with(
     );
     let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
     let address = listener.local_addr().unwrap();
-    let inventory = crate::interface::grpc::authenticated_inventory_service(handler.clone(), verifier.clone()).unwrap();
+    let inventory =
+        crate::interface::grpc::authenticated_inventory_service(handler.clone(), verifier.clone())
+            .unwrap();
     tokio::spawn(
-        tonic::transport::Server::builder().add_service(inventory)
+        tonic::transport::Server::builder()
+            .add_service(inventory)
             .add_service(authenticated_media_service(handler, verifier))
             .serve_with_incoming(tonic::transport::server::TcpIncoming::from(listener)),
     );
@@ -397,7 +400,10 @@ async fn orphan_cleanup_requires_exact_signed_staff_permission_and_stays_in_its_
 
 fn management_request<T>(body: T, signed: Option<&str>, app: &str, user: &str) -> Request<T> {
     let mut request = raw(body, signed, app, user);
-    request.metadata_mut().insert("idempotency-key", uuid::Uuid::new_v4().to_string().parse().unwrap());
+    request.metadata_mut().insert(
+        "idempotency-key",
+        uuid::Uuid::new_v4().to_string().parse().unwrap(),
+    );
     request
 }
 
@@ -408,7 +414,8 @@ fn staff_token(signer: &SignedContextSigner, app: &str, permission: &str) -> Str
         .unwrap()
         .sign(
             &SignedContextIdentity::new(SignedActorType::Staff, "admin", app, "staff-test")
-                .with_staff_grant(None, Some(permission.into()), 1).with_reason("management test"),
+                .with_staff_grant(None, Some(permission.into()), 1)
+                .with_reason("management test"),
         )
         .unwrap()
 }

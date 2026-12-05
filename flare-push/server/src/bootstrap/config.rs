@@ -483,9 +483,9 @@ mod test_support {
                 event_provenance_mode: None,
                 internal_ctx_private_key: None,
                 internal_ctx_public_key: None,
-            registry: toml::Value::Table(Default::default())
-                .try_into()
-                .expect("static registry"),
+                registry: toml::Value::Table(Default::default())
+                    .try_into()
+                    .expect("static registry"),
             }
         }
     }

@@ -37,12 +37,18 @@ impl MediaService {
         mime_type: &str,
         file_size: i64,
     ) -> Result<DirectUploadSessionState> {
-        self.initiate_admin_image(ctx, purpose, file_name, mime_type, file_size, None).await
+        self.initiate_admin_image(ctx, purpose, file_name, mime_type, file_size, None)
+            .await
     }
 
     pub(super) async fn initiate_admin_image(
-        &self, ctx: &Context, purpose: MediaPurpose, file_name: &str, mime_type: &str,
-        file_size: i64, command: Option<&crate::domain::StaffMediaCommand>,
+        &self,
+        ctx: &Context,
+        purpose: MediaPurpose,
+        file_name: &str,
+        mime_type: &str,
+        file_size: i64,
+        command: Option<&crate::domain::StaffMediaCommand>,
     ) -> Result<DirectUploadSessionState> {
         let policy = self.admin_upload_policy(ctx, purpose)?;
         if self.metadata_store.is_none() {

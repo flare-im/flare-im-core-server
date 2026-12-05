@@ -33,12 +33,11 @@ use flare_grpc_proto::signaling::online::*;
 use flare_im_core_service_kit::staff_context::{
     VerifiedStaff, require_staff_any, required_internal_context_verifier,
 };
-use flare_im_server_runtime::auth::management::permission::{
-    APP_KICK, APP_READ, CAPABILITIES_READ, CAPABILITIES_WRITE, CONVERSATIONS_READ,
-    PLUGINS_READ, PLUGINS_WRITE, USERS_KICK,
-    USERS_READ,
-};
 use flare_im_server_runtime::auth::kid;
+use flare_im_server_runtime::auth::management::permission::{
+    APP_KICK, APP_READ, CAPABILITIES_READ, CAPABILITIES_WRITE, CONVERSATIONS_READ, PLUGINS_READ,
+    PLUGINS_WRITE, USERS_KICK, USERS_READ,
+};
 use flare_im_server_runtime::{
     SignedActorType, SignedContextIdentity, SignedContextSigner, SignedContextVerifier,
 };
@@ -323,15 +322,19 @@ impl PushAdminService for Fakes {
         let summary = format!(
             "user_id={user_id} message_id={} limit={}",
             r.message_id.as_deref().unwrap_or("-"),
-            r.limit.map_or_else(|| "-".to_owned(), |limit| limit.to_string())
+            r.limit
+                .map_or_else(|| "-".to_owned(), |limit| limit.to_string())
         );
-        self.recorder.record("AdminQueryPushTrace", &request, summary);
+        self.recorder
+            .record("AdminQueryPushTrace", &request, summary);
         let staff = require_staff_any(&request, &self.rpc_verifier, &[USERS_READ])?;
         if r.limit == Some(0) {
             return Err(Status::invalid_argument("limit must be at least 1"));
         }
         flare_im_core_service_kit::staff_context::audit_management_read(
-            &staff, "users.push_traces", &user_id,
+            &staff,
+            "users.push_traces",
+            &user_id,
         );
         if let Some(status) = downstream_failure(&user_id) {
             return Err(status);
@@ -367,7 +370,10 @@ impl PushAdminService for Fakes {
         } else {
             Vec::new()
         };
-        Ok(GrpcResponse::new(AdminQueryPushTraceResponse { user_id, traces }))
+        Ok(GrpcResponse::new(AdminQueryPushTraceResponse {
+            user_id,
+            traces,
+        }))
     }
 }
 
@@ -379,7 +385,9 @@ fn admin_device(device: DeviceInfo) -> AdminDevice {
         os_version: device.os_version,
         priority: "high".into(),
         token_version: device.token_version.to_string(),
-        last_active_at: device.last_active_time.map(|ts| ts.seconds * 1000 + i64::from(ts.nanos) / 1_000_000),
+        last_active_at: device
+            .last_active_time
+            .map(|ts| ts.seconds * 1000 + i64::from(ts.nanos) / 1_000_000),
         gateway_id: device.gateway_id,
         server_id: device.server_id,
     }
@@ -388,12 +396,21 @@ fn admin_device(device: DeviceInfo) -> AdminDevice {
 #[tonic::async_trait]
 impl OnlineAdminService for Fakes {
     async fn admin_list_user_devices(
-        &self, request: GrpcRequest<AdminListUserDevicesRequest>,
+        &self,
+        request: GrpcRequest<AdminListUserDevicesRequest>,
     ) -> Result<GrpcResponse<AdminUserDevices>, Status> {
         let staff = require_staff_any(&request, &self.rpc_verifier, &[USERS_READ])?;
         let user_id = request.get_ref().user_id.clone();
-        self.recorder.record("AdminListUserDevices", &request, format!("user_id={user_id}"));
-        flare_im_core_service_kit::staff_context::audit_management_read(&staff, "users.devices", &user_id);
+        self.recorder.record(
+            "AdminListUserDevices",
+            &request,
+            format!("user_id={user_id}"),
+        );
+        flare_im_core_service_kit::staff_context::audit_management_read(
+            &staff,
+            "users.devices",
+            &user_id,
+        );
         if let Some(status) = downstream_failure(&user_id) {
             return Err(status);
         }
@@ -404,44 +421,76 @@ impl OnlineAdminService for Fakes {
     }
 
     async fn admin_get_user_presence(
-        &self, request: GrpcRequest<AdminGetUserPresenceRequest>,
+        &self,
+        request: GrpcRequest<AdminGetUserPresenceRequest>,
     ) -> Result<GrpcResponse<AdminUserPresence>, Status> {
         let staff = require_staff_any(&request, &self.rpc_verifier, &[USERS_READ])?;
         let user_id = request.get_ref().user_id.clone();
-        self.recorder.record("AdminGetUserPresence", &request, format!("user_id={user_id}"));
-        flare_im_core_service_kit::staff_context::audit_management_read(&staff, "users.presence", &user_id);
+        self.recorder.record(
+            "AdminGetUserPresence",
+            &request,
+            format!("user_id={user_id}"),
+        );
+        flare_im_core_service_kit::staff_context::audit_management_read(
+            &staff,
+            "users.presence",
+            &user_id,
+        );
         let online = user_id == "u1";
         Ok(GrpcResponse::new(AdminUserPresence {
             user_id,
             online: Some(online),
-            devices: online.then(|| admin_device(device("d1"))).into_iter().collect(),
+            devices: online
+                .then(|| admin_device(device("d1")))
+                .into_iter()
+                .collect(),
             last_seen_at: online.then_some(1_700_000_000_000),
         }))
     }
 
     async fn admin_kick_user(
-        &self, request: GrpcRequest<AdminKickUserRequest>,
+        &self,
+        request: GrpcRequest<AdminKickUserRequest>,
     ) -> Result<GrpcResponse<AdminUserKickResult>, Status> {
         let staff = require_staff_any(&request, &self.rpc_verifier, &[USERS_KICK])?;
         let user = &request.get_ref().user_id;
-        self.recorder.record("AdminKickUser", &request, format!("user_id={user} reason={}", staff.reason.as_deref().unwrap_or_default()));
+        self.recorder.record(
+            "AdminKickUser",
+            &request,
+            format!(
+                "user_id={user} reason={}",
+                staff.reason.as_deref().unwrap_or_default()
+            ),
+        );
         if user == "u-foreign" {
             return Err(Status::permission_denied("foreign test session"));
         }
         Ok(GrpcResponse::new(AdminUserKickResult {
             user_id: user.clone(),
-            kicked: if user == "u1" { vec!["d1".into()] } else { Vec::new() },
+            kicked: if user == "u1" {
+                vec!["d1".into()]
+            } else {
+                Vec::new()
+            },
             already_offline: Vec::new(),
         }))
     }
 
     async fn admin_kick_device(
-        &self, request: GrpcRequest<AdminKickDeviceRequest>,
+        &self,
+        request: GrpcRequest<AdminKickDeviceRequest>,
     ) -> Result<GrpcResponse<AdminDeviceKickResult>, Status> {
         let staff = require_staff_any(&request, &self.rpc_verifier, &[USERS_KICK])?;
         let r = request.get_ref();
         let reason = staff.reason.as_deref().unwrap_or_default();
-        self.recorder.record("AdminKickDevice", &request, format!("user_id={} device_id={} reason={reason}", r.user_id, r.device_id));
+        self.recorder.record(
+            "AdminKickDevice",
+            &request,
+            format!(
+                "user_id={} device_id={} reason={reason}",
+                r.user_id, r.device_id
+            ),
+        );
         tracing::info!(target: "admin_audit", access = "write", route = "devices.kick", actor_id = %staff.actor_id, app_id = %staff.app_id, request_id = %staff.request_id, target = %format!("{}/{}", r.user_id, r.device_id), audit_reason = %reason, idempotency_key = request.metadata().get("idempotency-key").unwrap().to_str().unwrap(), "test kick");
         if let Some(status) = downstream_failure(&r.device_id) {
             return Err(status);
@@ -454,12 +503,23 @@ impl OnlineAdminService for Fakes {
     }
 
     async fn admin_kick_app(
-        &self, request: GrpcRequest<AdminKickAppRequest>,
+        &self,
+        request: GrpcRequest<AdminKickAppRequest>,
     ) -> Result<GrpcResponse<AdminAppKickResult>, Status> {
         let staff = require_staff_any(&request, &self.rpc_verifier, &[APP_KICK])?;
         let app = staff.app_id;
-        self.recorder.record("AdminKickApp", &request, format!("app_id={app} reason={}", staff.reason.as_deref().unwrap_or_default()));
-        Ok(GrpcResponse::new(AdminAppKickResult { app_id: app, kicked: 3 }))
+        self.recorder.record(
+            "AdminKickApp",
+            &request,
+            format!(
+                "app_id={app} reason={}",
+                staff.reason.as_deref().unwrap_or_default()
+            ),
+        );
+        Ok(GrpcResponse::new(AdminAppKickResult {
+            app_id: app,
+            kicked: 3,
+        }))
     }
 }
 
@@ -505,8 +565,8 @@ impl CapabilityAdminService for Fakes {
                 max_users: 100,
                 max_groups: 10,
                 max_group_members: 500,
-                    send_qps: 20,
-                    sync_pull_qps: 40,
+                send_qps: 20,
+                sync_pull_qps: 40,
                 max_online_devices_per_user: 3,
             }),
             settings_json: r#"{"locale":"zh-CN"}"#.to_string(),
@@ -541,39 +601,71 @@ impl CapabilityAdminService for Fakes {
     }
 
     async fn set_app_capability_switch(
-        &self, request: GrpcRequest<AdminCapabilitySwitchRequest>,
+        &self,
+        request: GrpcRequest<AdminCapabilitySwitchRequest>,
     ) -> Result<GrpcResponse<AdminCapabilitySwitchResult>, Status> {
         let staff = require_staff_any(&request, &self.rpc_verifier, &[CAPABILITIES_WRITE])?;
         let r = request.get_ref();
-        let enabled = r.enabled.ok_or_else(|| Status::invalid_argument("enabled required"))?;
+        let enabled = r
+            .enabled
+            .ok_or_else(|| Status::invalid_argument("enabled required"))?;
         let app = staff.app_id;
-        self.recorder.record("SetAppCapabilitySwitch", &request,
-            format!("app_id={app} capability_id={} enabled={enabled}", r.capability_id));
+        self.recorder.record(
+            "SetAppCapabilitySwitch",
+            &request,
+            format!(
+                "app_id={app} capability_id={} enabled={enabled}",
+                r.capability_id
+            ),
+        );
         if let Some(status) = downstream_failure(&r.capability_id) {
             return Err(status);
         }
         tracing::info!(target: "admin_audit", access = "write", route = "capabilities.app.switch", actor_id = %staff.actor_id, app_id = %app, request_id = %staff.request_id, target = %r.capability_id, audit_reason = %staff.reason.as_deref().unwrap_or_default(), "test switch");
         Ok(GrpcResponse::new(AdminCapabilitySwitchResult {
-            app_id: app, capability_id: r.capability_id.clone(), enabled: Some(enabled),
+            app_id: app,
+            capability_id: r.capability_id.clone(),
+            enabled: Some(enabled),
             message: "app capability switch updated".into(),
         }))
     }
 
     async fn list_registered_plugins(
-        &self, request: GrpcRequest<AdminPluginListRequest>,
+        &self,
+        request: GrpcRequest<AdminPluginListRequest>,
     ) -> Result<GrpcResponse<AdminPluginList>, Status> {
         let staff = require_staff_any(&request, &self.rpc_verifier, &[PLUGINS_READ])?;
         let app = staff.app_id;
-        self.recorder.record("ListRegisteredPlugins", &request,
-            format!("app_id={app} capability_id={}", request.get_ref().capability_id.as_deref().unwrap_or_default()));
-        let plugins = ["plugin-a", "plugin-b"].into_iter().map(|plugin_id| AdminPluginInstance {
-            plugin_id: plugin_id.into(), capability_id: "example.poll".into(),
-            grpc_authority: "discovery://flare-poll".into(),
-            plugin_version: "1.2.0".into(), api_version: "v2".into(),
-            manifest_sha256: "ab".repeat(32), declared_operations: vec!["example.poll".into()],
-            unverified: Some(false), labels: Default::default(),
-        }).collect();
-        Ok(GrpcResponse::new(AdminPluginList { app_id: app, plugins }))
+        self.recorder.record(
+            "ListRegisteredPlugins",
+            &request,
+            format!(
+                "app_id={app} capability_id={}",
+                request
+                    .get_ref()
+                    .capability_id
+                    .as_deref()
+                    .unwrap_or_default()
+            ),
+        );
+        let plugins = ["plugin-a", "plugin-b"]
+            .into_iter()
+            .map(|plugin_id| AdminPluginInstance {
+                plugin_id: plugin_id.into(),
+                capability_id: "example.poll".into(),
+                grpc_authority: "discovery://flare-poll".into(),
+                plugin_version: "1.2.0".into(),
+                api_version: "v2".into(),
+                manifest_sha256: "ab".repeat(32),
+                declared_operations: vec!["example.poll".into()],
+                unverified: Some(false),
+                labels: Default::default(),
+            })
+            .collect();
+        Ok(GrpcResponse::new(AdminPluginList {
+            app_id: app,
+            plugins,
+        }))
     }
 }
 
@@ -694,8 +786,15 @@ impl Gateway {
         self.conversation_token(method, path, app, &permission)
     }
 
-    pub fn conversation_token(&self, method: &str, path: &str, app: &str, permission: &str) -> String {
-        self.http.sign(&Self::identity(EMPLOYEE, app, permission), method, path)
+    pub fn conversation_token(
+        &self,
+        method: &str,
+        path: &str,
+        app: &str,
+        permission: &str,
+    ) -> String {
+        self.http
+            .sign(&Self::identity(EMPLOYEE, app, permission), method, path)
     }
 
     /// A Staff context signed with the hook key: valid signature, wrong component.

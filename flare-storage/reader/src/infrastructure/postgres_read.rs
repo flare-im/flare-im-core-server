@@ -998,7 +998,8 @@ impl MessageStorage for PgMessageStorage {
             return Err(flare_im_server_runtime::error::ErrorBuilder::new(
                 flare_im_server_runtime::error::ErrorCode::HttpConflict,
                 "idempotency key reused with different export filters",
-            ).build_error());
+            )
+            .build_error());
         }
 
         Ok(draft.task_id)

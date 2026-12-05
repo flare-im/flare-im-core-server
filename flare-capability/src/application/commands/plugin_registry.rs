@@ -54,12 +54,27 @@ impl PluginRegistryCommands {
         .map_err(|_| PluginRegistryError::Unavailable)?
     }
 
-    pub async fn prepare_package(&self, reference: &PackageReference) -> Result<PackageUpload, PackageError> {
-        self.staging.as_ref().ok_or(PackageError::Disabled)?.prepare(reference).await
+    pub async fn prepare_package(
+        &self,
+        reference: &PackageReference,
+    ) -> Result<PackageUpload, PackageError> {
+        self.staging
+            .as_ref()
+            .ok_or(PackageError::Disabled)?
+            .prepare(reference)
+            .await
     }
 
-    async fn open_staged(&self, reference: &PackageReference) -> Result<NewPluginVersion, PackageError> {
-        let bytes = self.staging.as_ref().ok_or(PackageError::Disabled)?.read(reference).await?;
+    async fn open_staged(
+        &self,
+        reference: &PackageReference,
+    ) -> Result<NewPluginVersion, PackageError> {
+        let bytes = self
+            .staging
+            .as_ref()
+            .ok_or(PackageError::Disabled)?
+            .read(reference)
+            .await?;
         use sha2::{Digest, Sha256};
         if bytes.len() != reference.size_bytes() as usize
             || hex::encode(Sha256::digest(&bytes)) != reference.sha256()
@@ -69,7 +84,10 @@ impl PluginRegistryCommands {
         self.open(bytes).await.map_err(PackageError::Registry)
     }
 
-    pub async fn verify_package(&self, reference: &PackageReference) -> Result<PluginVersionDetail, PackageError> {
+    pub async fn verify_package(
+        &self,
+        reference: &PackageReference,
+    ) -> Result<PluginVersionDetail, PackageError> {
         Ok(self.open_staged(reference).await?.preview())
     }
 
@@ -81,13 +99,19 @@ impl PluginRegistryCommands {
         if self.staging.is_none() {
             return Err(PackageError::Disabled);
         }
-        if let Some(receipt) = self.repository.package_registration_receipt(reference, evidence)
-            .await.map_err(PackageError::Registry)?
+        if let Some(receipt) = self
+            .repository
+            .package_registration_receipt(reference, evidence)
+            .await
+            .map_err(PackageError::Registry)?
         {
             return Ok(receipt);
         }
         let version = self.open_staged(reference).await?;
-        self.repository.register_version(&version, reference, evidence).await.map_err(PackageError::Registry)
+        self.repository
+            .register_version(&version, reference, evidence)
+            .await
+            .map_err(PackageError::Registry)
     }
 
     pub async fn staff_write(
@@ -133,7 +157,10 @@ impl PluginRegistryCommands {
         self.repository.register_deployment(registration).await
     }
 
-    pub async fn prepare_config(&self, desired: &DesiredAppState) -> RegistryResult<PreparedConfig> {
+    pub async fn prepare_config(
+        &self,
+        desired: &DesiredAppState,
+    ) -> RegistryResult<PreparedConfig> {
         self.repository.prepare_config(desired).await
     }
 

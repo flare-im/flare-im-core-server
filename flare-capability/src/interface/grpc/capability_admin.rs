@@ -15,7 +15,9 @@ use flare_im_server_runtime_gateway::errors::GatewayError;
 use tonic::{Code, Request, Response, Status};
 
 use crate::application::handlers::command::plugin_route_book::PluginRouteBook;
-use crate::application::queries::{app_capability_switches, app_runtime, list_registered_capabilities};
+use crate::application::queries::{
+    app_capability_switches, app_runtime, list_registered_capabilities,
+};
 use crate::domain::aggregate::AppRuntimeView;
 use crate::domain::ports::capability::CapabilityPolicyBackend;
 use crate::domain::read_repo::AppRuntimeReader;
@@ -29,7 +31,6 @@ pub struct CapabilityAdminGrpcServer<R: AppRuntimeReader + 'static> {
     plugins: Arc<PluginRouteBook>,
     metrics: Option<Arc<CapabilityInvocationMetrics>>,
     audit: Option<Arc<PostgresCapabilityAuditLog>>,
-
 }
 
 impl<R: AppRuntimeReader + 'static> CapabilityAdminGrpcServer<R> {
@@ -38,7 +39,13 @@ impl<R: AppRuntimeReader + 'static> CapabilityAdminGrpcServer<R> {
         runtime: Option<Arc<R>>,
         plugins: Arc<PluginRouteBook>,
     ) -> Self {
-        Self { policy, runtime, plugins, metrics: None, audit: None }
+        Self {
+            policy,
+            runtime,
+            plugins,
+            metrics: None,
+            audit: None,
+        }
     }
 
     pub(crate) fn with_switch_observation(
@@ -67,8 +74,11 @@ impl<R: AppRuntimeReader + 'static> Clone for CapabilityAdminGrpcServer<R> {
 fn runtime_response(app_id: String, view: Option<AppRuntimeView>) -> AdminAppRuntime {
     let Some(view) = view else {
         return AdminAppRuntime {
-            app_id, projected: Some(false), status: "unspecified".into(),
-            settings_json: "{}".into(), version: "0".into(),
+            app_id,
+            projected: Some(false),
+            status: "unspecified".into(),
+            settings_json: "{}".into(),
+            version: "0".into(),
             quota: Some(AdminAppQuota::default()),
             ..Default::default()
         };
@@ -101,11 +111,13 @@ fn runtime_response(app_id: String, view: Option<AppRuntimeView>) -> AdminAppRun
 #[tonic::async_trait]
 impl<R: AppRuntimeReader + 'static> CapabilityAdminService for CapabilityAdminGrpcServer<R> {
     async fn list_app_capability_switches(
-        &self, request: Request<ListAppCapabilitySwitchesRequest>,
+        &self,
+        request: Request<ListAppCapabilitySwitchesRequest>,
     ) -> Result<Response<AppCapabilityStates>, Status> {
         let staff = management_app_staff(&request, CAPABILITIES_READ)?;
         let mut switches: Vec<_> = app_capability_switches(self.policy.as_ref(), &staff.app_id)
-            .await.map_err(capability_error_to_status)?
+            .await
+            .map_err(capability_error_to_status)?
             .into_iter()
             .map(|switch| AppCapabilityState {
                 capability_id: switch.capability_id,
@@ -113,69 +125,104 @@ impl<R: AppRuntimeReader + 'static> CapabilityAdminService for CapabilityAdminGr
                 updated_at: switch.updated_at.map(|at| at.timestamp_millis()),
             })
             .collect();
-        switches.sort_by(|a,b| a.capability_id.cmp(&b.capability_id));
-        Ok(Response::new(AppCapabilityStates { app_id: staff.app_id, switches }))
+        switches.sort_by(|a, b| a.capability_id.cmp(&b.capability_id));
+        Ok(Response::new(AppCapabilityStates {
+            app_id: staff.app_id,
+            switches,
+        }))
     }
 
     async fn get_app_runtime(
-        &self, request: Request<GetAppRuntimeRequest>,
+        &self,
+        request: Request<GetAppRuntimeRequest>,
     ) -> Result<Response<AdminAppRuntime>, Status> {
         let staff = management_app_staff(&request, APP_READ)?;
         let reader = self.runtime.as_ref().ok_or_else(|| {
             Status::failed_precondition("application projection store not configured")
         })?;
-        let view = app_runtime(reader.as_ref(), &staff.app_id).await.into_grpc()?;
+        let view = app_runtime(reader.as_ref(), &staff.app_id)
+            .await
+            .into_grpc()?;
         Ok(Response::new(runtime_response(staff.app_id, view)))
     }
 
     async fn list_capabilities(
-        &self, request: Request<ListCapabilitiesRequest>,
+        &self,
+        request: Request<ListCapabilitiesRequest>,
     ) -> Result<Response<ListCapabilitiesResponse>, Status> {
         management_app_staff(&request, CAPABILITIES_READ)?;
         let mut capabilities: Vec<_> = list_registered_capabilities()
             .into_iter()
             .map(|item| CapabilityDescriptor {
-                capability_id: item.capability_id, plugin_id: item.plugin_id,
-                version: item.version, scope: item.scope, visibility: item.visibility,
-                permissions: item.permissions, message_types: item.message_types,
-                timeout_ms: item.timeout_ms, description: item.description,
+                capability_id: item.capability_id,
+                plugin_id: item.plugin_id,
+                version: item.version,
+                scope: item.scope,
+                visibility: item.visibility,
+                permissions: item.permissions,
+                message_types: item.message_types,
+                timeout_ms: item.timeout_ms,
+                description: item.description,
             })
             .collect();
-        capabilities.sort_by(|a,b| a.capability_id.cmp(&b.capability_id));
+        capabilities.sort_by(|a, b| a.capability_id.cmp(&b.capability_id));
         Ok(Response::new(ListCapabilitiesResponse { capabilities }))
     }
 
     async fn list_registered_plugins(
-        &self, request: Request<AdminPluginListRequest>,
+        &self,
+        request: Request<AdminPluginListRequest>,
     ) -> Result<Response<AdminPluginList>, Status> {
         let staff = management_app_staff(&request, PLUGINS_READ)?;
-        let filter = request.get_ref().capability_id.as_deref().unwrap_or_default();
-        let mut plugins: Vec<_> = self.plugins.instances(&staff.app_id, filter).await
+        let filter = request
+            .get_ref()
+            .capability_id
+            .as_deref()
+            .unwrap_or_default();
+        let mut plugins: Vec<_> = self
+            .plugins
+            .instances(&staff.app_id, filter)
+            .await
             .map_err(|_| Status::unavailable("plugin authorization unavailable"))?
             .into_iter()
             .map(|item| AdminPluginInstance {
-                plugin_id: item.plugin_id, capability_id: item.capability_id,
-                grpc_authority: item.grpc_authority, plugin_version: item.plugin_version,
-                api_version: item.api_version, manifest_sha256: item.manifest_sha256,
+                plugin_id: item.plugin_id,
+                capability_id: item.capability_id,
+                grpc_authority: item.grpc_authority,
+                plugin_version: item.plugin_version,
+                api_version: item.api_version,
+                manifest_sha256: item.manifest_sha256,
                 declared_operations: item.declared_operations,
                 unverified: Some(false),
                 labels: Default::default(),
             })
             .collect();
-        plugins.sort_by(|a,b| a.plugin_id.cmp(&b.plugin_id));
-        Ok(Response::new(AdminPluginList { app_id: staff.app_id, plugins }))
+        plugins.sort_by(|a, b| a.plugin_id.cmp(&b.plugin_id));
+        Ok(Response::new(AdminPluginList {
+            app_id: staff.app_id,
+            plugins,
+        }))
     }
 
     async fn set_app_capability_switch(
-        &self, request: Request<AdminCapabilitySwitchRequest>,
+        &self,
+        request: Request<AdminCapabilitySwitchRequest>,
     ) -> Result<Response<AdminCapabilitySwitchResult>, Status> {
         let staff = management_app_staff(&request, CAPABILITIES_WRITE)?;
         let input = request.get_ref();
         let capability_id = input.capability_id.as_str();
-        let enabled = input.enabled.ok_or_else(|| Status::invalid_argument("enabled required"))?;
-        let reason = staff.reason.as_deref().ok_or_else(|| Status::permission_denied("audit reason required"))?;
-        let key = request.metadata().get("idempotency-key")
-            .and_then(|value| value.to_str().ok()).filter(|value| !value.is_empty())
+        let enabled = input
+            .enabled
+            .ok_or_else(|| Status::invalid_argument("enabled required"))?;
+        let reason = staff
+            .reason
+            .as_deref()
+            .ok_or_else(|| Status::permission_denied("audit reason required"))?;
+        let key = request
+            .metadata()
+            .get("idempotency-key")
+            .and_then(|value| value.to_str().ok())
+            .filter(|value| !value.is_empty())
             .ok_or_else(|| Status::invalid_argument("idempotency key required"))?;
         if !flare_im_server_runtime_gateway::routes::valid_identifier(capability_id) {
             return Err(Status::invalid_argument("invalid capability_id"));
@@ -186,30 +233,52 @@ impl<R: AppRuntimeReader + 'static> CapabilityAdminService for CapabilityAdminGr
             target = %AuditTarget::id(capability_id).as_str(), audit_reason = %reason, idempotency_key = %key,
             "admin command accepted"
         );
-        let applied = self.policy.set_staff_capability(StaffCapabilitySwitch {
-            app: &staff.app_id, employee: &staff.actor_id, key, reason,
-            capability: capability_id, enabled,
-        }).staff_audit(&staff.ctx, "flare-capability").await.map_err(|error| {
-            if error.code() == Some(ErrorCode::HttpConflict) {
-                GatewayError::rpc_status(Code::AlreadyExists, "IDEMPOTENCY_CONFLICT", "key already used with another command")
-            } else {
-                error.into()
-            }
-        })?;
+        let applied = self
+            .policy
+            .set_staff_capability(StaffCapabilitySwitch {
+                app: &staff.app_id,
+                employee: &staff.actor_id,
+                key,
+                reason,
+                capability: capability_id,
+                enabled,
+            })
+            .staff_audit(&staff.ctx, "flare-capability")
+            .await
+            .map_err(|error| {
+                if error.code() == Some(ErrorCode::HttpConflict) {
+                    GatewayError::rpc_status(
+                        Code::AlreadyExists,
+                        "IDEMPOTENCY_CONFLICT",
+                        "key already used with another command",
+                    )
+                } else {
+                    error.into()
+                }
+            })?;
         if applied {
             if let Some(metrics) = &self.metrics {
                 metrics.record_app_switch();
             }
             if let Some(audit) = &self.audit {
-                audit.record_policy_event(
-                    "app_switch", &staff.app_id, Some(&staff.actor_id), None, Some(capability_id),
-                    serde_json::json!({ "enabled": enabled }), staff.trace_id.as_deref(),
-                ).await;
+                audit
+                    .record_policy_event(
+                        "app_switch",
+                        &staff.app_id,
+                        Some(&staff.actor_id),
+                        None,
+                        Some(capability_id),
+                        serde_json::json!({ "enabled": enabled }),
+                        staff.trace_id.as_deref(),
+                    )
+                    .await;
             }
         }
         Ok(Response::new(AdminCapabilitySwitchResult {
-            app_id: staff.app_id, capability_id: capability_id.to_owned(),
-            enabled: Some(enabled), message: "app capability switch updated".into(),
+            app_id: staff.app_id,
+            capability_id: capability_id.to_owned(),
+            enabled: Some(enabled),
+            message: "app capability switch updated".into(),
         }))
     }
 }
@@ -223,7 +292,9 @@ mod tests {
     use ed25519_dalek::SigningKey;
     use ed25519_dalek::pkcs8::{EncodePrivateKey, EncodePublicKey};
     use flare_im_core_contracts::domain::app::{AppCoreQuota, AppQuota};
-    use flare_im_core_service_kit::control_auth::{CORE_PROJECTION_AUDIENCE, fixtures::ISSUER as TEST_ISSUER};
+    use flare_im_core_service_kit::control_auth::{
+        CORE_PROJECTION_AUDIENCE, fixtures::ISSUER as TEST_ISSUER,
+    };
     use flare_im_server_runtime::auth::kid;
     use flare_im_server_runtime::{SignedActorType, SignedContextIdentity, SignedContextSigner};
     use tonic::Code;
@@ -292,7 +363,11 @@ mod tests {
             .0
             .insert("app-b".to_string(), view("app-b", AppStatus::Suspended, 9));
         let _ = with_key;
-        CapabilityAdminGrpcServer::new(policy, with_db.then(|| Arc::new(runtime)), Arc::new(PluginRouteBook::default()))
+        CapabilityAdminGrpcServer::new(
+            policy,
+            with_db.then(|| Arc::new(runtime)),
+            Arc::new(PluginRouteBook::default()),
+        )
     }
 
     fn staff_token(seed: [u8; 32], key_id: &str, app: &str, permission: &str) -> String {
@@ -309,9 +384,12 @@ mod tests {
 
     fn with_ctx<T>(payload: T, token: &str) -> Request<T> {
         use flare_im_server_runtime::grpc::middleware::signed_context::verify_signed_context_metadata;
-        let (_, verifier) = SignedContextSigner::local_pair(&pem(GATEWAY_KEY).0, kid::ADMIN_GATEWAY).unwrap();
+        let (_, verifier) =
+            SignedContextSigner::local_pair(&pem(GATEWAY_KEY).0, kid::ADMIN_GATEWAY).unwrap();
         let mut request = Request::new(payload);
-        request.metadata_mut().insert("x-flare-ctx", token.parse().unwrap());
+        request
+            .metadata_mut()
+            .insert("x-flare-ctx", token.parse().unwrap());
         if let Ok(context) = verify_signed_context_metadata(request.metadata(), &verifier) {
             request.extensions_mut().insert(context);
         }
@@ -380,7 +458,6 @@ mod tests {
                 "{token_use}/{aud}"
             );
         }
-
     }
 
     #[tokio::test]
@@ -444,7 +521,10 @@ mod tests {
             .iter()
             .map(|s| (s.capability_id.as_str(), s.enabled))
             .collect();
-        assert_eq!(a, vec![("ai.summary", Some(false)), ("example.poll", Some(true))]);
+        assert_eq!(
+            a,
+            vec![("ai.summary", Some(false)), ("example.poll", Some(true))]
+        );
 
         let b = capability
             .list_app_capability_switches(switches("app-b"))
@@ -463,13 +543,7 @@ mod tests {
         assert_eq!(projected.app_id, "app-b");
         assert_eq!(projected.status, "suspended");
         assert_eq!(projected.version, "9");
-        assert_eq!(
-            projected
-                .quota
-                .unwrap()
-                .max_online_devices_per_user,
-            2
-        );
+        assert_eq!(projected.quota.unwrap().max_online_devices_per_user, 2);
 
         // 跨应用：没有投影行的应用只拿到自己的空视图，拿不到别人的。
         let unknown = capability

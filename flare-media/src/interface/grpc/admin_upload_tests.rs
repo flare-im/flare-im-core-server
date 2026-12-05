@@ -1,8 +1,10 @@
 //! Real signed gRPC boundary and domain orchestration; object bytes stay in memory.
 use super::*;
-use flare_grpc_proto::media::{AdminFileId, AdminImagePolicyRequest, AdminImageUploadRequest, AdminUploadId};
 use crate::domain::ports::MediaObjectRepository;
 use crate::domain::{MediaOwnerKind, MediaPurpose, ObjectStat, UploadContext};
+use flare_grpc_proto::media::{
+    AdminFileId, AdminImagePolicyRequest, AdminImageUploadRequest, AdminUploadId,
+};
 use flare_im_server_runtime::error::{ErrorCode, Result as DomainResult};
 use std::sync::{
     Mutex,
@@ -104,12 +106,18 @@ fn staff(h: &Harness, app: &str, actor: &str, permission: &str) -> String {
         .unwrap()
         .sign(
             &SignedContextIdentity::new(SignedActorType::Staff, actor, app, "image-upload")
-                .with_staff_grant(None, Some(permission.into()), 1).with_reason("image test"),
+                .with_staff_grant(None, Some(permission.into()), 1)
+                .with_reason("image test"),
         )
         .unwrap()
 }
 fn staging_key(url: &str) -> String {
-    url.strip_prefix("https://storage.invalid/").unwrap().split_once('?').unwrap().0.to_owned()
+    url.strip_prefix("https://storage.invalid/")
+        .unwrap()
+        .split_once('?')
+        .unwrap()
+        .0
+        .to_owned()
 }
 
 fn init(bytes: &[u8]) -> AdminImageUploadRequest {
@@ -133,7 +141,12 @@ async fn staff_image_upload_seals_bytes_and_fences_principals_and_apps() {
     let bytes = image();
     assert_eq!(
         admin
-        .initiate_image_upload(management_request(init(&bytes), Some(&user), "app-a", "owner"))
+            .initiate_image_upload(management_request(
+                init(&bytes),
+                Some(&user),
+                "app-a",
+                "owner"
+            ))
             .await
             .unwrap_err()
             .code(),
@@ -141,7 +154,12 @@ async fn staff_image_upload_seals_bytes_and_fences_principals_and_apps() {
     );
     assert_eq!(
         admin
-        .initiate_image_upload(management_request(init(&bytes), Some(&read), "app-a", "owner"))
+            .initiate_image_upload(management_request(
+                init(&bytes),
+                Some(&read),
+                "app-a",
+                "owner"
+            ))
             .await
             .unwrap_err()
             .code(),
@@ -149,7 +167,9 @@ async fn staff_image_upload_seals_bytes_and_fences_principals_and_apps() {
     );
     let policy = admin
         .get_image_upload_policy(management_request(
-            AdminImagePolicyRequest { purpose: "avatar".into() },
+            AdminImagePolicyRequest {
+                purpose: "avatar".into(),
+            },
             Some(&write),
             "spoofed",
             "spoofed",
@@ -160,7 +180,12 @@ async fn staff_image_upload_seals_bytes_and_fences_principals_and_apps() {
     assert_eq!(policy.app_id, "app-a");
     assert_eq!(policy.max_bytes, 8 * 1024 * 1024);
     let session = admin
-        .initiate_image_upload(management_request(init(&bytes), Some(&write), "spoofed", "spoofed"))
+        .initiate_image_upload(management_request(
+            init(&bytes),
+            Some(&write),
+            "spoofed",
+            "spoofed",
+        ))
         .await
         .unwrap()
         .into_inner();
@@ -173,7 +198,7 @@ async fn staff_image_upload_seals_bytes_and_fences_principals_and_apps() {
     ] {
         assert!(
             admin
-        .get_image_upload(management_request(
+                .get_image_upload(management_request(
                     AdminUploadId {
                         upload_id: session.upload_id.clone()
                     },
@@ -241,7 +266,12 @@ async fn staff_image_upload_seals_bytes_and_fences_principals_and_apps() {
     assert!(access.url.contains("ttl=3600"));
     assert!(access.cdn_url.is_empty());
     assert!(
-        admin.resolve_managed_file(management_request(AdminFileId { file_id: session.file_id.clone() }, Some(&read),
+        admin
+            .resolve_managed_file(management_request(
+                AdminFileId {
+                    file_id: session.file_id.clone()
+                },
+                Some(&read),
                 "app-a",
                 "owner"
             ))
@@ -294,7 +324,12 @@ async fn invalid_image_never_registers_a_file_and_can_be_aborted() {
     let write = staff(&h, "app-a", "owner", "core:medias:write");
     let bytes = b"not png despite declared content type";
     let session = admin
-        .initiate_image_upload(management_request(init(bytes), Some(&write), "app-a", "owner"))
+        .initiate_image_upload(management_request(
+            init(bytes),
+            Some(&write),
+            "app-a",
+            "owner",
+        ))
         .await
         .unwrap()
         .into_inner();
@@ -306,7 +341,7 @@ async fn invalid_image_never_registers_a_file_and_can_be_aborted() {
         .insert(staging_key.clone(), bytes.to_vec());
     assert_eq!(
         admin
-        .complete_image_upload(management_request(
+            .complete_image_upload(management_request(
                 AdminUploadId {
                     upload_id: session.upload_id.clone()
                 },
@@ -337,13 +372,7 @@ async fn invalid_image_never_registers_a_file_and_can_be_aborted() {
         ))
         .await
         .unwrap();
-    assert!(
-        !objects
-            .bytes
-            .lock()
-            .unwrap()
-            .contains_key(&staging_key)
-    );
+    assert!(!objects.bytes.lock().unwrap().contains_key(&staging_key));
 }
 
 #[tokio::test]
@@ -358,7 +387,12 @@ async fn abort_cannot_delete_a_final_object_while_completion_commits() {
     let write = staff(&h, "app-a", "owner", "core:medias:write");
     let bytes = image();
     let session = admin
-        .initiate_image_upload(management_request(init(&bytes), Some(&write), "app-a", "owner"))
+        .initiate_image_upload(management_request(
+            init(&bytes),
+            Some(&write),
+            "app-a",
+            "owner",
+        ))
         .await
         .unwrap()
         .into_inner();
@@ -383,7 +417,7 @@ async fn abort_cannot_delete_a_final_object_while_completion_commits() {
         .unwrap();
     assert_eq!(
         admin
-        .abort_image_upload(management_request(
+            .abort_image_upload(management_request(
                 AdminUploadId {
                     upload_id: session.upload_id
                 },

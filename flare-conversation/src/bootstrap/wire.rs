@@ -7,8 +7,8 @@ use std::time::Duration;
 
 use flare_im_core_contracts::service_names::STORAGE_READER;
 use flare_im_core_service_kit::discovery::{GrpcChannelResolver, RegistryView, ServiceClient};
-use flare_im_server_runtime::auth::{KeySet, SignedContextVerifier};
 use flare_im_core_service_kit::staff_context::{management_rpc_layer, management_rpc_verifier};
+use flare_im_server_runtime::auth::{KeySet, SignedContextVerifier};
 use flare_im_server_runtime::error::{ErrorBuilder, ErrorCode, Result};
 use flare_im_server_runtime_config::{Registry, Secret};
 use flare_im_server_runtime_gateway::context::RpcContextLayer;
@@ -124,9 +124,13 @@ pub async fn initialize(
         .with_roster_policy_endpoint(roster_policy_endpoint, Arc::clone(&channels))
         .with_external_roster_business_types(section.external_roster_business_types.clone());
     let keys = KeySet::from_sources(
-        section.internal_ctx_public_keys.as_ref().map(Secret::expose),
+        section
+            .internal_ctx_public_keys
+            .as_ref()
+            .map(Secret::expose),
         section.internal_ctx_public_key.as_ref().map(Secret::expose),
-    )?.unwrap_or_else(KeySet::empty);
+    )?
+    .unwrap_or_else(KeySet::empty);
     let admin_context = management_rpc_layer(
         "flare.conversation.v1.ConversationAdminService",
         management_rpc_verifier(keys),

@@ -7,7 +7,8 @@ use std::sync::Mutex;
 use ed25519_dalek::SigningKey;
 use ed25519_dalek::pkcs8::{EncodePrivateKey, EncodePublicKey};
 use flare_im_core_service_kit::control_auth::{
-    CORE_PROJECTION_AUDIENCE, fixtures::ISSUER as TEST_ISSUER, fixtures::PROJECTION_SUBJECT as TEST_PROJECTOR, fixtures::SCHEDULER_SUBJECT,
+    CORE_PROJECTION_AUDIENCE, fixtures::ISSUER as TEST_ISSUER,
+    fixtures::PROJECTION_SUBJECT as TEST_PROJECTOR, fixtures::SCHEDULER_SUBJECT,
 };
 use flare_im_server_runtime::auth::kid;
 use flare_im_server_runtime::context::Context;
@@ -41,7 +42,8 @@ use crate::domain::ports::push_binding::{
     BindingRevocation, BindingRevocationReason, BindingRevocationSink,
 };
 use crate::domain::write_repo::{
-    EvictedConnection, staff_kick::{KickPlan, KickTarget, PhysicalKick, StaffKick},
+    EvictedConnection,
+    staff_kick::{KickPlan, KickTarget, PhysicalKick, StaffKick},
 };
 
 /// 按 (app, user) 分桶的会话存储；实现管理员分支与设备状态上报会走到的读写。
@@ -175,24 +177,36 @@ impl ConversationRepository for AppSessions {
                 let selected = match command.target {
                     KickTarget::App => true,
                     KickTarget::User { user: expected } => user == expected,
-                    KickTarget::Device { user: expected, device: selected } => user == expected && device == selected,
+                    KickTarget::Device {
+                        user: expected,
+                        device: selected,
+                    } => user == expected && device == selected,
                 };
                 if selected {
                     targets.push(PhysicalKick {
-                        command_id: serde_json::to_string(&(app, user, session.id().as_str())).unwrap(),
+                        command_id: serde_json::to_string(&(app, user, session.id().as_str()))
+                            .unwrap(),
                         user: user.clone(),
                         device: device.into(),
                     });
                 }
             }
         }
-        Ok(KickPlan { targets, cutoff_ms: chrono::Utc::now().timestamp_millis() })
+        Ok(KickPlan {
+            targets,
+            cutoff_ms: chrono::Utc::now().timestamp_millis(),
+        })
     }
 
     async fn confirm_staff_kick(&self, id: &str) -> FlareResult<bool> {
         let (app, user, connection): (String, String, String) = serde_json::from_str(id).unwrap();
-        self.remove_connection_for_kick(&app, &ConnectionId::from_string(connection).unwrap(),
-            &UserId::new(user).unwrap(), "DEVICE_KICKED").await?;
+        self.remove_connection_for_kick(
+            &app,
+            &ConnectionId::from_string(connection).unwrap(),
+            &UserId::new(user).unwrap(),
+            "DEVICE_KICKED",
+        )
+        .await?;
         Ok(true)
     }
 
@@ -380,8 +394,9 @@ fn handler_revoking(
     with_key: bool,
     revocations: Option<Arc<dyn BindingRevocationSink>>,
 ) -> Handler {
-    let control =
-        with_key.then(|| flare_im_core_service_kit::control_auth::fixtures::verifier(&pem(PLATFORM_KEY).1).unwrap());
+    let control = with_key.then(|| {
+        flare_im_core_service_kit::control_auth::fixtures::verifier(&pem(PLATFORM_KEY).1).unwrap()
+    });
     OnlineHandler::new(
         Arc::new(OnlineCommandHandler::new(
             Arc::new(
@@ -454,17 +469,23 @@ fn with_ctx<T>(payload: T, token: &str) -> Request<T> {
 }
 
 fn verified_admin<T>(payload: T, token: &str) -> Request<T> {
-    let (_, verifier) = SignedContextSigner::local_pair(&pem(GATEWAY_KEY).0, kid::ADMIN_GATEWAY).unwrap();
+    let (_, verifier) =
+        SignedContextSigner::local_pair(&pem(GATEWAY_KEY).0, kid::ADMIN_GATEWAY).unwrap();
     let mut request = with_ctx(payload, token);
     let ctx = verify_signed_context_metadata(request.metadata(), &verifier).unwrap();
     request.metadata_mut().remove("x-flare-ctx");
-    request.metadata_mut().insert("idempotency-key", "req-test".parse().unwrap());
+    request
+        .metadata_mut()
+        .insert("idempotency-key", "req-test".parse().unwrap());
     request.extensions_mut().insert(ctx);
     request
 }
 
 fn staff<T>(payload: T, app: &str, permission: &str) -> Request<T> {
-    verified_admin(payload, &staff_token(GATEWAY_KEY, kid::ADMIN_GATEWAY, app, permission))
+    verified_admin(
+        payload,
+        &staff_token(GATEWAY_KEY, kid::ADMIN_GATEWAY, app, permission),
+    )
 }
 
 fn admin<T>(payload: T, app: &str) -> Request<T> {

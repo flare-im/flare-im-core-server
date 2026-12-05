@@ -12,10 +12,7 @@ fn api_gateway_runtime_identity_is_consistent() {
 
     let service_rs = fs::read_to_string(root.join("flare-api-gateway/src/bootstrap/mod.rs"))
         .expect("read service");
-    for required in [
-        "config::start(ApiGatewayConfig::load)",
-        "API_GATEWAY",
-    ] {
+    for required in ["config::start(ApiGatewayConfig::load)", "API_GATEWAY"] {
         assert!(
             service_rs.contains(required),
             "api-gateway service bootstrap must use runtime identity `{required}`"

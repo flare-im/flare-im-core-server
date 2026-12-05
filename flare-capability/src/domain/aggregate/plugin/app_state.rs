@@ -117,10 +117,14 @@ pub struct PresentedAppState {
 }
 
 impl AppPluginState {
-    pub fn present(mut self, manifest: &flare_im_core_capability_core::plugin::PluginManifest) -> PresentedAppState {
+    pub fn present(
+        mut self,
+        manifest: &flare_im_core_capability_core::plugin::PluginManifest,
+    ) -> PresentedAppState {
         use flare_im_core_capability_core::plugin::configuration::mask_secrets;
 
-        let delivered = manifest.effective_configuration(&self.configuration.value(), &self.features);
+        let delivered =
+            manifest.effective_configuration(&self.configuration.value(), &self.features);
         let configuration_digest = configuration_digest(&delivered).ok();
         let paths = manifest.secret_configuration_paths();
         let mut configuration = self.configuration.value();
@@ -131,7 +135,10 @@ impl AppPluginState {
             mask_secrets(&mut configuration, &paths);
             *acknowledged = configuration.into();
         }
-        PresentedAppState { state: self, configuration_digest }
+        PresentedAppState {
+            state: self,
+            configuration_digest,
+        }
     }
 
     /// Takes what the projection says of this binding; whether anything changed. An older

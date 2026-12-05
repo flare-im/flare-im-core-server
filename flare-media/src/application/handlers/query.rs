@@ -63,7 +63,9 @@ impl MediaQueryHandler {
         message_id: &str,
         file_id: &str,
     ) -> Result<PresignedUrl> {
-        self.domain_service.resolve_staff_message_attachment(ctx, message_id, file_id).await
+        self.domain_service
+            .resolve_staff_message_attachment(ctx, message_id, file_id)
+            .await
     }
 
     pub fn handle_admin_upload_policy(
@@ -155,7 +157,11 @@ impl MediaQueryHandler {
             .await
     }
 
-    pub async fn handle_download_file(&self, ctx: &Context, file_id: &str) -> Result<MediaDownload> {
+    pub async fn handle_download_file(
+        &self,
+        ctx: &Context,
+        file_id: &str,
+    ) -> Result<MediaDownload> {
         self.domain_service.stream_local_file(ctx, file_id).await
     }
 

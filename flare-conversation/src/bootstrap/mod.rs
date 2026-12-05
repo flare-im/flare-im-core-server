@@ -3,8 +3,8 @@ use flare_im_core_contracts::service_names::CONVERSATION;
 use flare_im_server_runtime::error::AnyhowContext;
 use flare_im_server_runtime_config::Registry;
 use flare_im_server_runtime_lifecycle::ServiceRuntime;
-use tracing::info;
 use tower::Layer;
+use tracing::info;
 
 use self::config::{ConversationConfig, ConversationSection};
 
@@ -44,8 +44,16 @@ impl ApplicationBootstrap {
         // The key set, not the single Cell key: Platform API roster reads are signed with the API
         // gateway's own key (`kid=api-gateway`), see `interface::grpc::service_readers`.
         let read_keys = flare_im_server_runtime::auth::KeySet::from_sources(
-            config.section.internal_ctx_public_keys.as_ref().map(|k| k.expose()),
-            config.section.internal_ctx_public_key.as_ref().map(|k| k.expose()),
+            config
+                .section
+                .internal_ctx_public_keys
+                .as_ref()
+                .map(|k| k.expose()),
+            config
+                .section
+                .internal_ctx_public_key
+                .as_ref()
+                .map(|k| k.expose()),
         )
         .map_err(|e| {
             flare_im_server_runtime::error::FlareError::system(format!(

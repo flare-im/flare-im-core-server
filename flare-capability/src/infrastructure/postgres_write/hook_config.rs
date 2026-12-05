@@ -338,7 +338,8 @@ impl PostgresHookConfigRepository {
         row.map(|row| {
             let item = row.clone().try_into()?;
             Ok((row, item))
-        }).transpose()
+        })
+        .transpose()
     }
 
     /// 这个类型、这个名字有没有被平台或部署占用：全局行（`app_id IS NULL`，停用的也算），或部署
@@ -440,7 +441,8 @@ impl PostgresHookConfigRepository {
         if let Some(app) = &app {
             flare_im_core_service_kit::audit_effects::durable::record(
                 &mut *tx,
-                app.as_deref().unwrap_or(flare_im_server_runtime::auth::management::DEPLOYMENT_SCOPE_APP),
+                app.as_deref()
+                    .unwrap_or(flare_im_server_runtime::auth::management::DEPLOYMENT_SCOPE_APP),
                 "hook_config",
                 &hook_id.to_string(),
                 "update",
@@ -475,7 +477,7 @@ impl PostgresHookConfigRepository {
         .await
         .map_err(write_error)?;
         if current == Some(enabled) {
-                return Ok(true);
+            return Ok(true);
         }
         let app = sqlx::query_scalar::<_, Option<String>>(
             r#"
@@ -495,7 +497,8 @@ impl PostgresHookConfigRepository {
         if let Some(app) = &app {
             flare_im_core_service_kit::audit_effects::durable::record(
                 &mut *tx,
-                app.as_deref().unwrap_or(flare_im_server_runtime::auth::management::DEPLOYMENT_SCOPE_APP),
+                app.as_deref()
+                    .unwrap_or(flare_im_server_runtime::auth::management::DEPLOYMENT_SCOPE_APP),
                 "hook_config",
                 &hook_id.to_string(),
                 if enabled { "enable" } else { "disable" },
@@ -554,10 +557,7 @@ impl PostgresHookConfigRepository {
         Ok(result)
     }
 
-    pub(crate) async fn delete_by_id_in(
-        tx: &mut sqlx::PgConnection,
-        hook_id: i64,
-    ) -> Result<bool> {
+    pub(crate) async fn delete_by_id_in(tx: &mut sqlx::PgConnection, hook_id: i64) -> Result<bool> {
         let app = sqlx::query_scalar::<_, Option<String>>(
             "DELETE FROM hook_configs WHERE id=$1 RETURNING app_id",
         )
@@ -568,7 +568,8 @@ impl PostgresHookConfigRepository {
         if let Some(app) = &app {
             flare_im_core_service_kit::audit_effects::durable::record(
                 &mut *tx,
-                app.as_deref().unwrap_or(flare_im_server_runtime::auth::management::DEPLOYMENT_SCOPE_APP),
+                app.as_deref()
+                    .unwrap_or(flare_im_server_runtime::auth::management::DEPLOYMENT_SCOPE_APP),
                 "hook_config",
                 &hook_id.to_string(),
                 "delete",

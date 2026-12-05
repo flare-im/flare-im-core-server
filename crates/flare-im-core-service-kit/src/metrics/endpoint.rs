@@ -52,7 +52,6 @@ impl MetricsEndpointConfig {
             }
         }
     }
-
 }
 
 impl Default for MetricsEndpointConfig {

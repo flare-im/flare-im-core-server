@@ -170,7 +170,10 @@ impl MediaService {
         Ok(cleaned)
     }
     pub(super) async fn delete_claimed_orphan(
-        &self, ctx: &Context, app: &str, claim: Box<dyn crate::domain::write_repo::OrphanAssetClaim>,
+        &self,
+        ctx: &Context,
+        app: &str,
+        claim: Box<dyn crate::domain::write_repo::OrphanAssetClaim>,
     ) -> Result<String> {
         let asset = claim.asset();
         let file_id = asset.file_id.clone();
@@ -195,5 +198,4 @@ impl MediaService {
         }
         Ok(())
     }
-
 }

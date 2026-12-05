@@ -1,8 +1,8 @@
 use flare_grpc_proto::conversation::{
     ListConversationParticipantsRequest, ListConversationParticipantsResponse,
     ListConversationsRequest, ListConversationsResponse, ListServiceParticipantsRequest,
-    ListServiceParticipantsResponse, ServiceParticipant,
-    ListUserParticipantsRequest, conversation_read_service_server::ConversationReadService,
+    ListServiceParticipantsResponse, ListUserParticipantsRequest, ServiceParticipant,
+    conversation_read_service_server::ConversationReadService,
     conversation_service_account_service_server::ConversationServiceAccountService,
     conversation_user_service_server::ConversationUserService,
 };
@@ -44,24 +44,32 @@ impl<A: ConversationAdapters> ConversationServiceAccountService for Conversation
             || input.cursor.chars().any(char::is_control)
             || input.conversation_id.is_empty()
             || input.conversation_id.len() > 128
-            || !input.conversation_id.bytes().all(|byte|
-                byte.is_ascii_alphanumeric() || matches!(byte, b'_' | b'-' | b'.' | b':' | b'@'))
+            || !input.conversation_id.bytes().all(|byte| {
+                byte.is_ascii_alphanumeric() || matches!(byte, b'_' | b'-' | b'.' | b':' | b'@')
+            })
         {
             return Err(Status::invalid_argument("invalid participant query"));
         }
-        let response = self.list_conversation_participants(request.map(|input| {
-            roster(
-                input.conversation_id,
-                input.cursor,
-                if input.limit > 0 { input.limit } else { 50 },
-            )
-        })).await?.into_inner();
+        let response = self
+            .list_conversation_participants(request.map(|input| {
+                roster(
+                    input.conversation_id,
+                    input.cursor,
+                    if input.limit > 0 { input.limit } else { 50 },
+                )
+            }))
+            .await?
+            .into_inner();
         Ok(Response::new(ListServiceParticipantsResponse {
             conversation_id: response.conversation_id,
-            participants: response.participants.into_iter().map(|participant| ServiceParticipant {
-                user_id: participant.user_id,
-                roles: participant.roles,
-            }).collect(),
+            participants: response
+                .participants
+                .into_iter()
+                .map(|participant| ServiceParticipant {
+                    user_id: participant.user_id,
+                    roles: participant.roles,
+                })
+                .collect(),
             next_cursor: response.next_cursor,
             has_more: response.has_more,
         }))

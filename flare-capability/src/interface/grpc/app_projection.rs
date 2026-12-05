@@ -22,7 +22,7 @@ use flare_grpc_proto::control::{
 };
 use flare_im_core_contracts::domain::app::{ClientBuildPolicy, ClientBuildRange};
 use flare_im_core_service_kit::control_auth::{
-    ControlTicketVerifier, CORE_PROJECTION_AUDIENCE, require_control_ticket,
+    CORE_PROJECTION_AUDIENCE, ControlTicketVerifier, require_control_ticket,
 };
 use flare_im_server_runtime::auth::credential_snapshot::{
     CredentialKeyRecord, CredentialSnapshot, MAX_CREDENTIAL_KEYS,
@@ -147,7 +147,12 @@ impl<R: AppProjectionRepository + 'static> AppProjectionService for AppProjectio
         &self,
         request: Request<flare_grpc_proto::control::PluginsProjectionUpsert>,
     ) -> Result<Response<ProjectionAck>, Status> {
-        let actor = require_control_ticket(&request, self.control_verifier.as_ref(), CORE_PROJECTION_AUDIENCE, "/flare.control.v1.AppProjectionService/UpsertPlugins")?;
+        let actor = require_control_ticket(
+            &request,
+            self.control_verifier.as_ref(),
+            CORE_PROJECTION_AUDIENCE,
+            "/flare.control.v1.AppProjectionService/UpsertPlugins",
+        )?;
 
         actor.require_app(&request.get_ref().app_id)?;
         let wire = request.into_inner();
@@ -191,7 +196,12 @@ impl<R: AppProjectionRepository + 'static> AppProjectionService for AppProjectio
         &self,
         request: Request<CredentialsProjectionUpsert>,
     ) -> Result<Response<ProjectionAck>, Status> {
-        let actor = require_control_ticket(&request, self.control_verifier.as_ref(), CORE_PROJECTION_AUDIENCE, "/flare.control.v1.AppProjectionService/UpsertCredentials")?;
+        let actor = require_control_ticket(
+            &request,
+            self.control_verifier.as_ref(),
+            CORE_PROJECTION_AUDIENCE,
+            "/flare.control.v1.AppProjectionService/UpsertCredentials",
+        )?;
 
         actor.require_app(&request.get_ref().app_id)?;
         let snapshot = credentials_snapshot(request.into_inner())?;
@@ -209,7 +219,12 @@ impl<R: AppProjectionRepository + 'static> AppProjectionService for AppProjectio
         &self,
         request: Request<ClientPolicyUpsert>,
     ) -> Result<Response<ProjectionAck>, Status> {
-        let actor = require_control_ticket(&request, self.control_verifier.as_ref(), CORE_PROJECTION_AUDIENCE, "/flare.control.v1.AppProjectionService/UpsertClientPolicy")?;
+        let actor = require_control_ticket(
+            &request,
+            self.control_verifier.as_ref(),
+            CORE_PROJECTION_AUDIENCE,
+            "/flare.control.v1.AppProjectionService/UpsertClientPolicy",
+        )?;
 
         actor.require_app(&request.get_ref().app_id)?;
         let record = client_policy_record(request.into_inner())?;
@@ -225,7 +240,12 @@ impl<R: AppProjectionRepository + 'static> AppProjectionService for AppProjectio
         &self,
         request: Request<AppProjectionUpsert>,
     ) -> Result<Response<ProjectionAck>, Status> {
-        let actor = require_control_ticket(&request, self.control_verifier.as_ref(), CORE_PROJECTION_AUDIENCE, "/flare.control.v1.AppProjectionService/UpsertApp")?;
+        let actor = require_control_ticket(
+            &request,
+            self.control_verifier.as_ref(),
+            CORE_PROJECTION_AUDIENCE,
+            "/flare.control.v1.AppProjectionService/UpsertApp",
+        )?;
 
         actor.require_app(&request.get_ref().app_id)?;
         let record = AppProjectionRecord::try_from(request.get_ref())
@@ -243,7 +263,12 @@ impl<R: AppProjectionRepository + 'static> AppProjectionService for AppProjectio
         &self,
         request: Request<FeatureFlagsProjectionUpsert>,
     ) -> Result<Response<ProjectionAck>, Status> {
-        let actor = require_control_ticket(&request, self.control_verifier.as_ref(), CORE_PROJECTION_AUDIENCE, "/flare.control.v1.AppProjectionService/UpsertFeatureFlags")?;
+        let actor = require_control_ticket(
+            &request,
+            self.control_verifier.as_ref(),
+            CORE_PROJECTION_AUDIENCE,
+            "/flare.control.v1.AppProjectionService/UpsertFeatureFlags",
+        )?;
 
         let app_id = &request.get_ref().app_id;
         if app_id == "*" {
@@ -264,7 +289,12 @@ impl<R: AppProjectionRepository + 'static> AppProjectionService for AppProjectio
         &self,
         request: Request<GetVersionsRequest>,
     ) -> Result<Response<ProjectionVersions>, Status> {
-        let actor = require_control_ticket(&request, self.control_verifier.as_ref(), CORE_PROJECTION_AUDIENCE, "/flare.control.v1.AppProjectionService/GetVersions")?;
+        let actor = require_control_ticket(
+            &request,
+            self.control_verifier.as_ref(),
+            CORE_PROJECTION_AUDIENCE,
+            "/flare.control.v1.AppProjectionService/GetVersions",
+        )?;
 
         let ids = request.into_inner().app_ids;
         if ids.len() > 512 {
@@ -473,7 +503,8 @@ mod tests {
             .verifying_key()
             .to_public_key_pem(Default::default())
             .unwrap();
-        let verifier = flare_im_core_service_kit::control_auth::fixtures::verifier(&public).unwrap();
+        let verifier =
+            flare_im_core_service_kit::control_auth::fixtures::verifier(&public).unwrap();
         (
             repo.clone(),
             AppProjectionGrpcServer::new(repo, Some(verifier)),

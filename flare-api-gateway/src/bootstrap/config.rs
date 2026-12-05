@@ -8,8 +8,8 @@ use flare_im_core_service_kit::{
     gateway::{GatewayGrpcSettings, RateLimitConfig, validate_max_body_size},
 };
 use flare_im_server_runtime_config::{
-    ConfigError, ConfigTree, Nats, Problems, ResourceRef, RuntimeSections, Secret,
-    ServiceSection, Validate, ValidateContext, collect,
+    ConfigError, ConfigTree, Nats, Problems, ResourceRef, RuntimeSections, Secret, ServiceSection,
+    Validate, ValidateContext, collect,
 };
 use serde::Deserialize;
 
@@ -73,7 +73,10 @@ impl Validate for ApiGatewaySection {
         validate_max_body_size(self.max_body_size, out);
         out.nested("grpc", &self.grpc, cx);
         out.nested("rate_limit", &self.rate_limit, cx);
-        if self.usage_window_secs.is_some_and(|s| !(10..=3600).contains(&s)) {
+        if self
+            .usage_window_secs
+            .is_some_and(|s| !(10..=3600).contains(&s))
+        {
             out.push("usage_window_secs", "must be 10..=3600");
         }
     }
@@ -93,7 +96,11 @@ impl ApiGatewayConfig {
                 Some(resource) => Some(problems.take(nats_url(tree, resource))?),
                 None => None,
             };
-            Some(Self { runtime: tree.runtime().clone(), service, usage_url })
+            Some(Self {
+                runtime: tree.runtime().clone(),
+                service,
+                usage_url,
+            })
         })
     }
 }

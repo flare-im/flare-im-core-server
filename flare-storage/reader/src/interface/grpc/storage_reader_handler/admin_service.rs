@@ -82,8 +82,14 @@ where
             .await
         {
             Ok(export_task_id) => Ok(Response::new(ExportMessagesResponse { export_task_id })),
-            Err(err) if err.code() == Some(flare_im_server_runtime::error::ErrorCode::HttpConflict) => {
-                Err(GatewayError::rpc_status(Code::AlreadyExists, "IDEMPOTENCY_CONFLICT", "idempotency key reused with different export filters"))
+            Err(err)
+                if err.code() == Some(flare_im_server_runtime::error::ErrorCode::HttpConflict) =>
+            {
+                Err(GatewayError::rpc_status(
+                    Code::AlreadyExists,
+                    "IDEMPOTENCY_CONFLICT",
+                    "idempotency key reused with different export filters",
+                ))
             }
             Err(err) => {
                 error!(error = ?err, "create message export task failed");
@@ -207,8 +213,13 @@ where
     ) -> Result<Response<AdminMessagePage>, Status> {
         let storage_request = build_storage_search_request(request.get_ref())?;
         let limit = page_limit(storage_request.pagination.as_ref());
-        let result = self.search_messages(request.map(|_| storage_request)).await?;
-        Ok(Response::new(admin_message_query_response(result.into_inner(), limit)))
+        let result = self
+            .search_messages(request.map(|_| storage_request))
+            .await?;
+        Ok(Response::new(admin_message_query_response(
+            result.into_inner(),
+            limit,
+        )))
     }
 
     async fn get(
@@ -229,8 +240,13 @@ where
         let payload = request.get_ref();
         let storage_request = build_storage_message_events_request(&payload.message_id, payload)?;
         let limit = page_limit(storage_request.pagination.as_ref());
-        let result = self.query_message_events(request.map(|_| storage_request)).await?;
-        Ok(Response::new(admin_message_events_response(result.into_inner(), limit)))
+        let result = self
+            .query_message_events(request.map(|_| storage_request))
+            .await?;
+        Ok(Response::new(admin_message_events_response(
+            result.into_inner(),
+            limit,
+        )))
     }
 
     async fn list_write_ledger(
@@ -239,8 +255,13 @@ where
     ) -> Result<Response<AdminMessageWriteLedgerPage>, Status> {
         let storage_request = build_storage_write_ledger_request(request.get_ref())?;
         let limit = page_limit(storage_request.pagination.as_ref());
-        let result = self.query_message_write_ledger(request.map(|_| storage_request)).await?;
-        Ok(Response::new(admin_message_write_ledger_response(result.into_inner(), limit)))
+        let result = self
+            .query_message_write_ledger(request.map(|_| storage_request))
+            .await?;
+        Ok(Response::new(admin_message_write_ledger_response(
+            result.into_inner(),
+            limit,
+        )))
     }
 
     async fn export(
@@ -253,12 +274,19 @@ where
         }
         let keys = request.metadata().get_all("idempotency-key");
         let mut keys = keys.iter();
-        let key = keys.next().and_then(|key| key.to_str().ok())
-            .filter(|key| !key.is_empty() && key.len() <= 128 && key.bytes().all(|byte| byte.is_ascii_graphic()))
+        let key = keys
+            .next()
+            .and_then(|key| key.to_str().ok())
+            .filter(|key| {
+                !key.is_empty()
+                    && key.len() <= 128
+                    && key.bytes().all(|byte| byte.is_ascii_graphic())
+            })
             .filter(|_| keys.next().is_none())
             .ok_or_else(|| Status::invalid_argument("one idempotency key is required"))?
             .to_owned();
         let storage_request = build_storage_message_export_request(request.get_ref())?;
-        self.export_messages(request.map(|_| storage_request), &key).await
+        self.export_messages(request.map(|_| storage_request), &key)
+            .await
     }
 }

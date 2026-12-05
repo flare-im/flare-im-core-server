@@ -49,7 +49,9 @@ use crate::{
     domain::ports::application_tokens::ApplicationTokenRevocationNotice,
     infrastructure::adapters::redis_token_revocation::RedisTokenRevocation,
     infrastructure::postgres_write::application_tokens::PostgresApplicationTokens,
-    interface::grpc::application_tokens::{ApplicationTokenExchange, ApplicationTokenMaterial, SERVICE},
+    interface::grpc::application_tokens::{
+        ApplicationTokenExchange, ApplicationTokenMaterial, SERVICE,
+    },
 };
 
 /// 应用启动器（仅进程生命周期与传输层）。
@@ -245,7 +247,8 @@ impl ApplicationBootstrap {
                 capability_grpc.clone(),
             );
         let user_context = flare_im_core_service_kit::staff_context::management_rpc_layer(
-            "flare.capability.v1.CapabilityUserService", capability_grpc.gateway_verifier(),
+            "flare.capability.v1.CapabilityUserService",
+            capability_grpc.gateway_verifier(),
         )?;
         let user_service = tower::Layer::layer(&user_context,
             flare_grpc_proto::capability::capability_user_service_server::CapabilityUserServiceServer::from_arc(
@@ -284,7 +287,8 @@ impl ApplicationBootstrap {
                 ),
             )
         });
-        let (exchange, material) = context.application_tokens
+        let (exchange, material) = context
+            .application_tokens
             .map(|services| (services.exchange, Some(services.material)))
             .unwrap_or_default();
         let server = Server::builder()
@@ -341,9 +345,14 @@ fn serve_error(
     format!("gRPC server error: {detail} (address={address})").into()
 }
 
-type TokenExchange = (ApplicationTokenServiceServer<ApplicationTokenExchange>, RpcContextLayer);
+type TokenExchange = (
+    ApplicationTokenServiceServer<ApplicationTokenExchange>,
+    RpcContextLayer,
+);
 
-fn token_projection_server(material: ApplicationTokenMaterial) -> ApplicationTokenProjectionServiceServer<ApplicationTokenMaterial> {
+fn token_projection_server(
+    material: ApplicationTokenMaterial,
+) -> ApplicationTokenProjectionServiceServer<ApplicationTokenMaterial> {
     ApplicationTokenProjectionServiceServer::new(material).max_decoding_message_size(8192)
 }
 
@@ -379,13 +388,18 @@ fn build_application_tokens(
     }))
 }
 
-fn build_token_exchange(config: &CapabilityConfig, store: Arc<PostgresApplicationTokens>) -> Result<Option<TokenExchange>> {
+fn build_token_exchange(
+    config: &CapabilityConfig,
+    store: Arc<PostgresApplicationTokens>,
+) -> Result<Option<TokenExchange>> {
     let section = &config.service;
     let Some(settings) = &section.application_tokens else {
         return Ok(None);
     };
     if settings.key_generation == 0 {
-        return Err(FlareError::system("application tokens require a nonzero key generation"));
+        return Err(FlareError::system(
+            "application tokens require a nonzero key generation",
+        ));
     }
     let credentials = AppCredential::parse_list(settings.exchange_credentials.expose())
         .map_err(|_| FlareError::system("invalid application token exchange credentials"))?;
@@ -394,15 +408,27 @@ fn build_token_exchange(config: &CapabilityConfig, store: Arc<PostgresApplicatio
         .map_err(|_| FlareError::system("invalid application token signing key"))?;
     let internal = required_internal_context_verifier(
         SERVICE,
-        section.internal_ctx_public_keys.as_ref().map(|key| key.expose()),
-        section.internal_ctx_public_key.as_ref().map(|key| key.expose()),
+        section
+            .internal_ctx_public_keys
+            .as_ref()
+            .map(|key| key.expose()),
+        section
+            .internal_ctx_public_key
+            .as_ref()
+            .map(|key| key.expose()),
     )?;
-    let notice = config.notice_redis_url.as_deref()
+    let notice = config
+        .notice_redis_url
+        .as_deref()
         .map(|url| RedisTokenRevocation::new(url, &section.notice_namespace))
         .transpose()?
         .map(|notice| Arc::new(notice) as Arc<dyn ApplicationTokenRevocationNotice>);
     let exchange = ApplicationTokenExchange(Arc::new(ApplicationTokens::new(
-        store, signer, key_id, credentials, notice,
+        store,
+        signer,
+        key_id,
+        credentials,
+        notice,
     )));
     Ok(Some((
         ApplicationTokenServiceServer::new(exchange).max_decoding_message_size(8192),

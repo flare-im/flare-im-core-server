@@ -31,8 +31,13 @@ pub async fn run() -> Result<()> {
     );
 
     let consul = flare_im_core_service_kit::discovery::ConsulAgent::new();
-    let (tokens, watch) = config.service.application_tokens.subscribe(&config.registry, &consul, ACCESS_GATEWAY).await?;
-    tokens.register_age_metric(&flare_im_core_service_kit::metrics::REGISTRY)
+    let (tokens, watch) = config
+        .service
+        .application_tokens
+        .subscribe(&config.registry, &consul, ACCESS_GATEWAY)
+        .await?;
+    tokens
+        .register_age_metric(&flare_im_core_service_kit::metrics::REGISTRY)
         .map_err(|error| flare_im_server_runtime::error::FlareError::system(error.to_string()))?;
     let context = match wire::initialize(config.clone(), &consul, Arc::new(tokens)).await {
         Ok(ctx) => {

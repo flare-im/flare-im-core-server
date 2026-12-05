@@ -9,7 +9,7 @@ use tokio_stream::wrappers::ReceiverStream;
 use tonic::{Request, Response, Status};
 
 use flare_im_core_service_kit::control_auth::{
-    ControlTicketVerifier, CORE_PROJECTION_AUDIENCE, KICK_APP_OPERATION, require_control_ticket,
+    CORE_PROJECTION_AUDIENCE, ControlTicketVerifier, KICK_APP_OPERATION, require_control_ticket,
 };
 use flare_im_core_service_kit::staff_context::VerifiedStaff;
 use flare_im_server_runtime::auth::management::permission::{APP_KICK, USERS_KICK, USERS_READ};
@@ -25,8 +25,8 @@ use crate::application::commands::{
     HeartbeatCommand, LoginCommand, LogoutCommand, ReportDeviceStateCommand,
 };
 use crate::application::handlers::command::DeviceKick;
-use crate::application::queries::GetOnlineStatusQuery;
 use crate::application::handlers::query::presence_watch::{PresenceWatchQuery, watch_presence};
+use crate::application::queries::GetOnlineStatusQuery;
 use crate::infrastructure::adapters::presence_conversion::timestamp;
 use crate::interface::grpc::convert::online::{devices, online_statuses};
 use flare_im_core_service_kit::audit_effects::durable::StaffAudit;
@@ -117,14 +117,26 @@ where
             &self.presence_watcher_handler,
             &self.user_handler,
             &claims.app_id,
-            PresenceWatchQuery { user_ids: input.user_ids, cursor: input.cursor },
-        ).await.into_grpc()?;
-        Ok(Response::new(snapshot.map_or_else(WatchUserPresenceResponse::default, |snapshot| {
-            WatchUserPresenceResponse {
-                cursor: Some(snapshot.cursor),
-                presences: snapshot.presences.into_iter().map(|(user, presence)| (user, presence.into())).collect(),
-            }
-        })))
+            PresenceWatchQuery {
+                user_ids: input.user_ids,
+                cursor: input.cursor,
+            },
+        )
+        .await
+        .into_grpc()?;
+        Ok(Response::new(snapshot.map_or_else(
+            WatchUserPresenceResponse::default,
+            |snapshot| {
+                WatchUserPresenceResponse {
+                    cursor: Some(snapshot.cursor),
+                    presences: snapshot
+                        .presences
+                        .into_iter()
+                        .map(|(user, presence)| (user, presence.into()))
+                        .collect(),
+                }
+            },
+        )))
     }
 
     pub fn with_control_verifier(mut self, verifier: Option<ControlTicketVerifier>) -> Self {
@@ -155,11 +167,16 @@ where
         request: &Request<T>,
     ) -> Result<(Ctx, SignedContextClaims), Status> {
         let ctx = if let Some(ctx) = request.extensions().get::<Ctx>()
-            && ctx.get_data::<VerifiedContext>().and_then(VerifiedContext::claims).is_some()
+            && ctx
+                .get_data::<VerifiedContext>()
+                .and_then(VerifiedContext::claims)
+                .is_some()
         {
             ctx.clone()
         } else {
-            let verifier = self.identity_verifier.as_ref()
+            let verifier = self
+                .identity_verifier
+                .as_ref()
                 .ok_or_else(|| Status::unavailable("online identity verifier not configured"))?;
             verify_signed_context_metadata(request.metadata(), verifier)?
         };
@@ -475,21 +492,33 @@ where
         let request_data = request.get_ref();
         let app_id = request_data.app_id.clone();
         let actor = require_control_ticket(
-            &request, self.control_verifier.as_ref(), CORE_PROJECTION_AUDIENCE, KICK_APP_OPERATION,
+            &request,
+            self.control_verifier.as_ref(),
+            CORE_PROJECTION_AUDIENCE,
+            KICK_APP_OPERATION,
         )?;
         actor.require_app(&app_id)?;
-        let version = request_data.expected_app_version
+        let version = request_data
+            .expected_app_version
             .ok_or_else(|| Status::invalid_argument("scheduler kick requires app version"))?;
-        let fence = self.app_kick_fence.as_ref()
+        let fence = self
+            .app_kick_fence
+            .as_ref()
             .ok_or_else(|| Status::failed_precondition("app fence not configured"))?;
         let Some(lease) = fence.acquire(&app_id, version).await? else {
-            return Ok(Response::new(KickAppResponse { kicked: 0, superseded: true }));
+            return Ok(Response::new(KickAppResponse {
+                kicked: 0,
+                superseded: true,
+            }));
         };
         tracing::info!(actor_id = %actor.subject, app_id = %actor.app_id, "scheduler kick_app authorized");
         let kicked = tokio::time::timeout(
             std::time::Duration::from_secs(10),
             self.user_handler.kick_app(&app_id, &request_data.reason),
-        ).await.map_err(|_| Status::deadline_exceeded("app kick deadline"))?.into_grpc()?;
+        )
+        .await
+        .map_err(|_| Status::deadline_exceeded("app kick deadline"))?
+        .into_grpc()?;
         lease.finish().await?;
         Ok(Response::new(KickAppResponse {
             kicked,
@@ -503,7 +532,9 @@ where
     ) -> Result<SignedContextClaims, Status> {
         let (_, claims) = self.verified_identity(request)?;
         flare_im_core_service_kit::identity_revocation::validate_identity_revocation(
-            &self.trusted_integrations, &claims, request.get_ref(),
+            &self.trusted_integrations,
+            &claims,
+            request.get_ref(),
         )?;
         Ok(claims)
     }
@@ -516,7 +547,8 @@ where
     ) -> Result<Response<flare_grpc_proto::auth_revoke::RevokeIdentitySessionsResponse>, Status>
     {
         let claims = self.authorize_identity_revocation(&request)?;
-        self.apply_identity_revocation(request.into_inner(), claims).await
+        self.apply_identity_revocation(request.into_inner(), claims)
+            .await
     }
 
     pub(crate) async fn apply_identity_revocation(

@@ -19,7 +19,9 @@ pub mod reconcile;
 pub mod resolve;
 pub mod version;
 
-pub use app_state::{AppPluginState, ApprovedGrant, DesiredAppState, PresentedAppState, RuntimePatch, StateLifecycle};
+pub use app_state::{
+    AppPluginState, ApprovedGrant, DesiredAppState, PresentedAppState, RuntimePatch, StateLifecycle,
+};
 pub use deployment::{
     DeploymentFilter, DeploymentRegistration, PluginDeploymentRecord, valid_deployment_id,
 };

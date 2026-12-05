@@ -23,7 +23,10 @@ use crate::domain::aggregate::plugin::{
     WebBundleAttachment, WebBundleFilter, WebBundleRef, namespace_conflict,
 };
 use crate::domain::ports::plugin_package::{PackageReference, RegistrationEvidence};
-use crate::domain::write_repo::plugin_registry::{PluginRegistryRepository, ReconcileCursor, RegistryStaffEvidence, RegistryStaffWrite, RegistryStaffOutcome, PreparedConfig};
+use crate::domain::write_repo::plugin_registry::{
+    PluginRegistryRepository, PreparedConfig, ReconcileCursor, RegistryStaffEvidence,
+    RegistryStaffOutcome, RegistryStaffWrite,
+};
 use crate::infrastructure::adapters::plugin_config_cipher_aes::PluginConfigCipher;
 
 const VERSION_COLUMNS: &str = "plugin_id,plugin_version,display_name,publisher_id,manifest_digest,kind,published,revoked,suspended,created_at,updated_at";
@@ -61,14 +64,13 @@ fn unavailable(error: sqlx::Error) -> PluginRegistryError {
 }
 
 async fn manifest_in(tx: &mut PgConnection, digest: &str) -> RegistryResult<PluginManifest> {
-    let raw: String = sqlx::query_scalar(
-        "SELECT manifest_json FROM plugin_versions WHERE manifest_digest=$1",
-    )
-    .bind(digest)
-    .fetch_optional(tx)
-    .await
-    .map_err(unavailable)?
-    .ok_or(PluginRegistryError::NotFound)?;
+    let raw: String =
+        sqlx::query_scalar("SELECT manifest_json FROM plugin_versions WHERE manifest_digest=$1")
+            .bind(digest)
+            .fetch_optional(tx)
+            .await
+            .map_err(unavailable)?
+            .ok_or(PluginRegistryError::NotFound)?;
     PluginManifest::from_json(raw.as_bytes()).map_err(|_| PluginRegistryError::Unavailable)
 }
 
@@ -325,10 +327,7 @@ pub(in crate::infrastructure) async fn apply_projected_bindings(
 }
 
 /// Removes the development deployments and versions of `plugin_id` no binding holds any more.
-async fn prune_development(
-    tx: &mut PgConnection,
-    plugin_id: &str,
-) -> RegistryResult<()> {
+async fn prune_development(tx: &mut PgConnection, plugin_id: &str) -> RegistryResult<()> {
     sqlx::query(
         "DELETE FROM plugin_deployments d USING plugin_versions v \
          WHERE v.manifest_digest=d.manifest_digest AND v.development AND d.plugin_id=$1 \
@@ -689,7 +688,9 @@ impl PluginRegistryRepository for PostgresPluginRegistry {
         change: &VersionStateChange,
     ) -> RegistryResult<PluginVersion> {
         let mut tx = self.pool.begin().await.map_err(unavailable)?;
-        let result = self.set_version_state_in(&mut tx, plugin_id, plugin_version, change).await?;
+        let result = self
+            .set_version_state_in(&mut tx, plugin_id, plugin_version, change)
+            .await?;
         tx.commit().await.map_err(unavailable)?;
         Ok(result)
     }
@@ -806,7 +807,9 @@ impl PluginRegistryRepository for PostgresPluginRegistry {
         desired.validate()?;
         let manifest = self.cached_manifest(&desired.manifest_digest).await?;
         if manifest.plugin_id != desired.plugin_id || manifest.version != desired.plugin_version {
-            return Err(PluginRegistryError::Invalid("configuration release does not match".into()));
+            return Err(PluginRegistryError::Invalid(
+                "configuration release does not match".into(),
+            ));
         }
         let mut state = desired.applied_to(None)?;
         self.cipher.open_state(&mut state)?;
@@ -1080,7 +1083,9 @@ impl PluginRegistryRepository for PostgresPluginRegistry {
 
     async fn set_development_app(&self, app_id: &str, development: bool) -> RegistryResult<()> {
         let mut tx = self.pool.begin().await.map_err(unavailable)?;
-        let result = self.set_development_app_in(&mut tx, app_id, development).await?;
+        let result = self
+            .set_development_app_in(&mut tx, app_id, development)
+            .await?;
         tx.commit().await.map_err(unavailable)?;
         Ok(result)
     }

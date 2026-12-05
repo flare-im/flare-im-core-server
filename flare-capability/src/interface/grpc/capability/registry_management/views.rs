@@ -90,5 +90,7 @@ pub(super) fn development_view(input: DevRegistered) -> DevelopmentPluginRegistr
 }
 
 fn json_value(value: JsonDocument) -> JsonValue {
-    JsonValue { utf8: value.as_str().as_bytes().to_vec() }
+    JsonValue {
+        utf8: value.as_str().as_bytes().to_vec(),
+    }
 }

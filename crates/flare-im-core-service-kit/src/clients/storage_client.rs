@@ -3,7 +3,9 @@ use tonic::transport::Channel;
 
 use crate::clients::Ctx;
 use flare_grpc_proto::storage::storage_reader_service_client::StorageReaderServiceClient;
-use flare_grpc_proto::storage::{GetConversationMessageHeadRequest, GetConversationMessageHeadResponse};
+use flare_grpc_proto::storage::{
+    GetConversationMessageHeadRequest, GetConversationMessageHeadResponse,
+};
 
 #[derive(Clone)]
 pub struct StorageReaderServiceClientWrapper {
@@ -39,5 +41,4 @@ impl StorageReaderServiceClientWrapper {
             .await?;
         Ok(response.into_inner())
     }
-
 }

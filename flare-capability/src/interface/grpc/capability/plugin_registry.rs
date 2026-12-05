@@ -6,7 +6,7 @@ use flare_grpc_proto::capability::{GenericRequest, GenericResponse};
 use flare_im_core_capability_core::plugin::data::DataRequest;
 use flare_im_core_capability_core::plugin::signature::PublisherTrustStore;
 use flare_im_core_service_kit::control_auth::{
-    ControlTicketVerifier, CORE_PROJECTION_AUDIENCE, require_control_ticket,
+    CORE_PROJECTION_AUDIENCE, ControlTicketVerifier, require_control_ticket,
 };
 use flare_im_server_runtime::auth::management::DEPLOYMENT_SCOPE_APP;
 use serde::de::DeserializeOwned;
@@ -74,10 +74,8 @@ pub(super) struct OperationSpec {
 
 pub(super) fn spec_of(operation: &str) -> Option<OperationSpec> {
     let (access, scope, machine_only) = match operation {
-        VERSION_SET_STATE | DEPLOYMENT_REGISTER
-        | DEV_FLAG_APP | WEB_BUNDLE_ATTACH | WEB_BUNDLE_WITHDRAW => {
-            (Access::Write, Scope::Deployment, false)
-        }
+        VERSION_SET_STATE | DEPLOYMENT_REGISTER | DEV_FLAG_APP | WEB_BUNDLE_ATTACH
+        | WEB_BUNDLE_WITHDRAW => (Access::Write, Scope::Deployment, false),
         VERSION_LIST | VERSION_GET | VERSION_ASSET | DEPLOYMENT_LIST | WEB_BUNDLE_LIST => {
             (Access::Read, Scope::Deployment, false)
         }
@@ -134,9 +132,13 @@ impl Caller {
 pub(super) fn into_status(error: PluginRegistryError) -> Status {
     match &error {
         PluginRegistryError::Invalid(reason) => Status::invalid_argument(reason.clone()),
-        PluginRegistryError::IdempotencyConflict => flare_im_server_runtime_gateway::errors::GatewayError::rpc_status(
-            tonic::Code::AlreadyExists, "IDEMPOTENCY_CONFLICT", "idempotency key already used",
-        ),
+        PluginRegistryError::IdempotencyConflict => {
+            flare_im_server_runtime_gateway::errors::GatewayError::rpc_status(
+                tonic::Code::AlreadyExists,
+                "IDEMPOTENCY_CONFLICT",
+                "idempotency key already used",
+            )
+        }
         PluginRegistryError::NotFound => Status::not_found(error.to_string()),
         PluginRegistryError::Conflict(reason) => Status::failed_precondition(reason.clone()),
         PluginRegistryError::Denied(reason) => Status::permission_denied(reason.clone()),
@@ -262,9 +264,15 @@ impl CapabilityGrpcServer {
 
     fn registry_caller(&self, request: &Request<GenericRequest>) -> Result<Caller, Status> {
         let actor = require_control_ticket(
-            request, self.control_verifier.as_ref(), CORE_PROJECTION_AUDIENCE, &request.get_ref().operation,
+            request,
+            self.control_verifier.as_ref(),
+            CORE_PROJECTION_AUDIENCE,
+            &request.get_ref().operation,
         )?;
-        Ok(Caller::Worker { subject: actor.subject, app: actor.app_id })
+        Ok(Caller::Worker {
+            subject: actor.subject,
+            app: actor.app_id,
+        })
     }
 
     /// `spec` was found for this request's operation. A write leaves an execution record: the
@@ -325,13 +333,13 @@ async fn run(
     payload: Vec<u8>,
 ) -> Result<(String, Value), Status> {
     match operation {
-        VERSION_SET_STATE | VERSION_LIST | VERSION_GET
-        | VERSION_ASSET => run_version(registry, operation, payload).await,
+        VERSION_SET_STATE | VERSION_LIST | VERSION_GET | VERSION_ASSET => {
+            run_version(registry, operation, payload).await
+        }
         WEB_BUNDLE_ATTACH | WEB_BUNDLE_WITHDRAW | WEB_BUNDLE_LIST | DEPLOYMENT_REGISTER
         | DEPLOYMENT_LIST | DEV_FLAG_APP => run_distribution(registry, operation, payload).await,
-        CONFIG_PREPARE | CONFIG_PUT | CONFIG_GET | STATUS_GET | RUNTIME_APPLY | DATA_CALL | DEV_REGISTER => {
-            run_application(registry, caller, operation, payload).await
-        }
+        CONFIG_PREPARE | CONFIG_PUT | CONFIG_GET | STATUS_GET | RUNTIME_APPLY | DATA_CALL
+        | DEV_REGISTER => run_application(registry, caller, operation, payload).await,
         _ => Err(Status::unimplemented("unknown plugin registry operation")),
     }
 }
@@ -485,7 +493,11 @@ async fn run_application(
         CONFIG_PREPARE => {
             let desired: DesiredAppState = parse(&payload)?;
             caller.require_application(&desired.app_id)?;
-            let prepared = registry.commands.prepare_config(&desired).await.map_err(into_status)?;
+            let prepared = registry
+                .commands
+                .prepare_config(&desired)
+                .await
+                .map_err(into_status)?;
             Ok((desired.app_id, value(serde_json::to_value(prepared))?))
         }
         CONFIG_PUT => {

@@ -26,12 +26,7 @@ async fn exercise_credential_rpc(repo: Arc<PostgresAppProjectionRepository>, poo
     .unwrap();
     let handler = super::AppProjectionGrpcServer::new(
         repo.clone(),
-        Some(
-            flare_im_core_service_kit::control_auth::fixtures::verifier(
-                &public,
-            )
-            .unwrap(),
-        ),
+        Some(flare_im_core_service_kit::control_auth::fixtures::verifier(&public).unwrap()),
     );
     let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
     let address = listener.local_addr().unwrap();

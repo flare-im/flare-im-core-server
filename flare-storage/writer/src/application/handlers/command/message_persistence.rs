@@ -196,15 +196,15 @@ where
         }
         if let Some(policy) = message.retention_policy.as_ref()
             && retention_mode_enabled(policy.mode)
-                && policy
-                    .expire_after_seconds
-                    .is_some_and(|seconds| seconds <= 0)
-            {
-                return Err(flare_err!(
-                    ErrorCode::InvalidParameter,
-                    "expire_after_seconds must be positive when retention is enabled"
-                ));
-            }
+            && policy
+                .expire_after_seconds
+                .is_some_and(|seconds| seconds <= 0)
+        {
+            return Err(flare_err!(
+                ErrorCode::InvalidParameter,
+                "expire_after_seconds must be positive when retention is enabled"
+            ));
+        }
 
         let mut timeline = extract_timeline_from_extra(&request.metadata, current_millis());
         timeline.persisted_ts = Some(current_millis());

@@ -65,11 +65,14 @@ impl ApplicationBootstrap {
         let handler = context.handler.clone();
         let admin_context = flare_im_core_service_kit::staff_context::management_rpc_layer(
             "flare.media.v1.MediaAdminService",
-            flare_im_core_service_kit::staff_context::management_rpc_verifier(verifier.key_set().clone()),
+            flare_im_core_service_kit::staff_context::management_rpc_verifier(
+                verifier.key_set().clone(),
+            ),
         )?;
 
         let inventory_service = crate::interface::grpc::authenticated_inventory_service(
-            handler.clone(), verifier.clone(),
+            handler.clone(),
+            verifier.clone(),
         )?;
         let user_context = flare_im_core_service_kit::staff_context::management_rpc_layer(
             "flare.media.v1.MediaUserService",

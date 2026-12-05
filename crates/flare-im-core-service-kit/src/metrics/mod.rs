@@ -26,8 +26,6 @@ use prometheus::{
 };
 use tokio::{net::TcpListener, sync::oneshot};
 
-
-
 mod endpoint;
 pub use endpoint::*;
 

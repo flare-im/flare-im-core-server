@@ -10,8 +10,8 @@ use flare_im_core_service_kit::config::{
     CoreProduct, JetStreamTopologySpec, PostgresInstanceConfig, ServiceMetrics,
 };
 use flare_im_server_runtime_config::{
-    ConfigError, ConfigTree, Nats, ObjectStorage, ObjectStorageResource, Postgres, Problems, Redis, Registry, ResourceRef, Secret,
-    ServiceSection, Tier, Validate, ValidateContext, collect,
+    ConfigError, ConfigTree, Nats, ObjectStorage, ObjectStorageResource, Postgres, Problems, Redis,
+    Registry, ResourceRef, Secret, ServiceSection, Tier, Validate, ValidateContext, collect,
 };
 use serde::Deserialize;
 
@@ -197,12 +197,18 @@ impl Validate for PluginSettings {
             out.push("development", "is not allowed with tier = \"production\"");
         }
         if self.package_registration_enabled && self.package_staging.is_none() {
-            out.push("package_staging", "is required when package_registration_enabled is true");
+            out.push(
+                "package_staging",
+                "is required when package_registration_enabled is true",
+            );
         }
         if let Some(endpoint) = self.package_staging_public_endpoint.as_deref()
             && !flare_im_core_capability_core::plugin::runtime::valid_grpc_authority(endpoint)
         {
-            out.push("package_staging_public_endpoint", "must be an http(s):// origin");
+            out.push(
+                "package_staging_public_endpoint",
+                "must be an http(s):// origin",
+            );
         }
         if let Some(provider) = &self.payment_provider
             && !valid_operation(provider.trim())
@@ -551,7 +557,11 @@ postgres = "capability"
 
     #[test]
     fn plugin_package_registration_requires_a_staging_resource_when_enabled() {
-        let disabled = load("plugin = { package_registration_enabled = false }", "development").unwrap();
+        let disabled = load(
+            "plugin = { package_registration_enabled = false }",
+            "development",
+        )
+        .unwrap();
         assert!(disabled.package_staging.is_none());
 
         for config in [
@@ -559,7 +569,11 @@ postgres = "capability"
             r#"plugin = { package_registration_enabled = true, package_staging = "unknown" }"#,
         ] {
             let error = load(config, "development").unwrap_err().to_string();
-            assert!(error.contains("package_staging") || error.contains("unknown object_storage resource"), "{error}");
+            assert!(
+                error.contains("package_staging")
+                    || error.contains("unknown object_storage resource"),
+                "{error}"
+            );
         }
     }
 

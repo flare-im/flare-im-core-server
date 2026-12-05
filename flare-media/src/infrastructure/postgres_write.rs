@@ -17,11 +17,11 @@ const MEDIA_ASSET_COLUMNS: &str = "owner_id, owner_kind, purpose, file_id, file_
      cdn_url, md5, sha256, metadata, uploaded_at, reference_count, status, grace_expires_at, \
      access_type";
 
+mod references;
+mod staff_commands;
 #[cfg(test)]
 #[path = "postgres_write_tests.rs"]
 mod tests;
-mod staff_commands;
-mod references;
 
 #[cfg(test)]
 #[path = "postgres_write_race_tests.rs"]
@@ -123,7 +123,9 @@ impl PostgresMetadataStore {
 
 impl PostgresMetadataStore {
     async fn save_metadata_in(
-        tx: &mut sqlx::PgConnection, app_id: &str, metadata: &MediaFileMetadata,
+        tx: &mut sqlx::PgConnection,
+        app_id: &str,
+        metadata: &MediaFileMetadata,
     ) -> Result<()> {
         let metadata_json = Self::metadata_to_json(&metadata.metadata)?;
         sqlx::query(
@@ -285,21 +287,28 @@ impl PostgresMetadataStore {
             sqlx::query(
                 "INSERT INTO media_staff_cleanup_completed (app_id,job_id,file_id)
                  VALUES ($1,$2::uuid,$3) ON CONFLICT DO NOTHING",
-            ).bind(app_id).bind(job).bind(file_id).execute(&mut *tx)
-                .await.map_err(staff_commands::db_error)?;
+            )
+            .bind(app_id)
+            .bind(job)
+            .bind(file_id)
+            .execute(&mut *tx)
+            .await
+            .map_err(staff_commands::db_error)?;
         }
         Ok(Some(Box::new(PostgresOrphanClaim {
             tx,
             asset: row.try_into()?,
         })))
     }
-
 }
 
 #[async_trait::async_trait]
 impl MediaMetadataStore for PostgresMetadataStore {
     async fn replace_read_grants(
-        &self, ctx: &flare_im_server_runtime::context::Context, file_id: &str, users: &[String],
+        &self,
+        ctx: &flare_im_server_runtime::context::Context,
+        file_id: &str,
+        users: &[String],
     ) -> Result<()> {
         let app = crate::domain::aggregate::require_app(ctx)?;
         let mut tx = self.pool.begin().await.map_err(staff_commands::db_error)?;
@@ -309,26 +318,35 @@ impl MediaMetadataStore for PostgresMetadataStore {
     }
 
     async fn replace_staff_read_grants(
-        &self, ctx: &flare_im_server_runtime::context::Context, file_id: &str, users: &[String],
+        &self,
+        ctx: &flare_im_server_runtime::context::Context,
+        file_id: &str,
+        users: &[String],
         command: &crate::domain::StaffMediaCommand,
     ) -> Result<()> {
         let app = crate::domain::aggregate::require_app(ctx)?;
         staff_commands::run(self.pool(), command, async |tx| {
             staff_commands::replace_grants_in(tx, app, file_id, users).await?;
             Ok(Vec::new())
-        }).await?;
+        })
+        .await?;
         Ok(())
     }
 
     async fn staff_command_plan(
-        &self, command: &crate::domain::StaffMediaCommand, plan: Vec<u8>,
+        &self,
+        command: &crate::domain::StaffMediaCommand,
+        plan: Vec<u8>,
     ) -> Result<Vec<u8>> {
         staff_commands::run(self.pool(), command, async |_| Ok(plan)).await
     }
 
     async fn claim_staff_orphan(
-        &self, ctx: &flare_im_server_runtime::context::Context, file_id: &str,
-        before: DateTime<Utc>, job: &str,
+        &self,
+        ctx: &flare_im_server_runtime::context::Context,
+        file_id: &str,
+        before: DateTime<Utc>,
+        job: &str,
     ) -> Result<Option<Box<dyn OrphanAssetClaim>>> {
         self.claim_orphan(ctx, file_id, before, Some(job)).await
     }
@@ -337,7 +355,13 @@ impl MediaMetadataStore for PostgresMetadataStore {
         sqlx::query_scalar(
             "SELECT EXISTS(SELECT 1 FROM media_staff_cleanup_completed
              WHERE app_id=$1 AND job_id=$2::uuid AND file_id=$3)",
-        ).bind(app).bind(job).bind(file).fetch_one(self.pool()).await.map_err(staff_commands::db_error)
+        )
+        .bind(app)
+        .bind(job)
+        .bind(file)
+        .fetch_one(self.pool())
+        .await
+        .map_err(staff_commands::db_error)
     }
     async fn has_read_grant(
         &self,
@@ -373,29 +397,39 @@ impl MediaMetadataStore for PostgresMetadataStore {
             .collect()
     }
     async fn save_metadata(
-        &self, ctx: &flare_im_server_runtime::context::Context, metadata: &MediaFileMetadata,
+        &self,
+        ctx: &flare_im_server_runtime::context::Context,
+        metadata: &MediaFileMetadata,
     ) -> Result<()> {
         let app_id = crate::domain::aggregate::require_app(ctx)?;
-        let mut tx = self.pool().begin().await.map_err(staff_commands::db_error)?;
+        let mut tx = self
+            .pool()
+            .begin()
+            .await
+            .map_err(staff_commands::db_error)?;
         Self::save_metadata_in(&mut tx, app_id, metadata).await?;
         tx.commit().await.map_err(staff_commands::db_error)?;
         Ok(())
     }
 
     async fn save_staff_upload(
-        &self, ctx: &flare_im_server_runtime::context::Context, metadata: &MediaFileMetadata,
+        &self,
+        ctx: &flare_im_server_runtime::context::Context,
+        metadata: &MediaFileMetadata,
         command: &crate::domain::StaffMediaCommand,
     ) -> Result<()> {
         let app_id = crate::domain::aggregate::require_app(ctx)?;
         staff_commands::run(self.pool(), command, async |tx| {
             Self::save_metadata_in(tx, app_id, metadata).await?;
             serde_json::to_vec(metadata).map_err(|_| FlareError::system("invalid media receipt"))
-        }).await?;
+        })
+        .await?;
         Ok(())
     }
 
     async fn staff_command_receipt(
-        &self, command: &crate::domain::StaffMediaCommand,
+        &self,
+        command: &crate::domain::StaffMediaCommand,
     ) -> Result<Option<Vec<u8>>> {
         staff_commands::receipt(self.pool(), command).await
     }

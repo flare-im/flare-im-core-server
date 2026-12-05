@@ -49,9 +49,7 @@ mod capability_extension {
     use crate::infrastructure::adapters::capability::DispatchRateLimiter;
     use crate::infrastructure::adapters::capability_runtime_config::CapabilityRuntimeConfig;
     use crate::infrastructure::postgres_write::capability_audit::PostgresCapabilityAuditLog;
-    use crate::interface::grpc::{
-        CapabilityGrpcServer, CapabilityInvocationMetrics,
-    };
+    use crate::interface::grpc::{CapabilityGrpcServer, CapabilityInvocationMetrics};
 
     /// 初始化能力扩展栈：
     ///
@@ -117,7 +115,9 @@ mod capability_extension {
         let section = &config.service;
         let dispatch_verifier = internal_ctx_verifier(section, "Capability Dispatch")?;
         let staff_verifier = dispatch_verifier.as_ref().map(|verifier| {
-            flare_im_core_service_kit::staff_context::management_rpc_verifier(verifier.key_set().clone())
+            flare_im_core_service_kit::staff_context::management_rpc_verifier(
+                verifier.key_set().clone(),
+            )
         });
 
         let mut capability_grpc = CapabilityGrpcServer::new(
@@ -145,9 +145,13 @@ mod capability_extension {
             );
             let staging: Option<Arc<dyn crate::domain::ports::plugin_package::PackageStaging>> =
                 if let Some(resource) = &config.package_staging {
-                    Some(Arc::new(crate::infrastructure::adapters::plugin_package_s3::S3PackageStaging::new(
-                        resource, section.plugin.package_staging_public_endpoint.as_deref(),
-                    ).await))
+                    Some(Arc::new(
+                        crate::infrastructure::adapters::plugin_package_s3::S3PackageStaging::new(
+                            resource,
+                            section.plugin.package_staging_public_endpoint.as_deref(),
+                        )
+                        .await,
+                    ))
                 } else {
                     None
                 };
@@ -338,7 +342,6 @@ pub(super) mod internal_ctx {
             ))),
         }
     }
-
 }
 
 pub(crate) mod message_events {
@@ -1110,7 +1113,8 @@ pub struct ApplicationContext {
     pub capability_runtime: Arc<CapabilityRuntimeConfig>,
     /// 控制面应用投影接收端（`flare.control.v1.AppProjectionService`）；仅当配置了 PostgreSQL。
     pub app_projection: Option<AppProjectionGrpcServer<PostgresAppProjectionRepository>>,
-    pub gateway_credentials: Option<crate::interface::grpc::gateway_credentials::GatewayCredentials>,
+    pub gateway_credentials:
+        Option<crate::interface::grpc::gateway_credentials::GatewayCredentials>,
     pub(super) application_tokens: Option<super::ApplicationTokenServices>,
     /// 平台读在线构建分布（`flare.control.v1.ClientBuildStatsService`）；没有 token_store Redis 时缺席。
     pub client_build_stats: Option<crate::interface::grpc::ClientBuildStatsGrpcServer>,
@@ -1144,8 +1148,12 @@ pub(crate) async fn initialize(
     consul: &flare_im_core_service_kit::discovery::ConsulAgent,
 ) -> Result<ApplicationContext> {
     // 进程级 gRPC 通道解析器：插件调用、资源桥、卡片投递、实时推送与 Hook 测试调用共用。
-    let channels =
-        Arc::new(flare_im_core_service_kit::discovery::GrpcChannelResolver::new(consul.clone(), &config.registry));
+    let channels = Arc::new(
+        flare_im_core_service_kit::discovery::GrpcChannelResolver::new(
+            consul.clone(),
+            &config.registry,
+        ),
+    );
     let section = &config.service;
     let hook_config_repository = database::open_database(config).await?;
     let hook = hook_runtime::build_hook_governance(
@@ -1157,12 +1165,8 @@ pub(crate) async fn initialize(
     let db_pool = hook_config_repository.as_ref().map(|r| r.connection_pool());
     let plugin_routes = plugin_route_book(db_pool.as_ref(), &channels, section).await?;
     let (capability_registry, capability_policy, capability_grpc) =
-        init_capability_extension_stack(
-            config,
-            db_pool.clone(),
-            Arc::clone(&plugin_routes),
-        )
-        .await?;
+        init_capability_extension_stack(config, db_pool.clone(), Arc::clone(&plugin_routes))
+            .await?;
     let capability_runtime = capability_grpc.runtime_config();
     let entity_lifecycle_worker =
         plugin_routes::lifecycle_worker(&plugin_routes, capability_runtime.plugin_call_timeout);
@@ -1261,7 +1265,9 @@ fn gateway_credentials(
 ) -> Option<crate::interface::grpc::gateway_credentials::GatewayCredentials> {
     use crate::infrastructure::postgres_read::gateway_credentials::PostgresGatewayCredentialReader;
     use crate::interface::grpc::gateway_credentials::GatewayCredentials;
-    pool.map(|pool| GatewayCredentials::new(Arc::new(PostgresGatewayCredentialReader(pool)), verifier))
+    pool.map(|pool| {
+        GatewayCredentials::new(Arc::new(PostgresGatewayCredentialReader(pool)), verifier)
+    })
 }
 
 fn build_client_stats_service(
@@ -1337,7 +1343,10 @@ async fn plugin_route_book(
 fn control_verifier(
     section: &CapabilitySection,
 ) -> Result<Option<flare_im_core_service_kit::control_auth::ControlTicketVerifier>> {
-    let control_verifier = flare_im_core_service_kit::control_auth::ControlTicketVerifier::from_config(&section.control_issuers)?;
+    let control_verifier =
+        flare_im_core_service_kit::control_auth::ControlTicketVerifier::from_config(
+            &section.control_issuers,
+        )?;
     if control_verifier.is_none() {
         tracing::warn!("control ticket issuers are missing; projection RPCs fail closed");
     }

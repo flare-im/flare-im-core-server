@@ -72,9 +72,10 @@ impl ApplicationBootstrap {
         let runtime = runtime_plan.service_runtime().add_spawn_with_shutdown(
             "push-proxy-grpc",
             move |shutdown_rx| async move {
-                let svc =
-                    SignedContextLayer::new(verifier).layer(PushServiceServer::new(handler.clone()));
-                let user_svc = tower::Layer::layer(&user_context, PushUserServiceServer::new(handler));
+                let svc = SignedContextLayer::new(verifier)
+                    .layer(PushServiceServer::new(handler.clone()));
+                let user_svc =
+                    tower::Layer::layer(&user_context, PushUserServiceServer::new(handler));
                 let admin_svc =
                     tower::Layer::layer(&admin_context, PushAdminServiceServer::new(admin_handler));
 

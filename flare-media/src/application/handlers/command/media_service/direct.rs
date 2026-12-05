@@ -1,5 +1,5 @@
-use super::*;
 use super::staff_commands::staff_command_conflict;
+use super::*;
 use crate::domain::aggregate::{require_app, require_owner};
 
 impl MediaService {
@@ -73,13 +73,21 @@ impl MediaService {
                 return Ok(self.direct_state_from_session(&session));
             }
             if plan.expires_at <= now
-                || self.staff_metadata()?.load_metadata(ctx, &plan.file_id).await?.is_some()
+                || self
+                    .staff_metadata()?
+                    .load_metadata(ctx, &plan.file_id)
+                    .await?
+                    .is_some()
             {
                 return Err(Self::session_not_found(&plan.upload_id));
             }
             (plan.upload_id, plan.file_id, plan.expires_at)
         } else {
-            (Uuid::new_v4().to_string(), Uuid::new_v4().to_string(), expires_at)
+            (
+                Uuid::new_v4().to_string(),
+                Uuid::new_v4().to_string(),
+                expires_at,
+            )
         };
         let file_size = metadata.file_size.max(0);
         let file_category = infer_file_category(
@@ -196,9 +204,13 @@ impl MediaService {
         // A concurrent duplicate may have opened another multipart handle for the same key.
         // Abort only that losing handle. The selected session's staging object is untouched.
         if let Some(loser) = &session.storage_upload_id {
-            object_repo.abort_multipart_upload(object_key, loser).await?;
+            object_repo
+                .abort_multipart_upload(object_key, loser)
+                .await?;
         }
-        let existing = store.get_session(&session.upload_id).await?
+        let existing = store
+            .get_session(&session.upload_id)
+            .await?
             .ok_or_else(|| Self::session_not_found(&session.upload_id))?;
         Self::authorize_upload_session(ctx, &existing)?;
         Ok(self.direct_state_from_session(&existing))
@@ -389,11 +401,15 @@ impl MediaService {
         upload_id: &str,
         parts: &[UploadedPartRecord],
     ) -> Result<DirectUploadSessionState> {
-        self.merge_direct_upload_parts(ctx, upload_id, parts, None).await
+        self.merge_direct_upload_parts(ctx, upload_id, parts, None)
+            .await
     }
 
     pub(super) async fn merge_direct_upload_parts(
-        &self, ctx: &Context, upload_id: &str, parts: &[UploadedPartRecord],
+        &self,
+        ctx: &Context,
+        upload_id: &str,
+        parts: &[UploadedPartRecord],
         staff: Option<&crate::domain::StaffMediaCommand>,
     ) -> Result<DirectUploadSessionState> {
         ctx.ensure_not_cancelled().map_err(map_context_error)?;
@@ -450,23 +466,32 @@ impl MediaService {
                 }
                 if staff.is_some() && current.status != UploadSessionStatus::Pending {
                     return Err(flare_im_server_runtime::flare_err!(
-                        ErrorCode::InvalidParameter, "upload session is no longer pending"
+                        ErrorCode::InvalidParameter,
+                        "upload session is no longer pending"
                     ));
                 }
                 if staff.is_some() && current.staff_commits.len() >= 1024 {
                     return Err(flare_im_server_runtime::flare_err!(
-                        ErrorCode::ResourceExhausted, "upload command limit exceeded"
+                        ErrorCode::ResourceExhausted,
+                        "upload command limit exceeded"
                     ));
                 }
                 for part in parts {
                     current.merge_uploaded_part(part.clone());
                 }
                 if let Some(command) = staff {
-                    current.staff_commits.insert(command.key.clone(), crate::domain::StaffUploadCommit {
-                        fingerprint: command.fingerprint,
-                        part_numbers: current.uploaded_parts.iter().map(|part| part.part_number).collect(),
-                        uploaded_size: current.uploaded_size,
-                    });
+                    current.staff_commits.insert(
+                        command.key.clone(),
+                        crate::domain::StaffUploadCommit {
+                            fingerprint: command.fingerprint,
+                            part_numbers: current
+                                .uploaded_parts
+                                .iter()
+                                .map(|part| part.part_number)
+                                .collect(),
+                            uploaded_size: current.uploaded_size,
+                        },
+                    );
                 }
                 current.updated_at = now;
                 current.expires_at = now + ttl;
@@ -476,12 +501,18 @@ impl MediaService {
             .ok_or_else(|| Self::session_not_found(upload_id))?;
         let mut state = self.direct_state_from_session(&session);
         if let Some(command) = staff {
-            let saved = session.staff_commits.get(&command.key)
-                .ok_or_else(|| flare_im_server_runtime::error::FlareError::system("missing upload receipt"))?;
+            let saved = session.staff_commits.get(&command.key).ok_or_else(|| {
+                flare_im_server_runtime::error::FlareError::system("missing upload receipt")
+            })?;
             state.uploaded_size = saved.uploaded_size;
-            state.uploaded_parts = saved.part_numbers.iter().map(|part| UploadedPartRecord {
-                part_number: *part, ..Default::default()
-            }).collect();
+            state.uploaded_parts = saved
+                .part_numbers
+                .iter()
+                .map(|part| UploadedPartRecord {
+                    part_number: *part,
+                    ..Default::default()
+                })
+                .collect();
         }
         Ok(state)
     }
@@ -500,7 +531,10 @@ impl MediaService {
     }
 
     pub(super) async fn complete_upload_as(
-        &self, ctx: &Context, upload_id: &str, staff: Option<&crate::domain::StaffMediaCommand>,
+        &self,
+        ctx: &Context,
+        upload_id: &str,
+        staff: Option<&crate::domain::StaffMediaCommand>,
     ) -> Result<MediaFileMetadata> {
         ctx.ensure_not_cancelled().map_err(map_context_error)?;
         let (store, object_repo, mut session) =
@@ -782,7 +816,8 @@ fn direct_upload_metadata(
 ) -> std::collections::HashMap<String, String> {
     let mut pairs = metadata.metadata.clone();
     pairs.insert("app_id".to_owned(), app_id.to_owned());
-    pairs.entry(FILE_CATEGORY_METADATA_KEY.to_owned())
+    pairs
+        .entry(FILE_CATEGORY_METADATA_KEY.to_owned())
         .or_insert_with(|| file_category.to_owned());
     pairs
 }

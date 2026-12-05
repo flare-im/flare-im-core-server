@@ -168,7 +168,13 @@ return 1
             .arg(&session.upload_id)
             .invoke_async(&mut *conn)
             .await
-            .map_err(|error| map_infra_error(error, ErrorCode::NetworkError, "create staff upload session"))
+            .map_err(|error| {
+                map_infra_error(
+                    error,
+                    ErrorCode::NetworkError,
+                    "create staff upload session",
+                )
+            })
     }
 
     async fn get_session(&self, upload_id: &str) -> Result<Option<UploadSession>> {

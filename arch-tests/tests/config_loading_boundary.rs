@@ -7,18 +7,50 @@ use std::path::{Path, PathBuf};
 /// (crate 目录, crate 名, 段键)。
 const SERVICES: &[(&str, &str, &str)] = &[
     ("flare-api-gateway", "flare-api-gateway", "api_gateway"),
-    ("flare-admin-gateway", "flare-admin-gateway", "admin_gateway"),
-    ("flare-signaling/gateway", "flare-signaling-gateway", "signaling_gateway"),
-    ("flare-signaling/online", "flare-signaling-online", "signaling_online"),
-    ("flare-signaling/route", "flare-signaling-route", "signaling_route"),
+    (
+        "flare-admin-gateway",
+        "flare-admin-gateway",
+        "admin_gateway",
+    ),
+    (
+        "flare-signaling/gateway",
+        "flare-signaling-gateway",
+        "signaling_gateway",
+    ),
+    (
+        "flare-signaling/online",
+        "flare-signaling-online",
+        "signaling_online",
+    ),
+    (
+        "flare-signaling/route",
+        "flare-signaling-route",
+        "signaling_route",
+    ),
     ("flare-push/proxy", "flare-push-proxy", "push_proxy"),
     ("flare-push/server", "flare-push-server", "push_server"),
     ("flare-push/worker", "flare-push-worker", "push_worker"),
-    ("flare-storage/writer", "flare-storage-writer", "storage_writer"),
-    ("flare-storage/reader", "flare-storage-reader", "storage_reader"),
+    (
+        "flare-storage/writer",
+        "flare-storage-writer",
+        "storage_writer",
+    ),
+    (
+        "flare-storage/reader",
+        "flare-storage-reader",
+        "storage_reader",
+    ),
     ("flare-conversation", "flare-conversation", "conversation"),
-    ("flare-sync-orchestrator", "flare-sync-orchestrator", "sync_orchestrator"),
-    ("flare-message-ingest", "flare-message-ingest", "message_ingest"),
+    (
+        "flare-sync-orchestrator",
+        "flare-sync-orchestrator",
+        "sync_orchestrator",
+    ),
+    (
+        "flare-message-ingest",
+        "flare-message-ingest",
+        "message_ingest",
+    ),
     ("flare-orchestrator", "flare-orchestrator", "orchestrator"),
     ("flare-capability", "flare-capability", "capability"),
     ("flare-media", "flare-media", "media"),
@@ -29,8 +61,8 @@ fn every_service_loads_through_the_kit_startup_and_checks_its_examples() {
     let root = workspace_root();
     let mut violations = Vec::new();
     for (dir, krate, key) in SERVICES {
-        let bootstrap = fs::read_to_string(root.join(dir).join("src/bootstrap/mod.rs"))
-            .unwrap_or_default();
+        let bootstrap =
+            fs::read_to_string(root.join(dir).join("src/bootstrap/mod.rs")).unwrap_or_default();
         if !bootstrap.contains("config::start(") {
             violations.push(format!("{dir}: bootstrap::run must call config::start"));
         }
@@ -70,7 +102,9 @@ fn committed_config_has_environment_files_and_no_placeholders_or_literal_credent
     for file in toml_files_under(&root.join("config")) {
         let name = file.display().to_string();
         if name.contains("/environments/") && name.ends_with(".example.toml") {
-            violations.push(format!("{name}: environment files are real files, not examples"));
+            violations.push(format!(
+                "{name}: environment files are real files, not examples"
+            ));
         }
         let text = fs::read_to_string(&file).expect("read config");
         for (n, line) in text.lines().enumerate() {

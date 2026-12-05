@@ -53,7 +53,8 @@ pub struct SignalingGatewaySection {
     #[serde(default)]
     pub metrics: Option<ServiceMetrics>,
 
-    pub application_tokens: flare_im_core_service_kit::application_token_watch::ApplicationTokenSettings,
+    pub application_tokens:
+        flare_im_core_service_kit::application_token_watch::ApplicationTokenSettings,
     /// Kick and application notifications and connection-build reporting.
     #[serde(default)]
     pub token_store: Option<ResourceRef<Redis>>,

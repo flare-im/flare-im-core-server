@@ -323,7 +323,10 @@ impl<R: ConversationRepository + Send + Sync> UserService<R> {
         use crate::domain::write_repo::{KICK_PENDING_CONFIRMATION, staff_kick::KickTarget};
         use futures_util::{StreamExt, TryStreamExt};
 
-        let plan = self.conversation_repository.plan_staff_kick(&command).await?;
+        let plan = self
+            .conversation_repository
+            .plan_staff_kick(&command)
+            .await?;
         if let Some(sink) = &self.binding_revocations {
             let reason = if matches!(command.target, KickTarget::App) {
                 BindingRevocationReason::AppKicked
@@ -332,16 +335,28 @@ impl<R: ConversationRepository + Send + Sync> UserService<R> {
             };
             let mut devices = std::collections::BTreeSet::new();
             devices.extend(
-                plan.targets.iter().map(|target| (target.user.as_str(), target.device.as_str()))
+                plan.targets
+                    .iter()
+                    .map(|target| (target.user.as_str(), target.device.as_str())),
             );
             if let KickTarget::Device { user, device } = command.target {
                 devices.insert((user, device));
             }
             for (user, device) in devices {
-                sink.submit(BindingRevocation::device(command.app, user, device, reason, plan.cutoff_ms));
+                sink.submit(BindingRevocation::device(
+                    command.app,
+                    user,
+                    device,
+                    reason,
+                    plan.cutoff_ms,
+                ));
             }
         }
-        let command_ids: Vec<_> = plan.targets.iter().map(|target| target.command_id.clone()).collect();
+        let command_ids: Vec<_> = plan
+            .targets
+            .iter()
+            .map(|target| target.command_id.clone())
+            .collect();
         let repository = self.conversation_repository.clone();
         let confirmations: Vec<bool> = futures_util::stream::iter(command_ids)
             .map(move |command_id| {
@@ -352,9 +367,16 @@ impl<R: ConversationRepository + Send + Sync> UserService<R> {
             .try_collect()
             .await?;
         if confirmations.iter().any(|complete| !complete) {
-            return Err(flare_err!(ErrorCode::ServiceUnavailable, KICK_PENDING_CONFIRMATION));
+            return Err(flare_err!(
+                ErrorCode::ServiceUnavailable,
+                KICK_PENDING_CONFIRMATION
+            ));
         }
-        let mut devices: Vec<_> = plan.targets.into_iter().map(|target| target.device).collect();
+        let mut devices: Vec<_> = plan
+            .targets
+            .into_iter()
+            .map(|target| target.device)
+            .collect();
         devices.sort();
         if !matches!(command.target, KickTarget::App) {
             devices.dedup();

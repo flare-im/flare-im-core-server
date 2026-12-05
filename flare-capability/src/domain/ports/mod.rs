@@ -9,5 +9,5 @@ pub mod realtime_delivery;
 pub mod resource_access;
 pub mod service_dispatch;
 
-pub mod plugin_package;
 pub mod application_tokens;
+pub mod plugin_package;

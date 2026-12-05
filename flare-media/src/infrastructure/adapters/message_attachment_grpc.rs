@@ -85,7 +85,6 @@ impl Reader {
             }
         }
     }
-
 }
 
 #[async_trait::async_trait]
@@ -95,25 +94,34 @@ impl MessageAttachmentReader for Reader {
         ctx: &Context,
         message_id: &str,
     ) -> Result<Option<flare_proto::common::Message>> {
-        let unavailable = || flare_im_server_runtime::flare_err!(
-            ErrorCode::ServiceUnavailable,
-            "message attachment reader unavailable"
-        );
+        let unavailable = || {
+            flare_im_server_runtime::flare_err!(
+                ErrorCode::ServiceUnavailable,
+                "message attachment reader unavailable"
+            )
+        };
         let call = async {
             let mut request = tonic::Request::new(GetMessageRequest {
                 message_id: message_id.to_owned(),
             });
-            if !flare_im_server_runtime::forward_signed_context(&mut request, ctx).unwrap_or(false) {
+            if !flare_im_server_runtime::forward_signed_context(&mut request, ctx).unwrap_or(false)
+            {
                 return Err(flare_im_server_runtime::flare_err!(
                     ErrorCode::PermissionDenied,
                     "verified message reader context required"
                 ));
             }
-            match StorageReaderServiceClient::new(self.channel().await?).get_message(request).await {
+            match StorageReaderServiceClient::new(self.channel().await?)
+                .get_message(request)
+                .await
+            {
                 Ok(response) => Ok(response.into_inner().message),
                 Err(status) if status.code() == tonic::Code::NotFound => Ok(None),
                 Err(status) if status.code() == tonic::Code::PermissionDenied => {
-                    Err(flare_im_server_runtime::flare_err!(ErrorCode::PermissionDenied, "message attachment is not readable"))
+                    Err(flare_im_server_runtime::flare_err!(
+                        ErrorCode::PermissionDenied,
+                        "message attachment is not readable"
+                    ))
                 }
                 Err(_) => Err(unavailable()),
             }

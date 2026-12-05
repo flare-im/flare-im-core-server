@@ -4,10 +4,7 @@ use crate::application::handlers::command::plugin_route_book::PluginRouteBook;
 use crate::infrastructure::postgres_read::capability_policy::PostgresCapabilityPolicy;
 use crate::infrastructure::postgres_write::hook_config::PostgresHookConfigRepository;
 use crate::interface::grpc::{HookManagementGrpcServer, HookServiceServer};
-use ed25519_dalek::{
-    SigningKey,
-    pkcs8::{EncodePrivateKey},
-};
+use ed25519_dalek::{SigningKey, pkcs8::EncodePrivateKey};
 use flare_grpc_proto::capability::{hook_management_service_server::HookManagementService, *};
 use flare_im_core_service_kit::audit_effects::durable::{EvidencePublisher, StaffAudit, drain_one};
 use flare_im_server_runtime::{
@@ -31,21 +28,38 @@ use std::{
 use tonic::{Code, Request};
 
 fn request<T>(body: T, app: &str, permission: &str, key: &str) -> Request<T> {
-    let private = SigningKey::from_bytes(&[92; 32]).to_pkcs8_pem(Default::default()).unwrap();
+    let private = SigningKey::from_bytes(&[92; 32])
+        .to_pkcs8_pem(Default::default())
+        .unwrap();
     let (signer, verifier) = SignedContextSigner::local_pair(
-        &private, flare_im_server_runtime::auth::kid::ADMIN_GATEWAY,
-    ).unwrap();
-    let token = signer.sign(&SignedContextIdentity::new(
-        SignedActorType::Staff, "employee", if app == DEPLOYMENT_SCOPE_APP { "" } else { app }, "signed-owner-request",
-    ).with_staff_grant(None, Some(permission.into()), 1)
-        .with_reason("audit test")).unwrap();
+        &private,
+        flare_im_server_runtime::auth::kid::ADMIN_GATEWAY,
+    )
+    .unwrap();
+    let token = signer
+        .sign(
+            &SignedContextIdentity::new(
+                SignedActorType::Staff,
+                "employee",
+                if app == DEPLOYMENT_SCOPE_APP { "" } else { app },
+                "signed-owner-request",
+            )
+            .with_staff_grant(None, Some(permission.into()), 1)
+            .with_reason("audit test"),
+        )
+        .unwrap();
     let mut request = Request::new(body);
     flare_im_server_runtime::set_signed_context_token(&mut request, &token).unwrap();
-    let context = flare_im_server_runtime::grpc::middleware::signed_context::verify_signed_context_metadata(
-        request.metadata(), &verifier,
-    ).unwrap();
+    let context =
+        flare_im_server_runtime::grpc::middleware::signed_context::verify_signed_context_metadata(
+            request.metadata(),
+            &verifier,
+        )
+        .unwrap();
     request.metadata_mut().remove("x-flare-ctx");
-    request.metadata_mut().insert("idempotency-key", key.parse().unwrap());
+    request
+        .metadata_mut()
+        .insert("idempotency-key", key.parse().unwrap());
     request.extensions_mut().insert(context);
     request
 }

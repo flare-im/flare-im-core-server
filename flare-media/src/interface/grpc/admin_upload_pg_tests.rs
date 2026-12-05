@@ -116,7 +116,11 @@ async fn check(pool: Arc<PgPool>, root: PathBuf) {
     let address = listener.local_addr().unwrap();
     let running = Running(tokio::spawn(async move {
         let verifier = keys().1;
-        let inventory = crate::interface::grpc::authenticated_inventory_service(handler.clone(), verifier.clone()).unwrap();
+        let inventory = crate::interface::grpc::authenticated_inventory_service(
+            handler.clone(),
+            verifier.clone(),
+        )
+        .unwrap();
         tonic::transport::Server::builder()
             .add_service(inventory)
             .add_service(authenticated_media_service(handler, verifier))
@@ -129,7 +133,9 @@ async fn check(pool: Arc<PgPool>, root: PathBuf) {
             .unwrap()
             .connect_lazy(),
     );
-    let mut admin = MediaInventoryAdminServiceClient::connect(format!("http://{address}")).await.unwrap();
+    let mut admin = MediaInventoryAdminServiceClient::connect(format!("http://{address}"))
+        .await
+        .unwrap();
     let bytes = png(2, 2);
     assert_eq!(
         admin
@@ -150,8 +156,14 @@ async fn check(pool: Arc<PgPool>, root: PathBuf) {
         .await
         .unwrap()
         .into_inner();
-    let staging_key = session.upload_url.strip_prefix("https://objects.invalid/").unwrap()
-        .split_once('?').unwrap().0.to_owned();
+    let staging_key = session
+        .upload_url
+        .strip_prefix("https://objects.invalid/")
+        .unwrap()
+        .split_once('?')
+        .unwrap()
+        .0
+        .to_owned();
     for (app, actor) in [("app-b", "employee"), ("app-a", "other-employee")] {
         assert!(
             admin
@@ -253,13 +265,15 @@ async fn check(pool: Arc<PgPool>, root: PathBuf) {
             .await
             .unwrap()
             .into_inner();
-        let staging_key = session.upload_url.strip_prefix("https://objects.invalid/").unwrap()
-            .split_once('?').unwrap().0.to_owned();
-        objects
-            .0
-            .lock()
+        let staging_key = session
+            .upload_url
+            .strip_prefix("https://objects.invalid/")
             .unwrap()
-            .insert(staging_key.clone(), bytes);
+            .split_once('?')
+            .unwrap()
+            .0
+            .to_owned();
+        objects.0.lock().unwrap().insert(staging_key.clone(), bytes);
         assert_eq!(
             admin
                 .complete_image_upload(staff(
@@ -300,13 +314,15 @@ async fn check(pool: Arc<PgPool>, root: PathBuf) {
         .await
         .unwrap()
         .into_inner();
-    let staging_key = session.upload_url.strip_prefix("https://objects.invalid/").unwrap()
-        .split_once('?').unwrap().0.to_owned();
-    objects
-        .0
-        .lock()
+    let staging_key = session
+        .upload_url
+        .strip_prefix("https://objects.invalid/")
         .unwrap()
-        .insert(staging_key.clone(), bytes);
+        .split_once('?')
+        .unwrap()
+        .0
+        .to_owned();
+    objects.0.lock().unwrap().insert(staging_key.clone(), bytes);
     assert!(
         admin
             .complete_image_upload(staff(

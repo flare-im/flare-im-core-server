@@ -51,7 +51,10 @@ impl MediaService {
     }
 
     pub(in crate::application::handlers::command::media_service) async fn replace_read_grants(
-        &self, ctx: &Context, file_id: &str, mut users: Vec<String>,
+        &self,
+        ctx: &Context,
+        file_id: &str,
+        mut users: Vec<String>,
         staff: Option<&crate::domain::StaffMediaCommand>,
     ) -> Result<()> {
         require_app(ctx)?;
@@ -85,7 +88,11 @@ impl MediaService {
             )
         })?;
         match staff {
-            Some(command) => store.replace_staff_read_grants(ctx, file_id, &users, command).await,
+            Some(command) => {
+                store
+                    .replace_staff_read_grants(ctx, file_id, &users, command)
+                    .await
+            }
             None => store.replace_read_grants(ctx, file_id, &users).await,
         }
     }

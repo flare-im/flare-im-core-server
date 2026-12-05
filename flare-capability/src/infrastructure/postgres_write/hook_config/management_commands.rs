@@ -19,15 +19,22 @@ impl PostgresHookConfigRepository {
         apply: impl for<'tx> AsyncFnOnce(HookWriteTransaction<'tx>) -> std::result::Result<Vec<u8>, E>,
     ) -> std::result::Result<Vec<u8>, CommandError<E>> {
         command_idempotency::run(
-            &self.pool, key, fingerprint, Duration::from_secs(7 * 24 * 60 * 60),
+            &self.pool,
+            key,
+            fingerprint,
+            Duration::from_secs(7 * 24 * 60 * 60),
             async |connection| apply(HookWriteTransaction(connection)).await,
-        ).await.map(|receipt| receipt.payload)
+        )
+        .await
+        .map(|receipt| receipt.payload)
     }
 }
 
 impl HookWriteTransaction<'_> {
     pub async fn load(
-        &mut self, scope: Option<&str>, id: &str,
+        &mut self,
+        scope: Option<&str>,
+        id: &str,
     ) -> Result<Option<(HookConfigRow, HookConfigItem)>> {
         PostgresHookConfigRepository::lookup_for_update(self.0, scope, id).await
     }
@@ -36,9 +43,7 @@ impl HookWriteTransaction<'_> {
         PostgresHookConfigRepository::global_name_exists_on(&mut *self.0, kind, name).await
     }
 
-    pub async fn save(
-        &mut self, kind: &str, item: &HookConfigItem, creator: &str,
-    ) -> Result<i64> {
+    pub async fn save(&mut self, kind: &str, item: &HookConfigItem, creator: &str) -> Result<i64> {
         PostgresHookConfigRepository::save_in(self.0, None, kind, item, Some(creator)).await
     }
 

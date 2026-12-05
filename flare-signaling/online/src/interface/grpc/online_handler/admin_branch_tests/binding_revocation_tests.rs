@@ -86,7 +86,11 @@ pub(super) async fn kick_rpcs_revoke_the_push_bindings_of_the_kicked_device() {
     let before_ms = chrono::Utc::now().timestamp_millis();
     assert!(
         online
-            .handle_admin_kick_device(staff(admin_kick_device_req("u1", "a1"), "app-a", USERS_KICK))
+            .handle_admin_kick_device(staff(
+                admin_kick_device_req("u1", "a1"),
+                "app-a",
+                USERS_KICK
+            ))
             .await
             .unwrap()
             .into_inner()

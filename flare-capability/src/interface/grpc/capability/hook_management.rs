@@ -17,8 +17,8 @@ use tonic::{Request, Response, Status};
 use super::administer::{
     Access, HookAdministrator, require_evidence_scope, require_hook_scope, trusted_request,
 };
-use crate::interface::grpc::hooks::HookServiceServer;
 use crate::infrastructure::postgres_write::hook_config::PostgresHookConfigRepository;
+use crate::interface::grpc::hooks::HookServiceServer;
 use views::*;
 
 #[derive(Clone)]
@@ -88,27 +88,32 @@ impl HookManagementService for HookManagementGrpcServer {
     }
 
     async fn create_hook(
-        &self, request: Request<CreateManagedHookRequest>,
+        &self,
+        request: Request<CreateManagedHookRequest>,
     ) -> Result<Response<ManagedHookDetail>, Status> {
         self.write(request, "hooks.create", commands::create).await
     }
 
     async fn update_hook(
-        &self, request: Request<UpdateManagedHookRequest>,
+        &self,
+        request: Request<UpdateManagedHookRequest>,
     ) -> Result<Response<ManagedHookDetail>, Status> {
         self.write(request, "hooks.update", commands::update).await
     }
 
     async fn delete_hook(
-        &self, request: Request<ManagedHookId>,
+        &self,
+        request: Request<ManagedHookId>,
     ) -> Result<Response<DeleteManagedHookResult>, Status> {
         self.write(request, "hooks.delete", commands::delete).await
     }
 
     async fn set_hook_status(
-        &self, request: Request<SetManagedHookStatusRequest>,
+        &self,
+        request: Request<SetManagedHookStatusRequest>,
     ) -> Result<Response<ManagedHookStatus>, Status> {
-        self.write(request, "hooks.set_status", commands::set_status).await
+        self.write(request, "hooks.set_status", commands::set_status)
+            .await
     }
 
     async fn get_hook_statistics(

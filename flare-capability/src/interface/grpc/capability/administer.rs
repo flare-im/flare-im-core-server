@@ -1,13 +1,12 @@
 //! Verified scope for managing Hook configuration and execution evidence.
 
+use flare_grpc_proto::capability::GetHookConfigRequest;
 #[cfg(test)]
 use flare_grpc_proto::capability::{
     CreateHookConfigRequest, DeleteHookConfigRequest, GenericRequest, GenericResponse,
-    GetHookStatisticsRequest, ListHookConfigsRequest,
-    QueryHookExecutionsRequest, SetHookStatusRequest, TestHookConfigRequest,
-    UpdateHookConfigRequest,
+    GetHookStatisticsRequest, ListHookConfigsRequest, QueryHookExecutionsRequest,
+    SetHookStatusRequest, TestHookConfigRequest, UpdateHookConfigRequest,
 };
-use flare_grpc_proto::capability::GetHookConfigRequest;
 #[cfg(test)]
 use flare_im_core_service_kit::audit_effects::durable::StaffAudit;
 use flare_im_core_service_kit::staff_context::VerifiedStaff;
@@ -349,7 +348,11 @@ async fn dispatch_hook_tooling(
     Ok(None)
 }
 
-pub(super) fn trusted_request<T>(payload: T, actor: &HookAdministrator, _request_id: &str) -> Request<T> {
+pub(super) fn trusted_request<T>(
+    payload: T,
+    actor: &HookAdministrator,
+    _request_id: &str,
+) -> Request<T> {
     // Preserve the verified token/claims; never rebuild an unsigned Staff from payload IDs.
     let mut request = Request::new(payload);
     request.extensions_mut().insert(actor.staff.ctx.clone());
@@ -532,7 +535,11 @@ mod tests {
         let misplaced = staff_with("acme", HOOKS_DEPLOYMENT_WRITE, None);
         assert!(misplaced.require_scope("", Access::Write).is_err());
         assert!(misplaced.require_scope("acme", Access::Write).is_err());
-        let tenant = staff_with(DEPLOYMENT_SCOPE_APP, HOOKS_DEPLOYMENT_WRITE, Some("tenant-1"));
+        let tenant = staff_with(
+            DEPLOYMENT_SCOPE_APP,
+            HOOKS_DEPLOYMENT_WRITE,
+            Some("tenant-1"),
+        );
         assert!(tenant.require_scope("", Access::Read).is_err());
 
         // 叫 platform 的应用用应用写码，写不了平台行。

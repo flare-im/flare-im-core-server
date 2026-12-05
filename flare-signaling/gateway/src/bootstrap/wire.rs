@@ -83,7 +83,10 @@ pub async fn initialize(
     log_gateway_placement(&gateway_id, &region, &zone);
 
     // 进程级 gRPC 通道解析器：Online、Conversation、Route、Storage/Sync 与 Push Proxy 的连接池共用。
-    let channels = Arc::new(GrpcChannelResolver::new(consul.clone(), &access_config.registry));
+    let channels = Arc::new(GrpcChannelResolver::new(
+        consul.clone(),
+        &access_config.registry,
+    ));
     let ConnectionLayer {
         metrics,
         connection_manager,
@@ -616,7 +619,8 @@ async fn build_authenticated_server(
             access_config.service.default_app_id.clone(),
             app_runtime,
             access_config.service.app_policy,
-        ).with_metrics(metrics.clone()),
+        )
+        .with_metrics(metrics.clone()),
     );
 
     // 13. 长连接服务器

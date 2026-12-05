@@ -37,12 +37,19 @@ impl MessageUserEventService for MessageEventExecuteGrpcHandler {
         let ctx = require_ctx_from_request(&request)?;
         let input = request.into_inner();
         let event_id = input.event_id.trim();
-        if input.conversation_id.trim().is_empty() || input.namespace.trim().is_empty()
-            || input.name.trim().is_empty() || event_id.is_empty() || event_id.len() > 256
+        if input.conversation_id.trim().is_empty()
+            || input.namespace.trim().is_empty()
+            || input.name.trim().is_empty()
+            || event_id.is_empty()
+            || event_id.len() > 256
         {
-            return Err(Status::invalid_argument("conversation, namespace, name and event_id are required"));
+            return Err(Status::invalid_argument(
+                "conversation, namespace, name and event_id are required",
+            ));
         }
-        let payload = input.payload.map_or_else(|| b"null".to_vec(), |value| value.utf8);
+        let payload = input
+            .payload
+            .map_or_else(|| b"null".to_vec(), |value| value.utf8);
         if serde_json::from_slice::<serde_json::Value>(&payload).is_err() {
             return Err(Status::invalid_argument("invalid custom event payload"));
         }
@@ -57,13 +64,23 @@ impl MessageUserEventService for MessageEventExecuteGrpcHandler {
             payload: Some(event::Payload::Custom(CustomEvent {
                 namespace: input.namespace.trim().into(),
                 name: input.name.trim().into(),
-                version: if version.is_empty() { "v1".into() } else { version.into() },
+                version: if version.is_empty() {
+                    "v1".into()
+                } else {
+                    version.into()
+                },
                 payload,
                 attributes: input.attributes,
             })),
         };
-        self.event_handler.handle_event(&ctx, event).await.into_grpc()?;
-        Ok(Response::new(ExecuteUserCustomEventResponse { event_id: event_id.into(), success: true }))
+        self.event_handler
+            .handle_event(&ctx, event)
+            .await
+            .into_grpc()?;
+        Ok(Response::new(ExecuteUserCustomEventResponse {
+            event_id: event_id.into(),
+            success: true,
+        }))
     }
 }
 

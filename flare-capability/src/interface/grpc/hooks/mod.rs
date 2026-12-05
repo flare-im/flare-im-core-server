@@ -7,5 +7,6 @@ pub(crate) mod test_support;
 pub use hook_service::HookServiceServer;
 
 pub(crate) use hook_service::{
-    APPLICATION_HOOKS_UNAVAILABLE, hook_config_item_to_protobuf, protobuf_to_hook_config_item, selector_config, updated_transport,
+    APPLICATION_HOOKS_UNAVAILABLE, hook_config_item_to_protobuf, protobuf_to_hook_config_item,
+    selector_config, updated_transport,
 };

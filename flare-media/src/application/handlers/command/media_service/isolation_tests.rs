@@ -15,7 +15,12 @@ type TestReceipts = HashMap<TestReceiptKey, ([u8; 32], Vec<u8>)>;
 pub(crate) struct Metadata(pub(crate) MetadataMap, Mutex<TestReceipts>);
 
 fn receipt_key(command: &crate::domain::StaffMediaCommand) -> TestReceiptKey {
-    (command.scope.clone(), command.actor.clone(), command.operation, command.key.clone())
+    (
+        command.scope.clone(),
+        command.actor.clone(),
+        command.operation,
+        command.key.clone(),
+    )
 }
 
 /// In-memory claim: the entry is removed at claim time and restored unless committed.
@@ -48,33 +53,54 @@ impl Drop for MemoryClaim {
 
 #[async_trait::async_trait]
 impl MediaMetadataStore for Metadata {
-    async fn staff_command_plan(&self, command: &crate::domain::StaffMediaCommand, plan: Vec<u8>) -> Result<Vec<u8>> {
+    async fn staff_command_plan(
+        &self,
+        command: &crate::domain::StaffMediaCommand,
+        plan: Vec<u8>,
+    ) -> Result<Vec<u8>> {
         let mut receipts = self.1.lock().unwrap();
-        let entry = receipts.entry(receipt_key(command)).or_insert((command.fingerprint, plan));
+        let entry = receipts
+            .entry(receipt_key(command))
+            .or_insert((command.fingerprint, plan));
         if entry.0 != command.fingerprint {
             return Err(super::staff_commands::staff_command_conflict());
         }
         Ok(entry.1.clone())
     }
 
-    async fn staff_command_receipt(&self, command: &crate::domain::StaffMediaCommand) -> Result<Option<Vec<u8>>> {
+    async fn staff_command_receipt(
+        &self,
+        command: &crate::domain::StaffMediaCommand,
+    ) -> Result<Option<Vec<u8>>> {
         let receipts = self.1.lock().unwrap();
         match receipts.get(&receipt_key(command)) {
-            Some((fingerprint, _)) if *fingerprint != command.fingerprint =>
-                Err(super::staff_commands::staff_command_conflict()),
+            Some((fingerprint, _)) if *fingerprint != command.fingerprint => {
+                Err(super::staff_commands::staff_command_conflict())
+            }
             Some((_, bytes)) => Ok(Some(bytes.clone())),
             None => Ok(None),
         }
     }
 
-    async fn save_staff_upload(&self, ctx: &Context, metadata: &MediaFileMetadata, command: &crate::domain::StaffMediaCommand) -> Result<()> {
+    async fn save_staff_upload(
+        &self,
+        ctx: &Context,
+        metadata: &MediaFileMetadata,
+        command: &crate::domain::StaffMediaCommand,
+    ) -> Result<()> {
         self.save_metadata(ctx, metadata).await?;
-        self.staff_command_plan(command, serde_json::to_vec(metadata).unwrap()).await?;
+        self.staff_command_plan(command, serde_json::to_vec(metadata).unwrap())
+            .await?;
         Ok(())
     }
 
-    async fn claim_staff_orphan(&self, ctx: &Context, id: &str, before: chrono::DateTime<Utc>, _job: &str)
-        -> Result<Option<Box<dyn OrphanAssetClaim>>> {
+    async fn claim_staff_orphan(
+        &self,
+        ctx: &Context,
+        id: &str,
+        before: chrono::DateTime<Utc>,
+        _job: &str,
+    ) -> Result<Option<Box<dyn OrphanAssetClaim>>> {
         self.claim_orphaned_asset(ctx, id, before).await
     }
 
@@ -226,15 +252,26 @@ impl UploadSessionStore for Sessions {
     async fn create_staff_session(&self, session: &UploadSession) -> Result<bool> {
         use std::collections::hash_map::Entry;
         match self.0.lock().unwrap().entry(session.upload_id.clone()) {
-            Entry::Vacant(slot) => { slot.insert(session.clone()); Ok(true) },
+            Entry::Vacant(slot) => {
+                slot.insert(session.clone());
+                Ok(true)
+            }
             Entry::Occupied(_) => Ok(false),
         }
     }
-    async fn update_session(&self, id: &str, apply: &crate::domain::ports::SessionUpdate<'_>) -> Result<Option<UploadSession>> {
+    async fn update_session(
+        &self,
+        id: &str,
+        apply: &crate::domain::ports::SessionUpdate<'_>,
+    ) -> Result<Option<UploadSession>> {
         let mut sessions = self.0.lock().unwrap();
-        let Some(session) = sessions.get_mut(id) else { return Ok(None); };
+        let Some(session) = sessions.get_mut(id) else {
+            return Ok(None);
+        };
         let mut next = session.clone();
-        if apply(&mut next)? { *session = next; }
+        if apply(&mut next)? {
+            *session = next;
+        }
         Ok(Some(session.clone()))
     }
     async fn get_session(&self, id: &str) -> Result<Option<UploadSession>> {

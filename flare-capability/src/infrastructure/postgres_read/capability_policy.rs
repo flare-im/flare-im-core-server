@@ -171,7 +171,9 @@ impl CapabilityPolicyBackend for PostgresCapabilityPolicy {
     ) -> Result<()> {
         let app_id = normalize_app_id(app_id);
         let mut tx = self.pool.begin().await.map_err(write_error)?;
-        persist_switch(&mut tx, &app_id, capability_id, enabled).await.map_err(write_error)?;
+        persist_switch(&mut tx, &app_id, capability_id, enabled)
+            .await
+            .map_err(write_error)?;
         tx.commit().await.map_err(write_error)?;
         Ok(())
     }
@@ -180,7 +182,10 @@ impl CapabilityPolicyBackend for PostgresCapabilityPolicy {
         &self,
         command: flare_im_core_capability_core::ports::StaffCapabilitySwitch<'_>,
     ) -> flare_im_server_runtime::error::Result<bool> {
-        crate::infrastructure::postgres_write::capability_switch::set_staff_switch(&self.pool, command).await
+        crate::infrastructure::postgres_write::capability_switch::set_staff_switch(
+            &self.pool, command,
+        )
+        .await
     }
 
     async fn list_app_switches(&self, app_id: &str) -> Result<Vec<AppCapabilitySwitch>> {

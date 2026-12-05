@@ -6,8 +6,8 @@ use flare_im_core_capability_core::plugin::PluginManifest;
 
 use crate::domain::aggregate::plugin::{
     AppPluginState, DeploymentFilter, PluginAssetContent, PluginDeploymentRecord,
-    PluginRegistryError, PresentedAppState, PluginVersion, PluginVersionDetail, RegistryResult, VersionFilter,
-    VersionKey, WebBundleAttachment, WebBundleFilter,
+    PluginRegistryError, PluginVersion, PluginVersionDetail, PresentedAppState, RegistryResult,
+    VersionFilter, VersionKey, WebBundleAttachment, WebBundleFilter,
 };
 use crate::domain::write_repo::plugin_registry::PluginRegistryRepository;
 

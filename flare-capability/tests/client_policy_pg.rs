@@ -22,7 +22,8 @@ use flare_im_core_service_kit::{
     app_notice::AppNotice,
     app_runtime::{AppRuntimeCache, AppRuntimeCacheOptions, AppRuntimeSource, PgAppRuntimeSource},
     control_auth::{
-        CORE_PROJECTION_AUDIENCE, fixtures::{ISSUER as TEST_ISSUER, PROJECTION_SUBJECT as TEST_PROJECTOR},
+        CORE_PROJECTION_AUDIENCE,
+        fixtures::{ISSUER as TEST_ISSUER, PROJECTION_SUBJECT as TEST_PROJECTOR},
     },
 };
 use futures_util::{FutureExt, StreamExt};
@@ -102,14 +103,13 @@ async fn start(pool: &PgPool) -> anyhow::Result<(Server, Worker)> {
     let key = SigningKey::from_bytes(&[91; 32]);
     let private = key.to_pkcs8_pem(Default::default())?;
     let public = key.verifying_key().to_public_key_pem(Default::default())?;
-    let signer = flare_im_server_runtime::TokenService::from_ed25519_private_key(
-        &private,
-        TEST_ISSUER,
-        60,
-    )?;
+    let signer =
+        flare_im_server_runtime::TokenService::from_ed25519_private_key(&private, TEST_ISSUER, 60)?;
     let service = AppProjectionGrpcServer::new(
         Arc::new(PostgresAppProjectionRepository::new(Arc::new(pool.clone()))),
-        Some(flare_im_core_service_kit::control_auth::fixtures::verifier(&public)?),
+        Some(flare_im_core_service_kit::control_auth::fixtures::verifier(
+            &public,
+        )?),
     );
     let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await?;
     let address = listener.local_addr()?;

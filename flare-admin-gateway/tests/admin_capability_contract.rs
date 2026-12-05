@@ -74,9 +74,17 @@ async fn app_capability_switch_targets_the_signed_application() {
     h.recorder.clear();
     let path = "/api/v1/admin/capabilities/app/example.poll";
     let other = h.gateway.token_for_app("PUT", path, OTHER_APP);
-    let (status, _) = send(&h.router, request_with_body(
-        "PUT", path, Some(&other), WRITE_HEADERS, Some(r#"{"enabled":true}"#),
-    )).await;
+    let (status, _) = send(
+        &h.router,
+        request_with_body(
+            "PUT",
+            path,
+            Some(&other),
+            WRITE_HEADERS,
+            Some(r#"{"enabled":true}"#),
+        ),
+    )
+    .await;
     assert_eq!(status, StatusCode::FORBIDDEN);
     assert!(h.recorder.calls().is_empty());
 

@@ -64,7 +64,10 @@ pub async fn initialize(config: PushProxyConfig) -> Result<ApplicationContext> {
     .with_receipts(trace, Arc::new(PushProxyMetrics::new()));
     let admin_handler = PushAdminHandler::new(Some(Arc::new(PushTraceStore::new(push_redis))));
     let keys = KeySet::from_sources(
-        config.internal_ctx_public_keys.as_ref().map(|key| key.expose()),
+        config
+            .internal_ctx_public_keys
+            .as_ref()
+            .map(|key| key.expose()),
         None,
     )
     .map_err(|error| {
@@ -74,8 +77,10 @@ pub async fn initialize(config: PushProxyConfig) -> Result<ApplicationContext> {
         )
     })?
     .unwrap_or_else(KeySet::empty);
-    let admin_context =
-        management_rpc_layer("flare.push.v1.PushAdminService", management_rpc_verifier(keys))?;
+    let admin_context = management_rpc_layer(
+        "flare.push.v1.PushAdminService",
+        management_rpc_verifier(keys),
+    )?;
     Ok(ApplicationContext {
         handler,
         admin_handler,

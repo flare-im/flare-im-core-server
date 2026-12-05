@@ -8,8 +8,8 @@ use std::sync::atomic::{AtomicU64, Ordering};
 use flare_grpc_proto::capability::capability_service_server::CapabilityService;
 use flare_grpc_proto::capability::plugin_invocation_admin_service_server::PluginInvocationAdminService;
 use flare_grpc_proto::capability::{
-    CapabilityDispatchResult as ProtoDispatchResult,
-    DispatchCapabilityRequest, DispatchCapabilityResponse, GenericRequest, GenericResponse,
+    CapabilityDispatchResult as ProtoDispatchResult, DispatchCapabilityRequest,
+    DispatchCapabilityResponse, GenericRequest, GenericResponse,
 };
 use flare_grpc_proto::capability::{PluginAdminAnswer, PluginAdminCall};
 use flare_grpc_proto::flare::gateway::v1::JsonValue;
@@ -34,9 +34,7 @@ use crate::infrastructure::adapters::capability::{
 };
 use crate::infrastructure::adapters::capability_runtime_config::CapabilityRuntimeConfig;
 use crate::infrastructure::postgres_write::capability_audit::PostgresCapabilityAuditLog;
-use crate::interface::grpc::shared::grpc_context::{
-    capability_error_to_status,
-};
+use crate::interface::grpc::shared::grpc_context::capability_error_to_status;
 
 /// 可观测计数（后续可对接 Prometheus / OTel）。
 #[derive(Debug, Default)]
@@ -104,7 +102,7 @@ impl CapabilityGrpcServer {
         audit: Option<Arc<PostgresCapabilityAuditLog>>,
         rate_limiter: Option<Arc<DispatchRateLimiter>>,
         metrics: Arc<CapabilityInvocationMetrics>,
-            plugin_routes: Arc<PluginRouteBook>,
+        plugin_routes: Arc<PluginRouteBook>,
         dispatch_verifier: Option<SignedContextVerifier>,
         staff_verifier: Option<SignedContextVerifier>,
     ) -> Self {
@@ -234,7 +232,6 @@ impl CapabilityGrpcServer {
         .ok_or_else(|| Status::invalid_argument("invalid plugin permission target"))?;
         require_staff(request, &verifier, &code)
     }
-
 
     pub fn runtime_config(&self) -> Arc<CapabilityRuntimeConfig> {
         Arc::clone(&self.runtime)

@@ -494,7 +494,10 @@ fn core_manifest_delivers_purpose_inputs_to_only_the_actual_owners() {
         ("FLARE_CORE_API_KEY_PEPPER", vec!["api-gateway"]),
         ("FLARE_CORE_S3_SECRET_KEY", vec!["media"]),
         ("FLARE_CORE_ADMIN_RPC_PRIVATE_KEY", vec!["admin-gateway"]),
-        ("FLARE_CORE_ADMIN_HTTP_ISSUER_PUBLIC_KEY", vec!["admin-gateway"]),
+        (
+            "FLARE_CORE_ADMIN_HTTP_ISSUER_PUBLIC_KEY",
+            vec!["admin-gateway"],
+        ),
         (
             "FLARE_CORE_AUDIT_NATS_URL",
             vec![
@@ -757,10 +760,18 @@ fn core_manifest_covers_all_existing_binaries_and_scopes_private_keys() {
         );
     }
     for (secret, allowed) in [
-        ("FLARE_CORE_APPLICATION_TOKEN_SIGNING_KEY", &["capability"][..]),
-        ("FLARE_CORE_TOKEN_SUBSCRIBER_SIGNING_KEY", &["api-gateway", "signaling-gateway"][..]),
+        (
+            "FLARE_CORE_APPLICATION_TOKEN_SIGNING_KEY",
+            &["capability"][..],
+        ),
+        (
+            "FLARE_CORE_TOKEN_SUBSCRIBER_SIGNING_KEY",
+            &["api-gateway", "signaling-gateway"][..],
+        ),
     ] {
-        let readers: Vec<_> = manifest.services.iter()
+        let readers: Vec<_> = manifest
+            .services
+            .iter()
             .filter(|service| manifest.env_allowed(service, secret))
             .map(|service| service.name.as_str())
             .collect();

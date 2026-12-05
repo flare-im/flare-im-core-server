@@ -1,6 +1,4 @@
-use super::message_body::{
-    body, content_state,
-};
+use super::message_body::{body, content_state};
 use flare_grpc_proto::storage::{
     ExportMessagesRequest, GetMessageRequest, GetMessageResponse,
     MessageWriteLedgerEntry as ProtoMessageWriteLedgerEntry, QueryMessageEventsRequest,
@@ -15,7 +13,12 @@ use flare_proto::common::{
 const DEFAULT_ADMIN_MESSAGE_QUERY_LIMIT: i32 = 100;
 const MAX_ADMIN_MESSAGE_QUERY_LIMIT: i32 = 500;
 
-use flare_grpc_proto::storage::{AdminMessageQueryRequest, AdminMessagePage, AdminMessageEventsRequest, AdminMessageExportRequest, AdminMessageDetail, AdminMessageEventsPage, AdminMessageWriteLedgerRequest, AdminMessageWriteLedgerPage, AdminMessageWriteLedgerEntry, AdminMessageEvent, AdminMessage};
+use flare_grpc_proto::storage::{
+    AdminMessage, AdminMessageDetail, AdminMessageEvent, AdminMessageEventsPage,
+    AdminMessageEventsRequest, AdminMessageExportRequest, AdminMessagePage,
+    AdminMessageQueryRequest, AdminMessageWriteLedgerEntry, AdminMessageWriteLedgerPage,
+    AdminMessageWriteLedgerRequest,
+};
 
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct AdminMessageQueryError {
@@ -98,14 +101,10 @@ pub fn admin_message_query_response(
     }
 }
 
-pub fn admin_message_detail_response(
-    response: GetMessageResponse,
-) -> Option<AdminMessageDetail> {
-    response
-        .message
-        .map(|message| AdminMessageDetail {
-            message: Some(project_message(message)),
-        })
+pub fn admin_message_detail_response(response: GetMessageResponse) -> Option<AdminMessageDetail> {
+    response.message.map(|message| AdminMessageDetail {
+        message: Some(project_message(message)),
+    })
 }
 
 pub fn build_storage_message_events_request(
@@ -146,11 +145,7 @@ pub fn admin_message_events_response(
         .unwrap_or_default();
 
     AdminMessageEventsPage {
-        events: response
-            .events
-            .into_iter()
-            .map(project_event)
-            .collect(),
+        events: response.events.into_iter().map(project_event).collect(),
         has_more,
         next_cursor,
         limit: query_limit(Some(requested_limit)),
@@ -264,7 +259,9 @@ pub fn build_storage_message_export_request(
     })
 }
 
-fn build_filters(query: &AdminMessageQueryRequest) -> Result<Vec<FilterExpression>, AdminMessageQueryError> {
+fn build_filters(
+    query: &AdminMessageQueryRequest,
+) -> Result<Vec<FilterExpression>, AdminMessageQueryError> {
     let mut filters = Vec::new();
     push_string_filter(
         &mut filters,
@@ -289,7 +286,9 @@ fn build_filters(query: &AdminMessageQueryRequest) -> Result<Vec<FilterExpressio
     Ok(filters)
 }
 
-fn build_export_filters(query: &AdminMessageExportRequest) -> Result<Vec<FilterExpression>, AdminMessageQueryError> {
+fn build_export_filters(
+    query: &AdminMessageExportRequest,
+) -> Result<Vec<FilterExpression>, AdminMessageQueryError> {
     let mut filters = Vec::new();
     push_string_filter(&mut filters, "sender_id", query.sender_id.as_deref());
     push_string_filter(&mut filters, "message_id", query.message_id.as_deref());
@@ -327,10 +326,14 @@ fn push_sequence_filter(
     value: Option<&str>,
 ) -> Result<(), AdminMessageQueryError> {
     if let Some(value) = value {
-        let sequence = value.parse::<i64>().ok().filter(|seq| *seq >= 0).ok_or_else(|| AdminMessageQueryError {
-            code: "ADMIN_MESSAGE_SEQUENCE_INVALID",
-            message: format!("{field} must be a non-negative decimal sequence"),
-        })?;
+        let sequence = value
+            .parse::<i64>()
+            .ok()
+            .filter(|seq| *seq >= 0)
+            .ok_or_else(|| AdminMessageQueryError {
+                code: "ADMIN_MESSAGE_SEQUENCE_INVALID",
+                message: format!("{field} must be a non-negative decimal sequence"),
+            })?;
         filters.push(eq_filter(field, sequence.to_string()));
     }
     Ok(())
@@ -524,12 +527,12 @@ fn content_kind(content: Option<&flare_proto::common::MessageContent>) -> String
 #[cfg(test)]
 mod tests {
     use super::*;
-    use std::collections::HashMap;
     use flare_grpc_proto::storage::{
         GetMessageResponse, MessageWriteLedgerEntry, QueryMessageEventsResponse,
         QueryMessageWriteLedgerResponse,
     };
     use flare_proto::common::{Event, Pagination};
+    use std::collections::HashMap;
 
     #[test]
     fn admin_message_query_builds_supported_filters_and_caps_limit() {
@@ -648,26 +651,24 @@ mod tests {
 
     #[test]
     fn admin_message_write_ledger_request_rejects_unbounded_scan() {
-        let error =
-            build_storage_write_ledger_request(&AdminMessageWriteLedgerRequest::default())
-                .expect_err("bounded ledger query is required");
+        let error = build_storage_write_ledger_request(&AdminMessageWriteLedgerRequest::default())
+            .expect_err("bounded ledger query is required");
 
         assert_eq!(error.code, "ADMIN_MESSAGE_WRITE_LEDGER_FILTER_REQUIRED");
     }
 
     #[test]
     fn admin_message_write_ledger_request_caps_limit_and_preserves_filters() {
-        let request =
-            build_storage_write_ledger_request(&AdminMessageWriteLedgerRequest {
-                conversation_id: Some(" conv-a ".to_string()),
-                write_state: Some("ack_publish_failed".to_string()),
-                failed_only: Some(true),
-                updated_after: Some(1_700_000_000),
-                cursor: Some("25".to_string()),
-                limit: Some(5_000),
-                ..Default::default()
-            })
-            .expect("ledger request");
+        let request = build_storage_write_ledger_request(&AdminMessageWriteLedgerRequest {
+            conversation_id: Some(" conv-a ".to_string()),
+            write_state: Some("ack_publish_failed".to_string()),
+            failed_only: Some(true),
+            updated_after: Some(1_700_000_000),
+            cursor: Some("25".to_string()),
+            limit: Some(5_000),
+            ..Default::default()
+        })
+        .expect("ledger request");
 
         assert_eq!(request.conversation_id, "conv-a");
         assert_eq!(request.write_state, "ack_publish_failed");

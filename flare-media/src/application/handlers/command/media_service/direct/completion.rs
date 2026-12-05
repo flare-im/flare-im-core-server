@@ -67,7 +67,9 @@ impl MediaService {
         Ok(())
     }
 
-    pub(in crate::application::handlers::command::media_service) fn session_not_found(upload_id: &str) -> flare_im_server_runtime::error::FlareError {
+    pub(in crate::application::handlers::command::media_service) fn session_not_found(
+        upload_id: &str,
+    ) -> flare_im_server_runtime::error::FlareError {
         flare_im_server_runtime::flare_err_details!(
             ErrorCode::MessageNotFound,
             "upload session not found",
@@ -418,7 +420,10 @@ impl MediaService {
 
     /// 分片直传第 `part_number` 片（从 1 起）应有的长度：除最后一片外都是 part_size，
     /// 最后一片是余下的字节。客户端按同样的规则切分（会话回给它 part_size 与 total_parts）。
-    pub(in crate::application::handlers::command::media_service) fn direct_part_length(session: &UploadSession, part_number: u32) -> Result<i64> {
+    pub(in crate::application::handlers::command::media_service) fn direct_part_length(
+        session: &UploadSession,
+        part_number: u32,
+    ) -> Result<i64> {
         let total_size = session.total_size.unwrap_or_default();
         let part_size = session.chunk_size;
         let offset = i64::from(part_number.saturating_sub(1)).saturating_mul(part_size);
@@ -435,7 +440,10 @@ impl MediaService {
 
     /// 存储里的对象大小必须等于会话声明的大小。存储没报大小时按不符处理：
     /// 核对不了就不登记。
-    pub(in crate::application::handlers::command::media_service) fn ensure_declared_size(stat: &ObjectStat, declared: i64) -> Result<()> {
+    pub(in crate::application::handlers::command::media_service) fn ensure_declared_size(
+        stat: &ObjectStat,
+        declared: i64,
+    ) -> Result<()> {
         if stat.size == Some(declared) {
             return Ok(());
         }

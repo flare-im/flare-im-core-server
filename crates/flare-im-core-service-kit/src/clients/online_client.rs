@@ -4,11 +4,9 @@ use tonic::transport::Channel;
 use crate::clients::Ctx;
 use flare_grpc_proto::signaling::online::online_service_client::OnlineServiceClient;
 use flare_grpc_proto::signaling::online::{
-    BatchGetUserPresenceRequest,
-    BatchGetUserPresenceResponse, GetDeviceRequest, GetDeviceResponse, GetUserPresenceRequest,
-    GetUserPresenceResponse, KickDeviceRequest,
-    KickDeviceResponse, ListUserDevicesRequest, ListUserDevicesResponse, LogoutRequest,
-    LogoutResponse,
+    BatchGetUserPresenceRequest, BatchGetUserPresenceResponse, GetDeviceRequest, GetDeviceResponse,
+    GetUserPresenceRequest, GetUserPresenceResponse, KickDeviceRequest, KickDeviceResponse,
+    ListUserDevicesRequest, ListUserDevicesResponse, LogoutRequest, LogoutResponse,
 };
 
 /// Online 客户端以用户在当前应用中的已验证身份调用。

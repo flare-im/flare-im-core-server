@@ -31,7 +31,9 @@ use flare_im_core_contracts::seq::extract_seq_from_message;
 use flare_im_core_service_kit::audit_effects::durable::StaffAudit;
 use flare_im_core_service_kit::discovery::GrpcChannelResolver;
 use flare_im_core_service_kit::roster_policy::{check_channels, trusted_internal_reader};
-use flare_im_core_service_kit::staff_context::{VerifiedStaff, management_app_staff, require_staff};
+use flare_im_core_service_kit::staff_context::{
+    VerifiedStaff, management_app_staff, require_staff,
+};
 use flare_im_core_service_kit::trusted_integration::TrustedIntegrationPrincipals;
 use flare_im_server_runtime::SignedContextVerifier;
 use flare_im_server_runtime::auth::management::permission::{MESSAGES_EXPORT, MESSAGES_READ};
@@ -688,7 +690,8 @@ fn message_export_task_draft(
         .collect();
     let request_id = ctx.request_id().to_string();
     let trace_id = ctx.trace_id().to_string();
-    let task_id = stable_export_task_id(&app_id, ctx.user_id().unwrap_or_default(), idempotency_key);
+    let task_id =
+        stable_export_task_id(&app_id, ctx.user_id().unwrap_or_default(), idempotency_key);
 
     Ok(MessageExportTaskDraft {
         task_id,

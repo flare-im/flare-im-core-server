@@ -158,44 +158,19 @@ pub async fn initialize(
 
     let ingest_metrics = Arc::new(MessageOrchestratorMetrics::new());
 
-    let (idempotency_store, idem_result_ttl) =
-        build_idempotency_store(&config, redis_client.clone());
-
     let message_ingest_handler = MessageIngestHandler::new(
         message_ingest_service,
         extension_orchestrator,
         conversation_ensure_service,
         ingest_metrics.clone(),
-    )
-    .with_idempotency(idempotency_store);
-    let (mut message_ingest_handler, app_runtime) =
-        attach_app_admission(message_ingest_handler, &config).await?;
-    message_ingest_handler =
-        attach_idempotency_ledger(message_ingest_handler, &config, idem_result_ttl)?;
-
-    message_ingest_handler = attach_send_limits(message_ingest_handler, &config, &app_runtime);
-    let usage = flare_im_core_usage::UsageReporter::from_config(
-        MESSAGE_INGEST,
-        config.usage_nats_url.as_deref(),
-        config.service.usage_window_secs,
-    )
-    .await?;
-    let trusted_integrations =
-        flare_im_core_service_kit::trusted_integration::TrustedIntegrationPrincipals::from_list(
-            &config.service.trusted_integration_principals,
-        );
-    let message_ingest_handler = Arc::new(
-        message_ingest_handler
-            .with_usage(usage.recorder())
-            .with_trusted_integrations(trusted_integrations.clone()),
     );
-
-    let message_send_grpc = build_message_send_grpc(
+    let (message_send_grpc, usage) = wire_message_send(
         &config,
         message_ingest_handler,
         ingest_metrics,
-        trusted_integrations,
-    )?;
+        redis_client,
+    )
+    .await?;
 
     tracing::info!(
         service = MESSAGE_INGEST,
@@ -209,6 +184,47 @@ pub async fn initialize(
         usage,
         hook_tasks,
     })
+}
+
+async fn wire_message_send(
+    config: &MessageIngestConfig,
+    message_ingest_handler: MessageIngestHandler,
+    ingest_metrics: Arc<MessageOrchestratorMetrics>,
+    redis_client: Arc<redis::Client>,
+) -> Result<(MessageSendGrpcHandler, flare_im_core_usage::UsageReporter)> {
+    let (idempotency_store, idem_result_ttl) = build_idempotency_store(config, redis_client);
+
+    let message_ingest_handler = message_ingest_handler.with_idempotency(idempotency_store);
+    let (mut message_ingest_handler, app_runtime) =
+        attach_app_admission(message_ingest_handler, config).await?;
+    message_ingest_handler =
+        attach_idempotency_ledger(message_ingest_handler, config, idem_result_ttl)?;
+
+    message_ingest_handler = attach_send_limits(message_ingest_handler, config, &app_runtime);
+    let usage = flare_im_core_usage::UsageReporter::from_config(
+        MESSAGE_INGEST,
+        config.usage_nats_url.as_deref(),
+        config.service.usage_window_secs,
+    )
+    .await?;
+    let trusted_integrations =
+        flare_im_core_service_kit::trusted_integration::TrustedIntegrationPrincipals::from_list(
+            config.service.trusted_integration_principals,
+        );
+    let message_ingest_handler = Arc::new(
+        message_ingest_handler
+            .with_usage(usage.recorder())
+            .with_trusted_integrations(trusted_integrations.clone()),
+    );
+
+    let message_send_grpc = build_message_send_grpc(
+        config,
+        message_ingest_handler,
+        ingest_metrics,
+        trusted_integrations,
+    )?;
+
+    Ok((message_send_grpc, usage))
 }
 
 /// WAL 重放校验写入证明的公钥；不配则不校验。
@@ -556,8 +572,12 @@ async fn build_hook_runtime(
 ) -> Result<(Arc<HookDispatcher>, HookBackgroundTasks)> {
     let registry = HookRegistry::new();
     // 进程级通道解析器：本服务只有 gRPC Hook 按 authority 取通道。
-    let channels =
-        Arc::new(flare_im_core_service_kit::discovery::GrpcChannelResolver::new(consul.clone(), &ingest_cfg.registry));
+    let channels = Arc::new(
+        flare_im_core_service_kit::discovery::GrpcChannelResolver::new(
+            consul.clone(),
+            &ingest_cfg.registry,
+        ),
+    );
     let factory = Arc::new(DefaultHookFactory::new(channels).map_err(|e| {
         flare_im_server_runtime::error::FlareError::system(format!("hook DefaultHookFactory: {e}"))
     })?);

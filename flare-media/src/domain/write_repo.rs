@@ -28,14 +28,20 @@ pub trait MediaMetadataStore: Send + Sync {
         Ok(false)
     }
     async fn replace_staff_read_grants(
-        &self, _ctx: &Context, _file_id: &str, _users: &[String], _command: &StaffMediaCommand,
+        &self,
+        _ctx: &Context,
+        _file_id: &str,
+        _users: &[String],
+        _command: &StaffMediaCommand,
     ) -> Result<()> {
         Err(staff_store_unavailable())
     }
 
     /// Commits a stable work plan before starting a command with external effects.
     async fn staff_command_plan(
-        &self, _command: &StaffMediaCommand, _plan: Vec<u8>,
+        &self,
+        _command: &StaffMediaCommand,
+        _plan: Vec<u8>,
     ) -> Result<Vec<u8>> {
         Err(staff_store_unavailable())
     }
@@ -45,13 +51,20 @@ pub trait MediaMetadataStore: Send + Sync {
     }
 
     async fn save_staff_upload(
-        &self, _ctx: &Context, _metadata: &MediaFileMetadata, _command: &StaffMediaCommand,
+        &self,
+        _ctx: &Context,
+        _metadata: &MediaFileMetadata,
+        _command: &StaffMediaCommand,
     ) -> Result<()> {
         Err(staff_store_unavailable())
     }
 
     async fn claim_staff_orphan(
-        &self, _ctx: &Context, _file_id: &str, _before: DateTime<Utc>, _job: &str,
+        &self,
+        _ctx: &Context,
+        _file_id: &str,
+        _before: DateTime<Utc>,
+        _job: &str,
     ) -> Result<Option<Box<dyn OrphanAssetClaim>>> {
         Err(staff_store_unavailable())
     }

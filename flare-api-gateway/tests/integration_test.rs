@@ -1,37 +1,119 @@
+use axum::http::Method;
 use flare_api_gateway::bootstrap::public_routes;
 use flare_grpc_proto::flare::gateway::v1::route::{Audience, Auth, Response};
-use axum::http::Method;
 
 #[test]
 fn public_descriptor_mounts_each_route_on_its_service_owner() {
     let routes = public_routes(true).expect("Core public descriptor");
     let expected = [
-        (Method::POST, "/api/v1/auth/tokens", "ApplicationTokenService/Issue"),
-        (Method::POST, "/api/v1/auth/tokens/refresh", "ApplicationTokenService/Refresh"),
-        (Method::POST, "/api/v1/messages/send", "MessageUserService/Send"),
-        (Method::POST, "/api/v1/messages/events/custom", "MessageUserEventService/ExecuteCustomEvent"),
-        (Method::POST, "/api/v1/messages/recall", "MessageUserActionService/Recall"),
-        (Method::GET, "/api/v1/conversations", "ConversationUserService/List"),
-        (Method::GET, "/api/v1/conversations/participants", "ConversationUserService/ListParticipants"),
-        (Method::GET, "/api/v1/messages/readers", "MessageReadReceiptService/ListMessageReaders"),
-        (Method::POST, "/api/v1/messages/read-summaries", "MessageReadReceiptService/GetMessageReadSummaries"),
-        (Method::POST, "/api/v1/presence/users/watch", "OnlineUserService/WatchPresence"),
-        (Method::POST, "/api/v1/capabilities/dispatch", "CapabilityUserService/Dispatch"),
-        (Method::GET, "/api/v1/capabilities", "CapabilityUserService/ListCapabilities"),
-        (Method::PUT, "/api/v1/devices/device-a/push-token", "PushUserService/RegisterDeviceToken"),
-        (Method::POST, "/api/v1/push/receipts", "PushUserService/ReportReceipts"),
-        (Method::POST, "/api/v1/medias/uploads/initiate", "MediaUserService/InitiateDirectUpload"),
-        (Method::POST, "/api/v1/medias/uploads/complete", "MediaUserService/CompleteDirectUpload"),
-        (Method::GET, "/api/v1/medias/files/file-a", "MediaUserService/ServeFile"),
+        (
+            Method::POST,
+            "/api/v1/auth/tokens",
+            "ApplicationTokenService/Issue",
+        ),
+        (
+            Method::POST,
+            "/api/v1/auth/tokens/refresh",
+            "ApplicationTokenService/Refresh",
+        ),
+        (
+            Method::POST,
+            "/api/v1/messages/send",
+            "MessageUserService/Send",
+        ),
+        (
+            Method::POST,
+            "/api/v1/messages/events/custom",
+            "MessageUserEventService/ExecuteCustomEvent",
+        ),
+        (
+            Method::POST,
+            "/api/v1/messages/recall",
+            "MessageUserActionService/Recall",
+        ),
+        (
+            Method::GET,
+            "/api/v1/conversations",
+            "ConversationUserService/List",
+        ),
+        (
+            Method::GET,
+            "/api/v1/conversations/participants",
+            "ConversationUserService/ListParticipants",
+        ),
+        (
+            Method::GET,
+            "/api/v1/messages/readers",
+            "MessageReadReceiptService/ListMessageReaders",
+        ),
+        (
+            Method::POST,
+            "/api/v1/messages/read-summaries",
+            "MessageReadReceiptService/GetMessageReadSummaries",
+        ),
+        (
+            Method::POST,
+            "/api/v1/presence/users/watch",
+            "OnlineUserService/WatchPresence",
+        ),
+        (
+            Method::POST,
+            "/api/v1/capabilities/dispatch",
+            "CapabilityUserService/Dispatch",
+        ),
+        (
+            Method::GET,
+            "/api/v1/capabilities",
+            "CapabilityUserService/ListCapabilities",
+        ),
+        (
+            Method::PUT,
+            "/api/v1/devices/device-a/push-token",
+            "PushUserService/RegisterDeviceToken",
+        ),
+        (
+            Method::POST,
+            "/api/v1/push/receipts",
+            "PushUserService/ReportReceipts",
+        ),
+        (
+            Method::POST,
+            "/api/v1/medias/uploads/initiate",
+            "MediaUserService/InitiateDirectUpload",
+        ),
+        (
+            Method::POST,
+            "/api/v1/medias/uploads/complete",
+            "MediaUserService/CompleteDirectUpload",
+        ),
+        (
+            Method::GET,
+            "/api/v1/medias/files/file-a",
+            "MediaUserService/ServeFile",
+        ),
     ];
     for (method, path, rpc) in expected {
-        let (binding, _) = routes.find(&[Audience::User], &method, path)
+        let (binding, _) = routes
+            .find(&[Audience::User], &method, path)
             .unwrap_or_else(|| panic!("missing {method} {path}"));
-        assert!(binding.rpc_path().ends_with(rpc), "{path}: {}", binding.rpc_path());
-        let expected_auth = if path.starts_with("/api/v1/auth/") { Auth::Public } else { Auth::Required };
+        assert!(
+            binding.rpc_path().ends_with(rpc),
+            "{path}: {}",
+            binding.rpc_path()
+        );
+        let expected_auth = if path.starts_with("/api/v1/auth/") {
+            Auth::Public
+        } else {
+            Auth::Required
+        };
         assert_eq!(binding.options.auth(), expected_auth, "{path}");
     }
-    let (download, _) = routes.find(&[Audience::User], &Method::GET, "/api/v1/medias/files/file-a")
+    let (download, _) = routes
+        .find(
+            &[Audience::User],
+            &Method::GET,
+            "/api/v1/medias/files/file-a",
+        )
         .expect("streaming download route");
     assert_eq!(download.options.response(), Response::HttpBodyStream);
 }
@@ -48,9 +130,19 @@ fn withdrawn_and_staff_routes_are_absent_from_the_public_catalog() {
         "/api/v1/conversations/participants/manage",
         "/api/v1/capabilities/dispatch",
     ] {
-        assert!(routes.find(&[Audience::User, Audience::Service], &Method::POST, path).is_none(), "{path}");
+        assert!(
+            routes
+                .find(&[Audience::User, Audience::Service], &Method::POST, path)
+                .is_none(),
+            "{path}"
+        );
     }
-    assert!(routes.bindings().iter().all(|route| route.options.audience() != Audience::Staff));
+    assert!(
+        routes
+            .bindings()
+            .iter()
+            .all(|route| route.options.audience() != Audience::Staff)
+    );
 }
 
 #[test]
@@ -61,11 +153,16 @@ fn api_key_routes_bind_the_app_and_scope_to_the_rpc() {
         (Method::POST, "system-messages", "platform.messages.send"),
     ] {
         let path = format!("/platform/v1/apps/app-a/conversations/group:one/{suffix}");
-        let (binding, captures) = routes.find(&[Audience::Service], &method, &path)
+        let (binding, captures) = routes
+            .find(&[Audience::Service], &method, &path)
             .unwrap_or_else(|| panic!("missing {method} {path}"));
         assert_eq!(binding.options.permission, permission);
         assert_eq!(binding.options.app_param, "app_id");
-        assert!(captures.iter().any(|(key, value)| key == "app_id" && value == "app-a"));
+        assert!(
+            captures
+                .iter()
+                .any(|(key, value)| key == "app_id" && value == "app-a")
+        );
         assert!(routes.find(&[Audience::User], &method, &path).is_none());
     }
 }

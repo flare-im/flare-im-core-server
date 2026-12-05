@@ -406,7 +406,8 @@ pub mod test_support {
 
     /// 测试用：一个只含本服务所需资源的配置文件，加上私有段的覆盖行。
     pub(crate) fn try_test_config(service_lines: &str) -> Result<MessageIngestConfig, ConfigError> {
-        let dir = std::env::temp_dir().join(format!("flare-ingest-config-{}", uuid::Uuid::new_v4()));
+        let dir =
+            std::env::temp_dir().join(format!("flare-ingest-config-{}", uuid::Uuid::new_v4()));
         std::fs::create_dir_all(&dir).unwrap();
         let file = dir.join("ingest.toml");
         std::fs::write(
@@ -450,8 +451,8 @@ pub mod test_support {
 
 #[cfg(test)]
 mod tests {
-    use super::*;
     use super::test_support::*;
+    use super::*;
 
     #[test]
     fn defaults_match_the_old_loader() {

@@ -161,10 +161,14 @@ mod tests {
     use chrono::Utc;
     use ed25519_dalek::SigningKey;
     use ed25519_dalek::pkcs8::{EncodePrivateKey, EncodePublicKey};
-    use flare_im_core_service_kit::control_auth::{CORE_PROJECTION_AUDIENCE, fixtures::ISSUER as TEST_ISSUER};
+    use flare_im_core_service_kit::control_auth::{
+        CORE_PROJECTION_AUDIENCE, fixtures::ISSUER as TEST_ISSUER,
+    };
     use flare_im_server_runtime::auth::{KeySet, kid};
     use flare_im_server_runtime::error::Result as FlareResult;
-    use flare_im_server_runtime::{SignedActorType, SignedContextIdentity, SignedContextSigner, SignedContextVerifier};
+    use flare_im_server_runtime::{
+        SignedActorType, SignedContextIdentity, SignedContextSigner, SignedContextVerifier,
+    };
     use tonic::Code;
 
     use super::*;
@@ -299,8 +303,7 @@ mod tests {
         )
     }
 
-    fn handler(
-    ) -> (
+    fn handler() -> (
         Arc<MemoryAdminRepo>,
         ConversationAdminGrpcHandler<MemoryAdminRepo>,
     ) {
@@ -330,9 +333,11 @@ mod tests {
     fn with_ctx<T>(payload: T, token: &str) -> Request<T> {
         let mut request = Request::new(payload);
         let mut keys = KeySet::empty();
-        keys.insert(kid::ADMIN_GATEWAY, &pem(ADMIN_GATEWAY_KEY).1).unwrap();
+        keys.insert(kid::ADMIN_GATEWAY, &pem(ADMIN_GATEWAY_KEY).1)
+            .unwrap();
         keys.insert(kid::HOOK, &pem(HOOK_KEY).1).unwrap();
-        let verifier = SignedContextVerifier::from_key_set(keys).require_staff_kid([kid::ADMIN_GATEWAY]);
+        let verifier =
+            SignedContextVerifier::from_key_set(keys).require_staff_kid([kid::ADMIN_GATEWAY]);
         let mut metadata = tonic::metadata::MetadataMap::new();
         metadata.insert("x-flare-ctx", token.parse().unwrap());
         if let Ok(ctx) = flare_im_server_runtime::grpc::middleware::signed_context::verify_signed_context_metadata(&metadata, &verifier) {
@@ -444,7 +449,9 @@ mod tests {
         let token = signer(ADMIN_GATEWAY_KEY, kid::ADMIN_GATEWAY)
             .sign(&staff_identity("app-a", CONVERSATIONS_READ))
             .unwrap();
-        unverified.metadata_mut().insert("x-flare-ctx", token.parse().unwrap());
+        unverified
+            .metadata_mut()
+            .insert("x-flare-ctx", token.parse().unwrap());
         assert_eq!(
             code(conversations.admin_get_conversation(unverified).await),
             Code::Unauthenticated
@@ -475,7 +482,9 @@ mod tests {
             let identity =
                 SignedContextIdentity::new(SignedActorType::Staff, "employee-1", "app-a", "req-1")
                     .with_staff_grant(Some("tenant-1".into()), permission.map(Into::into), 2);
-            let token = signer(ADMIN_GATEWAY_KEY, kid::ADMIN_GATEWAY).sign(&identity).unwrap();
+            let token = signer(ADMIN_GATEWAY_KEY, kid::ADMIN_GATEWAY)
+                .sign(&identity)
+                .unwrap();
             assert_eq!(
                 code(
                     conversations

@@ -10,10 +10,10 @@ use flare_im_server_runtime::auth::{KeySet, SignedContextClaims, kid};
 use flare_im_server_runtime::context::{Ctx, keys};
 use flare_im_server_runtime::error::{ErrorBuilder, ErrorCode, Result};
 use flare_im_server_runtime::grpc::middleware::signed_context::verify_signed_context_metadata;
-pub use flare_im_server_runtime_gateway::context::RpcContextLayer;
 use flare_im_server_runtime::{
     require_staff_permission, require_staff_permission_any, staff_claims,
 };
+pub use flare_im_server_runtime_gateway::context::RpcContextLayer;
 use std::sync::Arc;
 use tonic::metadata::MetadataMap;
 use tonic::{Request, Status};
@@ -55,11 +55,13 @@ pub fn management_rpc_layer(
             .build_error()
         })?
         .for_services(&[service]);
-    Ok(flare_im_server_runtime_gateway::context::RpcContextLayer::new(
-        &routes,
-        verifier,
-        4 * 1024 * 1024,
-    ))
+    Ok(
+        flare_im_server_runtime_gateway::context::RpcContextLayer::new(
+            &routes,
+            verifier,
+            4 * 1024 * 1024,
+        ),
+    )
 }
 
 pub fn audit_management_read(staff: &VerifiedStaff, operation: &'static str, target: &str) {
@@ -84,7 +86,9 @@ pub fn management_staff<T>(
         .ok_or_else(|| Status::unauthenticated("verified staff context required"))?;
     let claims = require_staff_permission(&ctx, permission)?.clone();
     if claims.kid != kid::ADMIN_GATEWAY {
-        return Err(Status::unauthenticated("management gateway context required"));
+        return Err(Status::unauthenticated(
+            "management gateway context required",
+        ));
     }
     let staff = if claims.app_id.is_empty() && claims.tenant_id.is_none() {
         let scope = flare_im_server_runtime::auth::management::DEPLOYMENT_SCOPE_APP;
@@ -790,7 +794,14 @@ mod tests {
         let token = signer(&private, Some(kid::ADMIN_GATEWAY))
             .sign(&staff("app-a", "core:users:read"))
             .unwrap();
-        assert_eq!(code(require_staff(&with_token((), &token), &verifier, "core:users:read")), Code::Unauthenticated);
+        assert_eq!(
+            code(require_staff(
+                &with_token((), &token),
+                &verifier,
+                "core:users:read"
+            )),
+            Code::Unauthenticated
+        );
         let kid_less = signer(&private, None)
             .sign(&staff("app-a", "core:users:read"))
             .unwrap();

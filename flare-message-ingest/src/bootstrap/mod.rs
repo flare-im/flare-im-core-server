@@ -168,8 +168,9 @@ fn add_grpc_server(
         let verifier = send_grpc.gateway_verifier();
         let user = management_rpc_layer("flare.message.v1.MessageUserService", verifier.clone())?
             .layer(MessageUserServiceServer::new(send_grpc.clone()));
-        let accounts = management_rpc_layer("flare.message.v1.MessageServiceAccountService", verifier)?
-            .layer(MessageServiceAccountServiceServer::new(send_grpc.clone()));
+        let accounts =
+            management_rpc_layer("flare.message.v1.MessageServiceAccountService", verifier)?
+                .layer(MessageServiceAccountServiceServer::new(send_grpc.clone()));
         let notification_service = ContextLayer::new()
             .allow_missing()
             .layer(NotificationServiceServer::new(send_grpc.clone()));

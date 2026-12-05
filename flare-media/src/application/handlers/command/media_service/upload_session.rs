@@ -199,7 +199,9 @@ impl MediaService {
         };
 
         if let Some(command) = staff {
-            self.staff_metadata()?.save_staff_upload(ctx, &metadata, command).await?;
+            self.staff_metadata()?
+                .save_staff_upload(ctx, &metadata, command)
+                .await?;
             if let Some(cache) = &self.metadata_cache {
                 cache.cache_metadata(ctx, &metadata).await.ok();
             }

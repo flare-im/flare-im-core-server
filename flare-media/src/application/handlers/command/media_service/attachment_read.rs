@@ -24,7 +24,8 @@ impl MediaService {
             ));
         }
         let metadata = self.load_scoped_metadata(ctx, file_id).await?;
-        self.presign_authorized_metadata(ctx, &metadata, expires_in).await
+        self.presign_authorized_metadata(ctx, &metadata, expires_in)
+            .await
     }
 
     pub async fn resolve_staff_message_attachment(
@@ -34,12 +35,18 @@ impl MediaService {
         file_id: &str,
     ) -> Result<PresignedUrl> {
         const ACCESS_TTL_SECONDS: i64 = 60;
-        flare_im_server_runtime::require_staff_permission(ctx, "core:messages:read")
-            .map_err(|_| flare_im_server_runtime::flare_err!(
-                ErrorCode::PermissionDenied,
-                "message inspection permission required"
-            ))?;
-        if [message_id, file_id].into_iter().any(|id| id.is_empty() || id.len() > 128 || id != id.trim()) {
+        flare_im_server_runtime::require_staff_permission(ctx, "core:messages:read").map_err(
+            |_| {
+                flare_im_server_runtime::flare_err!(
+                    ErrorCode::PermissionDenied,
+                    "message inspection permission required"
+                )
+            },
+        )?;
+        if [message_id, file_id]
+            .into_iter()
+            .any(|id| id.is_empty() || id.len() > 128 || id != id.trim())
+        {
             return Err(flare_im_server_runtime::flare_err!(
                 ErrorCode::InvalidParameter,
                 "invalid message attachment reference"
@@ -53,9 +60,10 @@ impl MediaService {
             )
         })?;
         let message = reader.read_staff_message(ctx, message_id).await?;
-        if !message.as_ref().is_some_and(|message| {
-            owns_visible_attachment(message, &metadata, message_id)
-        }) {
+        if !message
+            .as_ref()
+            .is_some_and(|message| owns_visible_attachment(message, &metadata, message_id))
+        {
             return Err(flare_im_server_runtime::flare_err!(
                 ErrorCode::PermissionDenied,
                 "message attachment is not readable"
@@ -76,7 +84,10 @@ impl MediaService {
                 )
             })?;
         let url = repository
-            .presign_object(metadata.storage_path().unwrap_or(file_id), ACCESS_TTL_SECONDS)
+            .presign_object(
+                metadata.storage_path().unwrap_or(file_id),
+                ACCESS_TTL_SECONDS,
+            )
             .await?;
         if !url.starts_with("https://") || !is_absolute_http_url(&url) {
             return Err(flare_im_server_runtime::flare_err!(
@@ -181,7 +192,11 @@ mod tests {
     fn only_owner_sent_exact_typed_attachment_is_authority() {
         let (message, media) = fixture();
         assert!(owns_visible_attachment(&message, &media, "message-1"));
-        assert!(!owns_visible_attachment(&message, &media, "different-message"));
+        assert!(!owns_visible_attachment(
+            &message,
+            &media,
+            "different-message"
+        ));
         let mut forged = message.clone();
         forged.sender_id = "bob".into();
         assert!(!owns_visible_attachment(&forged, &media, "message-1"));

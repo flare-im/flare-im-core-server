@@ -60,7 +60,8 @@ impl MessageUserActionService for MessageActionGrpcHandler {
             message_id: input.message_id,
             conversation_id: input.conversation_id,
             ..Default::default()
-        })).await
+        }))
+        .await
     }
 }
 

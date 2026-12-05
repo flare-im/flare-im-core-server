@@ -1,8 +1,8 @@
 //! 媒体 gRPC 入站请求到应用命令、查询与领域类型的转换。
 
 use flare_grpc_proto::media::{
-    AccessControlEntry, GetFileUrlRequest, InitiateDirectUploadRequest,
-    ProcessImageRequest, ProcessVideoRequest, UploadFileMetadata, UploadedPartInfo,
+    AccessControlEntry, GetFileUrlRequest, InitiateDirectUploadRequest, ProcessImageRequest,
+    ProcessVideoRequest, UploadFileMetadata, UploadedPartInfo,
 };
 use flare_im_server_runtime::error::{ErrorCode, Result};
 

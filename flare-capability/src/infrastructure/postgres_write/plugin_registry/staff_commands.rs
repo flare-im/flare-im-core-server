@@ -146,7 +146,9 @@ impl PostgresPluginRegistry {
         let current = self
             .locked_state(&mut *tx, &desired.app_id, &desired.binding_id)
             .await?;
-        let desired = self.with_stored_secrets(&mut *tx, &desired, &current).await?;
+        let desired = self
+            .with_stored_secrets(&mut *tx, &desired, &current)
+            .await?;
         let configuration = configuration_write(&current, &desired.configuration);
         let mut state = desired.applied_to(current)?;
         if let Some(patch) = runtime {
@@ -156,7 +158,11 @@ impl PostgresPluginRegistry {
         Ok(written)
     }
 
-    pub(super) async fn register_development_in(&self, tx: &mut PgConnection, release: &DevRelease) -> RegistryResult<DevRegistered> {
+    pub(super) async fn register_development_in(
+        &self,
+        tx: &mut PgConnection,
+        release: &DevRelease,
+    ) -> RegistryResult<DevRegistered> {
         let version = &release.version;
         let deployment = &release.deployment;
         registry_lock(&mut *tx).await?;
@@ -262,7 +268,12 @@ impl PostgresPluginRegistry {
         Ok(registered(revision, true))
     }
 
-    pub(super) async fn set_development_app_in(&self, tx: &mut PgConnection, app_id: &str, development: bool) -> RegistryResult<()> {
+    pub(super) async fn set_development_app_in(
+        &self,
+        tx: &mut PgConnection,
+        app_id: &str,
+        development: bool,
+    ) -> RegistryResult<()> {
         registry_lock(&mut *tx).await?;
         if development {
             sqlx::query("INSERT INTO plugin_dev_apps(app_id) VALUES($1) ON CONFLICT DO NOTHING")
@@ -305,31 +316,49 @@ impl PostgresPluginRegistry {
         command: RegistryStaffWrite,
         staff: RegistryStaffEvidence,
     ) -> RegistryResult<RegistryStaffOutcome> {
-        use flare_im_server_runtime::storage::command_idempotency::{self, CommandError, CommandKey};
+        use flare_im_server_runtime::storage::command_idempotency::{
+            self, CommandError, CommandKey,
+        };
         use std::time::Duration;
 
         let (operation, target) = match &command {
-            RegistryStaffWrite::VersionState { plugin_id, .. } => ("plugins.version.set_state", plugin_id),
-            RegistryStaffWrite::RegisterDeployment(input) => ("plugins.deployment.register", &input.deployment_id),
+            RegistryStaffWrite::VersionState { plugin_id, .. } => {
+                ("plugins.version.set_state", plugin_id)
+            }
+            RegistryStaffWrite::RegisterDeployment(input) => {
+                ("plugins.deployment.register", &input.deployment_id)
+            }
             RegistryStaffWrite::PutConfig(input) => ("plugins.config.put", &input.binding_id),
-            RegistryStaffWrite::RegisterDevelopment(input) => ("plugins.dev.register", &input.deployment.deployment_id),
+            RegistryStaffWrite::RegisterDevelopment(input) => {
+                ("plugins.dev.register", &input.deployment.deployment_id)
+            }
             RegistryStaffWrite::FlagDevelopment { app_id, .. } => ("plugins.dev.flag_app", app_id),
         };
         let result = command_idempotency::run(
             &self.pool,
             CommandKey {
-                app_id: &staff.scope, actor_kind: "staff", actor_id: &staff.actor,
-                operation, request_key: &staff.key,
+                app_id: &staff.scope,
+                actor_kind: "staff",
+                actor_id: &staff.actor,
+                operation,
+                request_key: &staff.key,
             },
             staff.fingerprint,
             Duration::from_secs(7 * 24 * 60 * 60),
             async |tx| {
                 let outcome = match &command {
-                    RegistryStaffWrite::VersionState { plugin_id, version, change } => {
-                        RegistryStaffOutcome::Version(self.set_version_state_in(tx, plugin_id, version, change).await?)
-                    }
+                    RegistryStaffWrite::VersionState {
+                        plugin_id,
+                        version,
+                        change,
+                    } => RegistryStaffOutcome::Version(
+                        self.set_version_state_in(tx, plugin_id, version, change)
+                            .await?,
+                    ),
                     RegistryStaffWrite::RegisterDeployment(input) => {
-                        RegistryStaffOutcome::Deployment(self.register_deployment_in(tx, input).await?)
+                        RegistryStaffOutcome::Deployment(
+                            self.register_deployment_in(tx, input).await?,
+                        )
                     }
                     RegistryStaffWrite::PutConfig(input) => {
                         let state = self.put_config_in(tx, input, None).await?;
@@ -337,7 +366,9 @@ impl PostgresPluginRegistry {
                         RegistryStaffOutcome::State(Box::new(state.present(&manifest)))
                     }
                     RegistryStaffWrite::RegisterDevelopment(input) => {
-                        RegistryStaffOutcome::Development(self.register_development_in(tx, input).await?)
+                        RegistryStaffOutcome::Development(
+                            self.register_development_in(tx, input).await?,
+                        )
                     }
                     RegistryStaffWrite::FlagDevelopment { app_id, enabled } => {
                         self.set_development_app_in(tx, app_id, *enabled).await?;
@@ -358,7 +389,11 @@ impl PostgresPluginRegistry {
                 .await
                 .map_err(unavailable)?;
                 flare_im_core_service_kit::audit_effects::durable::record(
-                    tx, &staff.scope, "plugin_registry", target, operation,
+                    tx,
+                    &staff.scope,
+                    "plugin_registry",
+                    target,
+                    operation,
                 )
                 .await
                 .map_err(unavailable)?;

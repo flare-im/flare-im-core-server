@@ -3,8 +3,8 @@
 mod common;
 
 use axum::http::StatusCode;
-use common::*;
 use common::descriptor::{assert_descriptor_context, descriptor_permission};
+use common::*;
 
 fn reason(body: &serde_json::Value) -> &str {
     body["reason"].as_str().unwrap_or_default()
@@ -25,7 +25,11 @@ async fn every_ops_route_requires_a_staff_context() {
         let extra = write_extra(method, path);
         let (status, body) = send(&h.router, request(method, path, None, extra)).await;
         assert_eq!(status, StatusCode::UNAUTHORIZED, "{method} {path}");
-        let missing = if descriptor_permission(method, path).is_some() { "UNAUTHENTICATED" } else { "UNAUTHORIZED" };
+        let missing = if descriptor_permission(method, path).is_some() {
+            "UNAUTHENTICATED"
+        } else {
+            "UNAUTHORIZED"
+        };
         assert_eq!(reason(&body), missing, "{method} {path}");
 
         // 格式不对的上下文与别的 Cell 密钥签的上下文同样是 401。
@@ -35,7 +39,11 @@ async fn every_ops_route_requires_a_staff_context() {
             assert_eq!(status, StatusCode::UNAUTHORIZED, "{method} {path}");
             assert_eq!(
                 reason(&body),
-                if descriptor_permission(method, path).is_some() { "UNAUTHENTICATED" } else { "ADMIN_STAFF_CONTEXT_INVALID" },
+                if descriptor_permission(method, path).is_some() {
+                    "UNAUTHENTICATED"
+                } else {
+                    "ADMIN_STAFF_CONTEXT_INVALID"
+                },
                 "{method} {path}"
             );
         }
@@ -50,12 +58,18 @@ async fn every_ops_route_rejects_another_routes_permission_code() {
         let extra = write_extra(method, path);
         // 另一条路由的权限码，以及没有权限码的 Staff 上下文。
         if let Some(permission) = descriptor_permission(method, path) {
-            let wrong = h.gateway.conversation_token(method, path, APP, "core:gateway:read");
-            let (status, response) = send(&h.router, request(method, path, Some(&wrong), extra)).await;
+            let wrong = h
+                .gateway
+                .conversation_token(method, path, APP, "core:gateway:read");
+            let (status, response) =
+                send(&h.router, request(method, path, Some(&wrong), extra)).await;
             assert_eq!(status, StatusCode::FORBIDDEN, "{method} {path}");
             assert_eq!(reason(&response), "PERMISSION_DENIED", "{method} {path}");
-            let other_app = h.gateway.conversation_token(method, path, OTHER_APP, &permission);
-            let (status, response) = send(&h.router, request(method, path, Some(&other_app), extra)).await;
+            let other_app = h
+                .gateway
+                .conversation_token(method, path, OTHER_APP, &permission);
+            let (status, response) =
+                send(&h.router, request(method, path, Some(&other_app), extra)).await;
             assert_eq!(status, StatusCode::FORBIDDEN, "{method} {path}");
             assert_eq!(reason(&response), "ISSUER_SCOPE_DENIED", "{method} {path}");
             continue;
@@ -85,10 +99,14 @@ async fn write_routes_require_audit_reason_and_idempotency() {
             ("x-audit-reason", "AUDIT_REASON_REQUIRED"),
             ("idempotency-key", "IDEMPOTENCY_KEY_REQUIRED"),
         ] {
-            let mut headers: Vec<_> = WRITE_HEADERS.iter().copied()
-                .filter(|(name, _)| *name != header).collect();
+            let mut headers: Vec<_> = WRITE_HEADERS
+                .iter()
+                .copied()
+                .filter(|(name, _)| *name != header)
+                .collect();
             headers.push(("x-request-id", "cannot-replace-idempotency-key"));
-            let (status, body) = send(&h.router, request(method, path, Some(&token), &headers)).await;
+            let (status, body) =
+                send(&h.router, request(method, path, Some(&token), &headers)).await;
             assert_eq!(status, StatusCode::BAD_REQUEST, "{path}: {body}");
             assert_eq!(reason(&body), error, "{path}");
         }
@@ -160,7 +178,10 @@ async fn list_conversations_shape_and_paging() {
     assert_eq!(data["next_cursor"], "c1:next");
     let conversation = &data["conversations"][0];
     assert_eq!(conversation["visibility"], "CONVERSATION_VISIBILITY_APP");
-    assert_eq!(conversation["lifecycle_state"], "CONVERSATION_LIFECYCLE_ACTIVE");
+    assert_eq!(
+        conversation["lifecycle_state"],
+        "CONVERSATION_LIFECYCLE_ACTIVE"
+    );
     assert_eq!(conversation["updated_at"], 1_700_000_100_000_i64);
     let calls = h.recorder.calls();
     assert_eq!(calls.len(), 1);
@@ -170,7 +191,8 @@ async fn list_conversations_shape_and_paging() {
         "cursor=c1:prev limit=20 include_deleted=true"
     );
     assert_descriptor_context(
-        &calls[0], &h.gateway.token_for("GET", "/api/v1/admin/conversations"),
+        &calls[0],
+        &h.gateway.token_for("GET", "/api/v1/admin/conversations"),
         "core:conversations:read",
     );
 
@@ -206,7 +228,10 @@ async fn list_conversations_shape_and_paging() {
         let (status, body) = send(&h.router, admin_request("GET", &path, &h.gateway)).await;
         assert_eq!(status, StatusCode::BAD_REQUEST, "{query}: {body}");
         assert_eq!(body["code"], 400, "{query}: {body}");
-        assert!(matches!(reason(&body), "INVALID_PROTO_JSON" | "INVALID_BOOLEAN"), "{query}: {body}");
+        assert!(
+            matches!(reason(&body), "INVALID_PROTO_JSON" | "INVALID_BOOLEAN"),
+            "{query}: {body}"
+        );
         assert!(!body.to_string().contains("leak-marker-77"), "{body}");
     }
     assert!(h.recorder.calls().is_empty());
@@ -229,16 +254,8 @@ async fn get_conversation_shape_and_downstream_rejections() {
     for (id, expected, expected_reason) in [
         ("missing", StatusCode::NOT_FOUND, "NOT_FOUND"),
         ("denied", StatusCode::FORBIDDEN, "PERMISSION_DENIED"),
-        (
-            "down",
-            StatusCode::SERVICE_UNAVAILABLE,
-            "UNAVAILABLE",
-        ),
-        (
-            "slow",
-            StatusCode::GATEWAY_TIMEOUT,
-            "DEADLINE_EXCEEDED",
-        ),
+        ("down", StatusCode::SERVICE_UNAVAILABLE, "UNAVAILABLE"),
+        ("slow", StatusCode::GATEWAY_TIMEOUT, "DEADLINE_EXCEEDED"),
     ] {
         let path = format!("/api/v1/admin/conversations/{id}");
         let (status, body) = send(&h.router, admin_request("GET", &path, &h.gateway)).await;
@@ -428,13 +445,20 @@ async fn kick_user_dispatches_one_command_in_the_signed_app() {
     let h = harness(true).await;
     let path = "/api/v1/admin/users/u1/kick";
     let token = h.gateway.token_for("POST", path);
-    let (status, body) = send(&h.router, request("POST", path, Some(&token), WRITE_HEADERS)).await;
+    let (status, body) = send(
+        &h.router,
+        request("POST", path, Some(&token), WRITE_HEADERS),
+    )
+    .await;
     assert_eq!(status, StatusCode::OK, "{body}");
     assert_eq!(body["data"]["kicked"], serde_json::json!(["d1"]));
     let calls = h.recorder.calls();
     assert_eq!(calls.len(), 1);
     assert_eq!(calls[0].method, "AdminKickUser");
-    assert_eq!(calls[0].request, "user_id=u1 reason=incident-42 containment");
+    assert_eq!(
+        calls[0].request,
+        "user_id=u1 reason=incident-42 containment"
+    );
     assert_descriptor_context(&calls[0], &token, "core:users:kick");
 
     // The forwarded command assertion cannot read Online presence.
@@ -442,13 +466,18 @@ async fn kick_user_dispatches_one_command_in_the_signed_app() {
         AdminGetUserPresenceRequest, online_admin_service_client::OnlineAdminServiceClient,
     };
     let channel = tonic::transport::Channel::from_shared(format!("http://{}", h.downstream))
-        .unwrap().connect_lazy();
+        .unwrap()
+        .connect_lazy();
     let mut forbidden_read = tonic::Request::new(AdminGetUserPresenceRequest {
         user_id: "u1".into(),
     });
-    forbidden_read.metadata_mut().insert("x-flare-ctx", calls[0].signed_context[0].parse().unwrap());
-    let error = OnlineAdminServiceClient::new(channel).admin_get_user_presence(forbidden_read)
-        .await.unwrap_err();
+    forbidden_read
+        .metadata_mut()
+        .insert("x-flare-ctx", calls[0].signed_context[0].parse().unwrap());
+    let error = OnlineAdminServiceClient::new(channel)
+        .admin_get_user_presence(forbidden_read)
+        .await
+        .unwrap_err();
     assert_eq!(error.code(), tonic::Code::PermissionDenied);
 }
 
@@ -502,7 +531,11 @@ async fn kick_all_targets_only_the_signed_application() {
     h.recorder.clear();
     let path = "/api/v1/admin/app/kick-all";
     let other = h.gateway.token_for_app("POST", path, OTHER_APP);
-    let (status, body) = send(&h.router, request("POST", path, Some(&other), WRITE_HEADERS)).await;
+    let (status, body) = send(
+        &h.router,
+        request("POST", path, Some(&other), WRITE_HEADERS),
+    )
+    .await;
     assert_eq!(status, StatusCode::FORBIDDEN, "{body}");
     assert!(h.recorder.calls().is_empty());
 }
@@ -682,7 +715,11 @@ async fn over_long_audit_headers_are_400_and_never_reach_downstream() {
             StatusCode::BAD_REQUEST,
             "{method} {path} {name}: {body}"
         );
-        let error = if name == "idempotency-key" { "INVALID_IDEMPOTENCY_KEY" } else { "INVALID_AUDIT_REASON" };
+        let error = if name == "idempotency-key" {
+            "INVALID_IDEMPOTENCY_KEY"
+        } else {
+            "INVALID_AUDIT_REASON"
+        };
         assert_eq!(reason(&body), error, "{name}");
         assert!(h.recorder.calls().is_empty(), "{method} {path} {name}");
     }
@@ -762,11 +799,7 @@ async fn the_audit_reason_is_percent_encoded_utf8() {
         for value in [over_decoded.as_str(), over_raw.as_str()] {
             let (status, body) = send_with(method, path, with_reason(value)).await;
             assert_eq!(status, StatusCode::BAD_REQUEST, "{method} {path}: {body}");
-            assert_eq!(
-                reason(&body),
-                "INVALID_AUDIT_REASON",
-                "{method} {path}"
-            );
+            assert_eq!(reason(&body), "INVALID_AUDIT_REASON", "{method} {path}");
         }
         for malformed in ["%ZZ", "50%", "%E6%B8", "%FF%FE"] {
             let (status, body) = send_with(method, path, with_reason(malformed)).await;
@@ -840,7 +873,11 @@ async fn invalid_path_parameters_are_typed_not_found_without_echo() {
         let (status, body) = send(&h.router, request(method, &path, Some(&token), extra)).await;
         assert_eq!(status, StatusCode::NOT_FOUND, "{method} {path}: {body}");
         assert_eq!(body["code"], 404, "{method} {path}: {body}");
-        let expected = if descriptor_permission(method, &pattern).is_some() { "ROUTE_NOT_FOUND" } else { "NOT_FOUND" };
+        let expected = if descriptor_permission(method, &pattern).is_some() {
+            "ROUTE_NOT_FOUND"
+        } else {
+            "NOT_FOUND"
+        };
         assert_eq!(reason(&body), expected, "{method} {path}: {body}");
         assert!(!body.to_string().contains("leak-marker-77"), "{body}");
     }

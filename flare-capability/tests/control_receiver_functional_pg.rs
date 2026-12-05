@@ -12,7 +12,12 @@ use flare_grpc_proto::control::{
 };
 use flare_im_core_service_kit::{
     app_runtime::{AppRuntimeSource, PgAppRuntimeSource},
-    control_auth::{*, fixtures::{ISSUER as TEST_ISSUER, PROJECTION_SUBJECT as TEST_PROJECTOR, SCHEDULER_SUBJECT}},
+    control_auth::{
+        fixtures::{
+            ISSUER as TEST_ISSUER, PROJECTION_SUBJECT as TEST_PROJECTOR, SCHEDULER_SUBJECT,
+        },
+        *,
+    },
     credential_projection::PostgresCredentialReader,
 };
 use flare_im_server_runtime::auth::credential_verifier::LocalCredentialReader;
@@ -77,14 +82,13 @@ async fn exercise(pool: &PgPool) -> anyhow::Result<()> {
     let key = SigningKey::from_bytes(&[83; 32]);
     let private = key.to_pkcs8_pem(Default::default())?;
     let public = key.verifying_key().to_public_key_pem(Default::default())?;
-    let signer = flare_im_server_runtime::TokenService::from_ed25519_private_key(
-        &private,
-        TEST_ISSUER,
-        60,
-    )?;
+    let signer =
+        flare_im_server_runtime::TokenService::from_ed25519_private_key(&private, TEST_ISSUER, 60)?;
     let service = AppProjectionGrpcServer::new(
         Arc::new(PostgresAppProjectionRepository::new(Arc::new(pool.clone()))),
-        Some(flare_im_core_service_kit::control_auth::fixtures::verifier(&public)?),
+        Some(flare_im_core_service_kit::control_auth::fixtures::verifier(
+            &public,
+        )?),
     );
     let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await?;
     let address = listener.local_addr()?;
@@ -253,12 +257,7 @@ async fn exercise(pool: &PgPool) -> anyhow::Result<()> {
     };
     let a = snapshot("owned-a", 9, "AAAAAAAAAAAA");
     client
-        .upsert_credentials(request(
-            &signer,
-            a.clone(),
-            "owned-a",
-            TEST_PROJECTOR,
-        ))
+        .upsert_credentials(request(&signer, a.clone(), "owned-a", TEST_PROJECTOR))
         .await?;
     client
         .upsert_credentials(request(

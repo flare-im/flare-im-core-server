@@ -6,19 +6,17 @@ use flare_grpc_proto::media::media_service_server::MediaServiceServer;
 use flare_grpc_proto::media::upload_file_request;
 use flare_grpc_proto::media::{
     AbortDirectUploadRequest, AbortMultipartUploadRequest, AbortMultipartUploadResponse,
-    CommitDirectUploadPartsRequest,
-    CommitDirectUploadPartsResponse, CompleteDirectUploadRequest, CompleteMultipartUploadRequest,
-    CreateReferenceRequest, CreateReferenceResponse, DeleteFileRequest, DeleteFileResponse,
-    DeleteReferenceRequest, DeleteReferenceResponse,
+    CommitDirectUploadPartsRequest, CommitDirectUploadPartsResponse, CompleteDirectUploadRequest,
+    CompleteMultipartUploadRequest, CreateReferenceRequest, CreateReferenceResponse,
+    DeleteFileRequest, DeleteFileResponse, DeleteReferenceRequest, DeleteReferenceResponse,
     DownloadFileChunk, DownloadFileRequest, GenerateUploadUrlRequest, GenerateUploadUrlResponse,
     GetDirectUploadStatusRequest, GetDirectUploadStatusResponse, GetFileInfoRequest,
     GetFileInfoResponse, GetFileUrlRequest, GetFileUrlResponse, InitiateDirectUploadRequest,
     InitiateDirectUploadResponse, InitiateMultipartUploadRequest, InitiateMultipartUploadResponse,
-    ListReferencesRequest, ListReferencesResponse,
-    PresignDirectUploadPartsRequest, PresignDirectUploadPartsResponse, PresignedUploadPart,
-    ProcessImageRequest, ProcessImageResponse, ProcessVideoRequest, ProcessVideoResponse,
-    UploadFileRequest, UploadFileResponse, UploadMultipartChunkRequest,
-    UploadMultipartChunkResponse,
+    ListReferencesRequest, ListReferencesResponse, PresignDirectUploadPartsRequest,
+    PresignDirectUploadPartsResponse, PresignedUploadPart, ProcessImageRequest,
+    ProcessImageResponse, ProcessVideoRequest, ProcessVideoResponse, UploadFileRequest,
+    UploadFileResponse, UploadMultipartChunkRequest, UploadMultipartChunkResponse,
 };
 use flare_im_server_runtime::context::Ctx;
 use flare_im_server_runtime::error::grpc::IntoGrpc;
@@ -570,7 +568,9 @@ impl MediaService for MediaGrpcHandler {
             .await
             .into_grpc()?;
         let stream = chunks.map(|chunk| {
-            chunk.into_grpc().map(|chunk_data| DownloadFileChunk { chunk_data })
+            chunk
+                .into_grpc()
+                .map(|chunk_data| DownloadFileChunk { chunk_data })
         });
         Ok(Response::new(Box::pin(stream) as Self::DownloadFileStream))
     }
@@ -650,7 +650,6 @@ impl MediaService for MediaGrpcHandler {
             object_key,
         }))
     }
-
 }
 
 /// Media gRPC 服务端组合：只有持 Cell 签名内部上下文（`x-flare-ctx`）的调用方
@@ -676,10 +675,14 @@ fn verified_ctx<T>(request: &Request<T>) -> Result<Ctx, Status> {
         })
         .cloned()
         .ok_or_else(|| Status::unauthenticated("signed context required"))?;
-    if ctx.get_data::<VerifiedContext>().and_then(VerifiedContext::claims)
+    if ctx
+        .get_data::<VerifiedContext>()
+        .and_then(VerifiedContext::claims)
         .is_some_and(|claims| claims.actor_type == flare_im_server_runtime::SignedActorType::Staff)
     {
-        return Err(Status::permission_denied("staff must use the media management service"));
+        return Err(Status::permission_denied(
+            "staff must use the media management service",
+        ));
     }
     Ok(ctx)
 }

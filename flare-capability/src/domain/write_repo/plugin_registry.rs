@@ -3,8 +3,9 @@
 use crate::domain::aggregate::plugin::{
     AppPluginState, DeploymentFilter, DeploymentRegistration, DesiredAppState, DevRegistered,
     DevRelease, NewPluginVersion, PluginAssetContent, PluginDeploymentRecord, PluginVersion,
-    PluginVersionDetail, PresentedAppState, ReconcileRow, RegistryResult, RuntimePatch, VersionFilter, VersionKey,
-    VersionStateChange, WebBundleApproval, WebBundleAttachment, WebBundleFilter, WebBundleRef,
+    PluginVersionDetail, PresentedAppState, ReconcileRow, RegistryResult, RuntimePatch,
+    VersionFilter, VersionKey, VersionStateChange, WebBundleApproval, WebBundleAttachment,
+    WebBundleFilter, WebBundleRef,
 };
 use crate::domain::ports::plugin_package::{PackageReference, RegistrationEvidence};
 use flare_im_core_capability_core::plugin::PluginManifest;
@@ -15,11 +16,18 @@ use std::sync::Arc;
 pub type ReconcileCursor = (i64, String, String);
 
 pub enum RegistryStaffWrite {
-    VersionState { plugin_id: String, version: String, change: VersionStateChange },
+    VersionState {
+        plugin_id: String,
+        version: String,
+        change: VersionStateChange,
+    },
     RegisterDeployment(DeploymentRegistration),
     PutConfig(DesiredAppState),
     RegisterDevelopment(Box<DevRelease>),
-    FlagDevelopment { app_id: String, enabled: bool },
+    FlagDevelopment {
+        app_id: String,
+        enabled: bool,
+    },
 }
 
 pub struct RegistryStaffEvidence {
@@ -53,7 +61,6 @@ pub trait PluginRegistryRepository: Send + Sync {
         command: RegistryStaffWrite,
         evidence: RegistryStaffEvidence,
     ) -> RegistryResult<RegistryStaffOutcome>;
-
 
     /// Stores a verified package; the same digest again answers `created = false`. Refuses another
     /// publisher's plugin id, another digest for a version, and a namespace another plugin holds.

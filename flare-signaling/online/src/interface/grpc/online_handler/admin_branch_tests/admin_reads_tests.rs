@@ -36,7 +36,6 @@ pub(super) async fn admin_reads_require_the_forwarded_staff_context() {
             "{token_use}/{aud}"
         );
     }
-
 }
 
 #[tokio::test]

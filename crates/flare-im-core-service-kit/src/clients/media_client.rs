@@ -57,7 +57,9 @@ impl MediaCaller {
     }
 
     fn request<T>(&self, payload: T) -> Result<tonic::Request<T>> {
-        let token = self.signer.sign(&self.identity)
+        let token = self
+            .signer
+            .sign(&self.identity)
             .map_err(|_| FlareError::system("media caller identity signing failed"))?;
         let mut request = flare_im_server_runtime::request_with_context(payload, &self.ctx);
         set_signed_context_token(&mut request, &token)?;
@@ -260,8 +262,6 @@ impl MediaServiceClientWrapper {
         Ok(response.into_inner())
     }
 
-
-
     pub async fn get_direct_upload_status(
         &mut self,
         caller: &MediaCaller,
@@ -429,7 +429,6 @@ impl MediaServiceClientWrapper {
         Ok(response.into_inner())
     }
 
-
     /// 图片处理
     pub async fn process_image(
         &mut self,
@@ -455,9 +454,6 @@ impl MediaServiceClientWrapper {
             .await?;
         Ok(response.into_inner())
     }
-
-
-
 }
 
 #[cfg(test)]
@@ -518,7 +514,6 @@ mod tests {
         );
         assert_eq!(claims.request_id, "req-1");
         assert_ne!(verifier.verify(&token(&second)).unwrap().jti, claims.jti);
-
     }
 
     #[test]

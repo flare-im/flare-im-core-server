@@ -173,7 +173,9 @@ fn package_status(error: PackageError) -> Status {
             "CORE_PLUGIN_PACKAGE_INVALID",
             "invalid plugin package or registration request",
         ),
-        PackageError::Registry(PluginRegistryError::Conflict(_) | PluginRegistryError::IdempotencyConflict) => (
+        PackageError::Registry(
+            PluginRegistryError::Conflict(_) | PluginRegistryError::IdempotencyConflict,
+        ) => (
             Code::AlreadyExists,
             "CORE_PLUGIN_PACKAGE_REGISTRATION_CONFLICT",
             "conflicting plugin package registration",

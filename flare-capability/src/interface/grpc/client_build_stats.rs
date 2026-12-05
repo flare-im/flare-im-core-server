@@ -13,8 +13,8 @@ use flare_grpc_proto::control::{
     ConnectionBuildCount, ConnectionBuilds, GetConnectionBuildsRequest,
 };
 use flare_im_core_service_kit::control_auth::{
-    CORE_BUILD_STATS_AUDIENCE, ControlTicketVerifier,
-    CONNECTION_BUILDS_OPERATION, require_control_ticket,
+    CONNECTION_BUILDS_OPERATION, CORE_BUILD_STATS_AUDIENCE, ControlTicketVerifier,
+    require_control_ticket,
 };
 use tonic::{Request, Response, Status};
 
@@ -143,7 +143,8 @@ mod tests {
             .verifying_key()
             .to_public_key_pem(Default::default())
             .unwrap();
-        let verifier = flare_im_core_service_kit::control_auth::fixtures::verifier(&public).unwrap();
+        let verifier =
+            flare_im_core_service_kit::control_auth::fixtures::verifier(&public).unwrap();
         (
             source.clone(),
             ClientBuildStatsGrpcServer::new(source, Some(verifier)),

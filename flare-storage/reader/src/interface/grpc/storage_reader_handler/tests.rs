@@ -139,7 +139,8 @@ fn message_export_task_draft_uses_stable_request_identity() {
         filters: Vec::new(),
     };
 
-    let first = message_export_task_draft(&ctx, request.clone(), "export-key").expect("first draft");
+    let first =
+        message_export_task_draft(&ctx, request.clone(), "export-key").expect("first draft");
     let second = message_export_task_draft(&ctx, request, "export-key").expect("second draft");
 
     assert_eq!(first.task_id, second.task_id);
@@ -203,7 +204,9 @@ use crate::infrastructure::postgres_read::PgMessageStorage;
 use crate::infrastructure::postgres_read::base::PostgresBaseStorage;
 use ed25519_dalek::SigningKey;
 use ed25519_dalek::pkcs8::{EncodePrivateKey, EncodePublicKey};
-use flare_im_core_service_kit::control_auth::{CORE_PROJECTION_AUDIENCE, fixtures::ISSUER as TEST_ISSUER};
+use flare_im_core_service_kit::control_auth::{
+    CORE_PROJECTION_AUDIENCE, fixtures::ISSUER as TEST_ISSUER,
+};
 use flare_im_core_service_kit::staff_context::management_rpc_verifier;
 use flare_im_server_runtime::auth::{KeySet, kid};
 use flare_im_server_runtime::{SignedContextIdentity, SignedContextSigner};
@@ -316,13 +319,16 @@ async fn codes_of(
             .unwrap_err()
             .code(),
         handler
-            .export_messages(with_metadata(
-                ExportMessagesRequest {
-                    conversation_id: "c1".into(),
-                    ..Default::default()
-                },
-                entries,
-            ), "export-key")
+            .export_messages(
+                with_metadata(
+                    ExportMessagesRequest {
+                        conversation_id: "c1".into(),
+                        ..Default::default()
+                    },
+                    entries,
+                ),
+                "export-key",
+            )
             .await
             .unwrap_err()
             .code(),
