@@ -45,6 +45,13 @@
       "riskLevel": "low"
     }
   ],
+  "features": [
+    {
+      "id": "echo",
+      "label": { "en-US": "Echo", "zh-CN": "回声" },
+      "gates": { "operations": ["example.echo.say", "example.echo.upper"] }
+    }
+  ],
   "artifact": {
     "digest": "sha256:0000000000000000000000000000000000000000000000000000000000000000",
     "signatureRef": "plugin-smoke-publisher"
