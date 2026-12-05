@@ -180,7 +180,7 @@ jobs:
           cargo build --manifest-path examples/Cargo.toml
           --example capability_link_preview --example capability_dev_control
 
-      - name: 能力插件生命周期（7 项）
+      - name: 能力插件生命周期（6 项）
         working-directory: flare-im-core-server
         env:
           PLUGIN_SMOKE_DIR: ${{ runner.temp }}/plugin-smoke

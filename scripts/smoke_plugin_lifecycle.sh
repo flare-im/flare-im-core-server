@@ -82,7 +82,7 @@ if [ "${1:-}" = "--prepare" ]; then
       printf "FLARE_CORE_PLUGIN_CALL_SIGNING_KEY='%s'\n" "$call_seed"
     } > "$dir/core.env"
   )
-  echo "夹具密钥已生成：$dir（启动 Core 前 set -a; . $dir/core.env; set +a）"
+  echo "夹具密钥已生成：${dir}（启动 Core 前 set -a; . $dir/core.env; set +a）"
   exit 0
 fi
 
