@@ -204,6 +204,7 @@ use crate::infrastructure::postgres_read::base::PostgresBaseStorage;
 use ed25519_dalek::SigningKey;
 use ed25519_dalek::pkcs8::{EncodePrivateKey, EncodePublicKey};
 use flare_im_core_service_kit::control_auth::{CORE_PROJECTION_AUDIENCE, fixtures::ISSUER as TEST_ISSUER};
+use flare_im_core_service_kit::staff_context::management_rpc_verifier;
 use flare_im_server_runtime::auth::{KeySet, kid};
 use flare_im_server_runtime::{SignedContextIdentity, SignedContextSigner};
 
@@ -257,7 +258,7 @@ fn unreachable_store_handler(
     StorageReaderGrpcHandler {
         query_handler: Arc::new(MessageStorageQueryHandler::new(storage)),
         staff_verifier: verifier,
-        head_verifier: None,
+        read_verifier: None,
         trusted_integrations: Default::default(),
         roster_policy_endpoint: None,
         channels: Default::default(),
@@ -388,16 +389,24 @@ async fn admin_retrieval_requires_the_forwarded_staff_context() {
     assert_eq!(status.code(), tonic::Code::Unauthenticated);
 }
 
+fn cell_read_handler() -> StorageReaderGrpcHandler<PgMessageStorage> {
+    let keys = KeySet::from_sources(None, Some(&pem(HOOK_KEY).1))
+        .unwrap()
+        .unwrap();
+    unreachable_store_handler(Some(management_rpc_verifier(keys.clone()))).with_head_readers(
+        Some(SignedContextVerifier::from_key_set(keys)),
+        Default::default(),
+    )
+}
+
 /// Orchestrator 授权撤回、编辑等操作前以自身服务身份按 ID 读目标消息。只有
 /// `MESSAGE_OPERATION_READERS` 里的 Service 能这样调 `GetMessage`（通过后走到存储，这里库
 /// 不可达回 UNAVAILABLE）；别的 Service、用户与无签名调用仍然只能走 Staff 路径，被拒。
 #[tokio::test]
 async fn only_the_orchestrator_reads_a_message_for_an_operation_check() {
-    let handler = unreachable_store_handler(Some(staff_verifier()));
+    let handler = cell_read_handler();
     let service = |actor_type, actor: &str| {
         SignedContextSigner::from_private_key(&pem(HOOK_KEY).0)
-            .unwrap()
-            .with_kid(kid::HOOK)
             .unwrap()
             .sign(&SignedContextIdentity::new(
                 actor_type, actor, "app-a", "req-op",
@@ -444,11 +453,9 @@ async fn only_the_orchestrator_reads_a_message_for_an_operation_check() {
 /// 被拒，到不了存储。
 #[tokio::test]
 async fn only_the_orchestrator_locates_messages_and_only_a_bounded_batch() {
-    let handler = unreachable_store_handler(Some(staff_verifier()));
+    let handler = cell_read_handler();
     let token = |actor_type, actor: &str| {
         SignedContextSigner::from_private_key(&pem(HOOK_KEY).0)
-            .unwrap()
-            .with_kid(kid::HOOK)
             .unwrap()
             .sign(&SignedContextIdentity::new(
                 actor_type,

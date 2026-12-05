@@ -45,11 +45,11 @@ where
     M: MessageStorage + Send + Sync + Clone + 'static,
 {
     query_handler: Arc<MessageStorageQueryHandler<M>>,
-    /// 验内部消息定位调用方的上下文。Staff 使用 Core 管理网关专用公钥。
+    /// 管理检索使用 Core 管理网关专用公钥。
     /// 没有配置时管理检索一律 UNAUTHENTICATED。
     staff_verifier: Option<SignedContextVerifier>,
-    /// 验会话头读的 `x-flare-ctx`（Cell 公钥集）。没有配置时会话头读一律 UNAUTHENTICATED。
-    head_verifier: Option<SignedContextVerifier>,
+    /// 会话头与内部消息定位共用 Cell 公钥集。
+    read_verifier: Option<SignedContextVerifier>,
     /// 部署信任的业务集成服务身份（`FLARE_CORE_TRUSTED_INTEGRATION_PRINCIPALS`），可读会话头。
     trusted_integrations: TrustedIntegrationPrincipals,
     roster_policy_endpoint: Option<String>,
@@ -69,20 +69,20 @@ where
         Ok(Self {
             query_handler,
             staff_verifier,
-            head_verifier: None,
+            read_verifier: None,
             trusted_integrations: TrustedIntegrationPrincipals::default(),
             roster_policy_endpoint: None,
             channels,
         })
     }
 
-    /// 会话头读的验签器与受信业务集成名单。
+    /// Cell 读验签器与会话头读信任的业务集成名单。
     pub fn with_head_readers(
         mut self,
         verifier: Option<SignedContextVerifier>,
         trusted_integrations: TrustedIntegrationPrincipals,
     ) -> Self {
-        self.head_verifier = verifier;
+        self.read_verifier = verifier;
         self.trusted_integrations = trusted_integrations;
         self
     }
@@ -102,7 +102,7 @@ where
         request: &Request<T>,
     ) -> Result<flare_im_server_runtime::context::Ctx, Status> {
         let verifier = self
-            .head_verifier
+            .read_verifier
             .as_ref()
             .ok_or_else(|| Status::unauthenticated("signed context verifier not configured"))?;
         let ctx =
@@ -235,7 +235,7 @@ where
         &self,
         request: &Request<T>,
     ) -> Result<Option<flare_im_server_runtime::context::Ctx>, Status> {
-        let Some(verifier) = self.staff_verifier.as_ref() else {
+        let Some(verifier) = self.read_verifier.as_ref() else {
             return Ok(None);
         };
         if request
