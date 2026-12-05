@@ -512,7 +512,6 @@ impl MediaService {
                 "object_key missing in session"
             )
         })?;
-        let bucket = session.bucket.clone().unwrap_or_default();
         let file_id = session
             .file_id
             .clone()
@@ -572,7 +571,7 @@ impl MediaService {
             let final_key = self.seal_admin_image_object(&session, &object_key).await?;
             let persisted = self
                 .persist_direct_upload_metadata(
-                    ctx, &session, &bucket, &final_key, &file_id, file_size, staff,
+                    ctx, &session, &final_key, &file_id, file_size, staff,
                 )
                 .await;
             if (session.actor_kind == UploadActorKind::Staff

@@ -118,12 +118,12 @@ impl MediaService {
         &self,
         ctx: &Context,
         session: &UploadSession,
-        bucket: &str,
         object_key: &str,
         file_id: &str,
         file_size: i64,
         staff: Option<&crate::domain::StaffMediaCommand>,
     ) -> Result<MediaFileMetadata> {
+        let bucket = session.bucket.as_deref().unwrap_or_default();
         let mut metadata_map = Self::direct_upload_metadata_map(session, bucket, object_key);
         let empty = [];
         let scope_file_category = session

@@ -76,7 +76,7 @@ check() {
     echo "      当前在 $DESIGN_BRANCH 分支（本仓 $SELF_BRANCH），两边内容不同，跳过判定。"
     return 0
   fi
-  echo -e "  ${RED}✗${NC} $(basename "$file"): $label 与实际不符（实际 $actual）"
+  echo -e "  ${RED}✗${NC} $(basename "$file"): $label 与实际不符（实际 ${actual}）"
   [ -n "$written" ] && echo "      README 现写：$written"
   fail=1
 }

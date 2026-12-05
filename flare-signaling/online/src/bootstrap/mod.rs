@@ -68,7 +68,7 @@ impl ApplicationBootstrap {
         let resolver = GrpcChannelResolver::new(consul.clone(), &registry);
         let fallback = registry.static_endpoint(CAPABILITY).unwrap_or_default();
         let capability = resolver.connect_with_fallback(CAPABILITY, &fallback).await
-            .map_err(|error| flare_im_server_runtime::error::FlareError::system(error))?;
+            .map_err(flare_im_server_runtime::error::FlareError::system)?;
 
         info!(
             address = %address,

@@ -8,17 +8,16 @@
 #
 # 判据一：某个服务 crate 里出现 `XxxMetrics::new()`，就必须能找到出口——
 # 直接调用 `serve_prometheus_metrics`，或经共享运行时 `attach_metrics_endpoint` /
-# `ImServiceRuntimePlan { metrics: .. }` 挂载，或 `build_service_runtime_plan(..)` 建计划
+# `background_runtime_for::<..>(config.metrics.as_ref())` 挂载，或 `ImServiceRuntimePlan::for_service` 建计划
 # （按 `[services.<name>.metrics]` 填出口）再调 `.service_runtime()`（挂上 /metrics）。
-# 判据二：config/services 下每个服务都声明了指标端口（专属 metrics_port 或
-# [services.<name>.metrics] 段；接入网关用代码默认 19183），端口互不冲突，
+# 判据二：config/services 下每个服务都通过 services.<name>.metrics.listen 声明指标端口，端口互不冲突，
 # 且 deploy/prometheus.yml 恰好为每个端口配置了抓取目标——端口表漂移同样会让面板无数。
 set -uo pipefail
 
 ROOT="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
 
 python3 - "$ROOT" <<'PY'
-import pathlib, re, sys
+import pathlib, re, sys, tomllib
 
 root = pathlib.Path(sys.argv[1])
 bad, checked = [], 0
@@ -30,7 +29,7 @@ for manifest in sorted(root.rglob("Cargo.toml")):
     if "/target/" in str(manifest):
         continue
     src = manifest.parent / "src"
-    if not src.is_dir():
+    if not (src / "main.rs").is_file():
         continue
 
     files = [p for p in src.rglob("*.rs") if "/target/" not in str(p)]
@@ -55,14 +54,17 @@ for manifest in sorted(root.rglob("Cargo.toml")):
         continue
     checked += 1
     name = str(manifest.parent.relative_to(root))
-    exits = ("serve_prometheus_metrics", "attach_metrics_endpoint")
-    # 显式传 disabled() 等于没有出口，不能因为字段存在就放行。
-    plan_metrics = re.findall(r'ImServiceRuntimePlan\s*\{[^}]*\bmetrics\s*:\s*([^,}]+)', blob)
-    via_plan = any("disabled" not in value for value in plan_metrics)
-    # build_service_runtime_plan 按配置段填 metrics，service_runtime() 里 attach_metrics_endpoint；
-    # 两者都在才算（只建计划不起运行时一样没有出口）。端口是否声明由判据二核对。
-    via_built_plan = "build_service_runtime_plan(" in blob and ".service_runtime()" in blob
-    if not any(marker in blob for marker in exits) and not via_plan and not via_built_plan:
+    direct = re.search(r'\b(?:serve_prometheus_metrics|attach_metrics_endpoint(?:_with_readiness)?)\s*\(', blob)
+    configured_metrics = r'\b\w+(?:\.\w+)*\.metrics\.as_ref\(\)'
+    section_type = r'::<\s*(?:\w+::)*\w+\s*,?\s*>'
+    background = re.search(rf'\bbackground_runtime_for{section_type}\(\s*{configured_metrics}\s*,?\s*\)', blob)
+    plans = re.findall(
+        rf'\blet\s+(\w+)\s*=\s*(?:\w+::)*ImServiceRuntimePlan::for_service{section_type}'
+        rf'\([^;]*?{configured_metrics}\s*,?\s*\)',
+        blob,
+    )
+    via_plan = any(re.search(rf'\b{plan}\.service_runtime\(\)', blob) for plan in plans)
+    if not (direct or background or via_plan):
         bad.append(name)
 
 if bad:
@@ -76,24 +78,17 @@ if bad:
 print(f"✓ 构造 metrics 的 {checked} 个服务都暴露了 /metrics")
 
 # ── 判据二：端口表 ──
-# 服务专属字段或共享段之外、由代码给默认端口的服务。
-CODE_DEFAULT_PORTS = {"access-gateway": 19183}
 ports, missing = {}, []
-for toml in sorted((root / "config/services").glob("*.toml")):
-    text = toml.read_text(errors="replace")
-    service = toml.stem
-    found = None
-    section = re.search(r'^\[services\.[a-z_]+\.metrics\]\s*\n((?:[^\[\n][^\n]*\n?)*)', text, re.M)
-    if section:
-        port = re.search(r'^port\s*=\s*(\d+)', section.group(1), re.M)
-        found = int(port.group(1)) if port else None
-    if found is None:
-        legacy = re.search(r'^metrics_port\s*=\s*(\d+)', text, re.M)
-        found = int(legacy.group(1)) if legacy else CODE_DEFAULT_PORTS.get(service)
-    if found is None:
-        missing.append(service)
-    else:
-        ports.setdefault(found, []).append(service)
+for path in sorted((root / "config/services").glob("*.toml")):
+    with path.open("rb") as file:
+        sections = tomllib.load(file)["services"]
+    for service, section in sections.items():
+        listen = section.get("metrics", {}).get("listen", "")
+        port = listen.rpartition(":")[2]
+        if not port.isascii() or not port.isdecimal() or not 0 < int(port) <= 65535:
+            missing.append(service)
+        else:
+            ports.setdefault(int(port), []).append(service)
 
 problems = [f"{name} 没有声明指标端口" for name in missing]
 problems += [f"端口 {port} 被 {', '.join(names)} 同时使用" for port, names in ports.items() if len(names) > 1]

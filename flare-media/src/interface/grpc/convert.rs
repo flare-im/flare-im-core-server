@@ -97,8 +97,6 @@ pub(super) fn acl_read_users(entries: Vec<AccessControlEntry>) -> Result<Vec<Str
     Ok(users)
 }
 
-/// 对象清单只支持前缀和文件游标；返回（游标，每页条数）。
-
 impl TryFrom<ProcessImageRequest> for ProcessMediaCommand {
     type Error = flare_im_server_runtime::error::FlareError;
 

@@ -22,16 +22,17 @@ fail() { echo "✗ $*" >&2; exit 1; }
 [ -f "$BASE_CONFIG" ] || fail "找不到 $BASE_CONFIG"
 [ -f "$COMPOSE" ] || fail "找不到 $COMPOSE"
 
-pool_total=$(awk '
-  /^\[postgres\./ { in_pg = 1; next }
-  /^\[/           { in_pg = 0 }
-  in_pg && /^max_connections[[:space:]]*=/ {
-    gsub(/[^0-9]/, "", $0); sum += $0
-  }
-  END { print sum + 0 }
-' "$BASE_CONFIG")
+pool_total=$(python3 - "$BASE_CONFIG" <<'PY'
+import sys
+import tomllib
 
-[ "$pool_total" -gt 0 ] || fail "没能从 $BASE_CONFIG 解析出任何 [postgres.*] 池上限"
+with open(sys.argv[1], "rb") as config:
+    pools = tomllib.load(config)["resources"]["postgres"]
+print(sum(pool["max_connections"] for pool in pools.values()))
+PY
+)
+
+[ "$pool_total" -gt 0 ] || fail "没能从 $BASE_CONFIG 解析出任何 [resources.postgres.*] 池上限"
 
 # max_connections=${POSTGRES_MAX_CONNECTIONS:-300} → 取默认值 300
 compose_limit=$(sed -n 's/.*max_connections=\${POSTGRES_MAX_CONNECTIONS:-\([0-9]*\)}.*/\1/p' "$COMPOSE" | head -1)

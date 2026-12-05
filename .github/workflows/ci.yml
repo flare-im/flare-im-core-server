@@ -192,7 +192,9 @@ jobs:
       # 网关曾经注册了指标、还打了 "Prometheus metrics initialized" 日志，
       # 却从没调用 serve_prometheus_metrics——指标有人写有人注册，就是没出口。
       - name: 校验指标端点已暴露
-        run: ./scripts/check_metrics_endpoint_served.sh
+        run: |
+          ./scripts/check_metrics_endpoint_served.sh
+          PYTHONDONTWRITEBYTECODE=1 python3 -m unittest discover -s scripts -p test_check_metrics_endpoint_served.py -v
 
       # Docker 对未声明的 --build-arg 只警告不报错、静默忽略：
       # 照文档传了 CARGO_BUILD_JOBS 却毫无作用，小内存构建机照样 OOM。
