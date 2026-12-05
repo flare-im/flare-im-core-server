@@ -209,7 +209,7 @@ async fn wire_message_send(
     .await?;
     let trusted_integrations =
         flare_im_core_service_kit::trusted_integration::TrustedIntegrationPrincipals::from_list(
-            config.service.trusted_integration_principals,
+            &config.service.trusted_integration_principals,
         );
     let message_ingest_handler = Arc::new(
         message_ingest_handler
