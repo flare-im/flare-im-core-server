@@ -4,7 +4,6 @@ use std::{
     time::{Duration, SystemTime, UNIX_EPOCH},
 };
 
-use anyhow::{Context, Result, bail, ensure};
 use flare_grpc_proto::control::{
     AppProjectionUpsert, AppStatus, ApplicationVerificationKey,
     RegisterApplicationVerificationKeyRequest,
@@ -18,6 +17,7 @@ use flare_im_core_service_kit::control_auth::{
 use flare_im_server_runtime::{
     TokenService,
     auth::{TokenClaims, token::TOKEN_USE_CONTROL, token::application::ApplicationTokenSigner},
+    error::{ErrorCode, FlareError, Result},
 };
 use tonic::{
     Request,
@@ -52,30 +52,28 @@ async fn main() -> Result<()> {
         user,
     ] = args.as_slice()
     else {
-        bail!("{USAGE}");
+        return Err(invalid_argument(USAGE));
     };
-    ensure!(
-        is_valid_app_id(app) && normalize_app_id(app) == *app,
-        "invalid application id"
-    );
-    ensure!(
-        !user.is_empty()
-            && user.len() <= 128
-            && user.trim() == user
-            && !user.chars().any(char::is_control),
-        "invalid user id"
-    );
+    if !is_valid_app_id(app) || normalize_app_id(app) != *app {
+        return Err(invalid_argument("invalid application id"));
+    }
+    if user.is_empty()
+        || user.len() > 128
+        || user.trim() != user
+        || user.chars().any(char::is_control)
+    {
+        return Err(invalid_argument("invalid user id"));
+    }
     let version = version
         .parse::<u64>()
-        .context("invalid application version")?;
-    ensure!(
-        version > 0 && i64::try_from(version).is_ok(),
-        "application version out of range"
-    );
+        .map_err(|_| invalid_argument("invalid application version"))?;
+    if version == 0 || i64::try_from(version).is_err() {
+        return Err(invalid_argument("application version out of range"));
+    }
     let control = TokenService::from_ed25519_private_key(&read_key(control_key)?, issuer, 60)
-        .context("invalid control signing key")?;
+        .map_err(|_| invalid_argument("invalid control signing key"))?;
     let signer = ApplicationTokenSigner::new(&read_key(app_key)?, key_id)
-        .context("invalid application signing key or key id")?;
+        .map_err(|_| invalid_argument("invalid application signing key or key id"))?;
     let channel = connect(url).await?;
 
     let projection = AppProjectionUpsert {
@@ -94,13 +92,14 @@ async fn main() -> Result<()> {
             projection,
         )?)
         .await
-        .context("UpsertApp failed")?
+        .map_err(|status| FlareError::system(format!("UpsertApp failed: {}", status.code())))?
         .into_inner();
-    ensure!(
-        ack.current_version == version,
-        "application projection is at version {}, requested {version}",
-        ack.current_version
-    );
+    if ack.current_version != version {
+        return Err(FlareError::system(format!(
+            "application projection is at version {}, requested {version}",
+            ack.current_version
+        )));
+    }
     eprintln!(
         "Application {app} projected at version {version} (accepted={})",
         ack.accepted
@@ -125,12 +124,15 @@ async fn main() -> Result<()> {
             registration,
         )?)
         .await
-        .context("RegisterVerificationKey failed")?
+        .map_err(|status| {
+            FlareError::system(format!("RegisterVerificationKey failed: {}", status.code()))
+        })?
         .into_inner();
-    ensure!(
-        ack.accepted,
-        "application verification key was not accepted"
-    );
+    if !ack.accepted {
+        return Err(FlareError::system(
+            "application verification key was not accepted",
+        ));
+    }
     eprintln!(
         "Verification key {key_id} registered at material version {}",
         ack.current_version
@@ -139,19 +141,23 @@ async fn main() -> Result<()> {
     Ok(())
 }
 
+fn invalid_argument(reason: &str) -> FlareError {
+    FlareError::localized(ErrorCode::InvalidParameter, reason)
+}
+
 fn read_key(reference: &str) -> Result<Zeroizing<String>> {
     let path = reference
         .strip_prefix("file:")
         .filter(|path| Path::new(path).is_absolute())
-        .context("private keys require file:/absolute/path references")?;
-    Ok(Zeroizing::new(
-        std::fs::read_to_string(path).context("cannot read signing key file")?,
-    ))
+        .ok_or_else(|| invalid_argument("private keys require file:/absolute/path references"))?;
+    Ok(Zeroizing::new(std::fs::read_to_string(path).map_err(
+        |_| FlareError::io("cannot read signing key file"),
+    )?))
 }
 
 async fn connect(url: &str) -> Result<Channel> {
     let endpoint = Endpoint::from_shared(url.to_owned())
-        .context("invalid Capability endpoint")?
+        .map_err(|_| invalid_argument("invalid Capability endpoint"))?
         .connect_timeout(Duration::from_secs(5))
         .timeout(Duration::from_secs(10));
     let endpoint = match endpoint.uri().scheme_str() {
@@ -165,9 +171,16 @@ async fn connect(url: &str) -> Result<Channel> {
         {
             endpoint
         }
-        _ => bail!("Capability requires HTTPS or a loopback HTTP address"),
+        _ => {
+            return Err(invalid_argument(
+                "Capability requires HTTPS or a loopback HTTP address",
+            ));
+        }
     };
-    endpoint.connect().await.context("Capability unreachable")
+    endpoint
+        .connect()
+        .await
+        .map_err(|_| FlareError::connection_failed("Capability unreachable"))
 }
 
 fn ticket<T>(
@@ -177,8 +190,12 @@ fn ticket<T>(
     audience: &str,
     body: T,
 ) -> Result<Request<T>> {
-    let token = signer.generate_with_ed25519(subject, Some(app), TOKEN_USE_CONTROL, audience)?;
-    let mut authorization: tonic::metadata::MetadataValue<_> = format!("Bearer {token}").parse()?;
+    let token = signer
+        .generate_with_ed25519(subject, Some(app), TOKEN_USE_CONTROL, audience)
+        .map_err(|_| FlareError::system("cannot sign control-plane ticket"))?;
+    let mut authorization: tonic::metadata::MetadataValue<_> = format!("Bearer {token}")
+        .parse()
+        .map_err(|_| FlareError::system("invalid signed ticket metadata"))?;
     authorization.set_sensitive(true);
     let mut request = Request::new(body);
     request
@@ -188,21 +205,28 @@ fn ticket<T>(
 }
 
 fn issue_token(signer: &ApplicationTokenSigner, app: &str, user: &str) -> Result<String> {
-    let now = usize::try_from(SystemTime::now().duration_since(UNIX_EPOCH)?.as_secs())?;
-    signer.sign(
-        TokenClaims {
-            sub: user.into(),
-            iss: APP_ISSUER.into(),
-            iat: now,
-            exp: now + TOKEN_TTL,
-            jti: Uuid::new_v4().to_string(),
-            device_id: Some("dev-device".into()),
-            app_id: Some(app.into()),
-            token_use: Some(APP_TOKEN_USE.into()),
-        },
-        APP_AUDIENCE,
-        &Uuid::new_v4().to_string(),
-    )
+    let now = usize::try_from(
+        SystemTime::now()
+            .duration_since(UNIX_EPOCH)
+            .map_err(|_| FlareError::system("system time precedes the Unix epoch"))?
+            .as_secs(),
+    )?;
+    signer
+        .sign(
+            TokenClaims {
+                sub: user.into(),
+                iss: APP_ISSUER.into(),
+                iat: now,
+                exp: now + TOKEN_TTL,
+                jti: Uuid::new_v4().to_string(),
+                device_id: Some("dev-device".into()),
+                app_id: Some(app.into()),
+                token_use: Some(APP_TOKEN_USE.into()),
+            },
+            APP_AUDIENCE,
+            &Uuid::new_v4().to_string(),
+        )
+        .map_err(|_| FlareError::system("cannot sign application token"))
 }
 
 #[cfg(test)]
@@ -211,7 +235,7 @@ mod tests {
     async fn rejects_cleartext_control_plane_beyond_loopback() {
         let error = super::connect("http://192.0.2.10:50110").await.unwrap_err();
         assert_eq!(
-            error.to_string(),
+            error.reason(),
             "Capability requires HTTPS or a loopback HTTP address"
         );
     }

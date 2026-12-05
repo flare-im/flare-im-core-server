@@ -1745,7 +1745,6 @@ dependencies = [
 name = "flare-dev-app"
 version = "1.0.3"
 dependencies = [
- "anyhow",
  "flare-grpc-proto",
  "flare-im-core-contracts",
  "flare-im-core-service-kit",
