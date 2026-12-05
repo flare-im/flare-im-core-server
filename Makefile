@@ -77,9 +77,9 @@ test-credential-projection:
 dev-reset:
 	bash scripts/dev_reset_db.sh
 
-# Development only: project the default app "0" into a running Core (needs Capability up).
+# Development only: provision an application and emit a test token (needs Capability up).
 dev-app:
-	cargo run -q -p flare-dev-app
+	@RUSTC_WRAPPER= $(CARGO) run -q -p flare-dev-app -- $(ARGS)
 
 clean:
 	$(CARGO) clean

@@ -85,18 +85,8 @@ make dev-reset
 ```
 
 `FLARE_CORE_INITIALIZE_BIN` 可指向已构建的 `flare-core-initialize`，不设则 `cargo run -p flare-core-initialize`。
-初始模型不预置应用 `"0"`：应用要经控制面投影后才可用。本地开发在服务起来之后执行一次
-`make dev-app`，它以开发平台私钥签一个投影工作者断言，经 Capability 的
-`AppProjectionService.UpsertApp` 投影默认应用 `"0"`，和控制面投影应用走同一个入口：
-
-```bash
-FLARE_CORE_DEV_CONTROL_PRIVATE_KEY="$(cat <开发签发方私钥.pem>)" \
-FLARE_CORE_DEV_CONTROL_ISSUER=local-control FLARE_CORE_DEV_CONTROL_SUBJECT=app-provisioner \
-FLARE_CORE_DEV_CAPABILITY_URL=http://127.0.0.1:50110 \
-make dev-app
-```
-
-公钥须登记到 Capability 的 `control_issuers`，并授权工作负载调用 `UpsertApp`。该命令只用于开发环境。
+初始模型不预置应用。服务启动后，可经 Capability 控制面开通开发应用、登记应用验签公钥并签发测试令牌。
+签发方登记、CLI 用法和实栈验收见 [管理接入指南](../docs/MANAGEMENT-INTEGRATION.zh-CN.md)。
 
 ### 改账号密码
 

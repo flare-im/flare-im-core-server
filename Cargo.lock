@@ -1745,11 +1745,15 @@ dependencies = [
 name = "flare-dev-app"
 version = "1.0.3"
 dependencies = [
+ "anyhow",
  "flare-grpc-proto",
+ "flare-im-core-contracts",
  "flare-im-core-service-kit",
  "flare-im-server-runtime",
  "tokio",
  "tonic",
+ "uuid",
+ "zeroize",
 ]
 
 [[package]]
@@ -6312,9 +6316,11 @@ dependencies = [
  "hyper-util",
  "percent-encoding",
  "pin-project",
+ "rustls-native-certs",
  "socket2",
  "sync_wrapper",
  "tokio",
+ "tokio-rustls",
  "tokio-stream",
  "tower",
  "tower-layer",

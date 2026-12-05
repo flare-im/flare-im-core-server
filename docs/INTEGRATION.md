@@ -9,6 +9,8 @@ build myself.**
 > Get it running first: [QUICKSTART.md](./QUICKSTART.md) (five minutes, ends with a
 > one-command self-check).
 
+For staff access and application provisioning, see [management integration](./MANAGEMENT-INTEGRATION.md).
+
 ---
 
 ## 0. The boundary, up front

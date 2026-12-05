@@ -7,6 +7,8 @@
 
 > 先跑通再读这里：[QUICKSTART.md](./QUICKSTART.zh-CN.md)（五分钟，含一条命令的自证）。
 
+员工访问与应用开通见[管理接入指南](./MANAGEMENT-INTEGRATION.zh-CN.md)。
+
 ---
 
 ## 0. 先划清边界

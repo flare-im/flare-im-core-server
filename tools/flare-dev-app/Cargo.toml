@@ -7,11 +7,15 @@ rust-version.workspace = true
 publish = false
 
 [dependencies]
+anyhow = { workspace = true }
 flare-grpc-proto = { workspace = true }
+flare-im-core-contracts = { workspace = true }
 flare-im-core-service-kit = { workspace = true }
 flare-im-server-runtime = { workspace = true }
 tokio = { workspace = true }
-tonic = { workspace = true }
+tonic = { workspace = true, features = ["tls-aws-lc", "tls-native-roots"] }
+uuid = { workspace = true }
+zeroize = "1"
 
 [lints]
 workspace = true
