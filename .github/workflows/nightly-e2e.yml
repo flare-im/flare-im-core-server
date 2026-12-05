@@ -136,7 +136,7 @@ jobs:
           echo "::add-mask::$FLARE_CORE_RUNTIME_PASSWORD"
           export FLARE_CORE_INITIALIZE_PASSWORD FLARE_CORE_RUNTIME_PASSWORD
           export FLARE_CORE_INITIAL_DATABASE_URL="postgresql://core_initialize:$FLARE_CORE_INITIALIZE_PASSWORD@127.0.0.1:$PGPORT/$FLARE_CORE_INITIAL_DATABASE"
-          ./scripts/dev_reset_db.sh
+          make dev-reset
           echo "FLARE_CORE_POSTGRES_URL=postgresql://core_runtime:$FLARE_CORE_RUNTIME_PASSWORD@127.0.0.1:$PGPORT/$FLARE_CORE_INITIAL_DATABASE" >>"$GITHUB_ENV"
 
       - name: 起 Flare IM Core
