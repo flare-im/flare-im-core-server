@@ -164,6 +164,21 @@ async fn operation_events_are_deduplicated_by_content_and_history_rows_by_identi
     let conv = format!("conv-w13r1-{run}");
     let [m1, m2, m3, m4] = [1, 2, 3, 4].map(|n| format!("srv-w13r1-{run}-{n}"));
 
+    for (index, message_id) in [&m1, &m2, &m3, &m4].into_iter().enumerate() {
+        sqlx::query(
+            "INSERT INTO messages (app_id, server_id, conversation_id, client_msg_id, sender_id, \
+             source, seq, timestamp, conversation_type, message_type, status) \
+             VALUES ($1, $2, $3, $2, 'author', 1, $4, NOW(), 2, 1, 2)",
+        )
+        .bind(APP)
+        .bind(message_id)
+        .bind(&conv)
+        .bind(i64::try_from(index + 1).unwrap())
+        .execute(&pool)
+        .await
+        .expect("archive target message fixture");
+    }
+
     // 1. 新事件：应用，记一行操作历史，落事件流。
     let first = reaction(&conv, 1, &m1, "thumbsup");
     service
@@ -251,6 +266,7 @@ async fn operation_events_are_deduplicated_by_content_and_history_rows_by_identi
     for sql in [
         "DELETE FROM events WHERE app_id = $1 AND conversation_id = $2",
         "DELETE FROM message_operation_history WHERE app_id = $1 AND conversation_id = $2",
+        "DELETE FROM messages WHERE app_id = $1 AND conversation_id = $2",
     ] {
         sqlx::query(sql)
             .bind(APP)
