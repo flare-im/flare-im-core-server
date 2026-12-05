@@ -75,7 +75,11 @@ const ACCOUNT_SERVICES: &[(&str, DownstreamKind)] = &[
     ),
 ];
 
-type CredentialSubscription = (CredentialWatch, SnapshotUpdater<CredentialGrants>);
+type CredentialSubscription = (
+    CredentialWatch,
+    SnapshotUpdater<CredentialGrants>,
+    Arc<dyn flare_im_server_runtime_lifecycle::HealthCheck>,
+);
 
 pub fn public_routes(capability_dispatch: bool) -> Result<Routes> {
     let mut services: Vec<_> = USER_SERVICES
@@ -160,6 +164,8 @@ async fn service_audience(
     material
         .register_age_metric(&REGISTRY, "api_keys")
         .map_err(|error| FlareError::system(error.to_string()))?;
+    let check =
+        flare_im_core_service_kit::health::snapshot_check("api-key-material", material.clone());
     let auth = ApiKeyProvider {
         material,
         pepper: ApiKeyPepper::from_base64url(settings.api_key_pepper.expose())
@@ -174,7 +180,7 @@ async fn service_audience(
             upstreams: connect(&resolver, ACCOUNT_SERVICES).await?,
             budgets: budgets(routes, service, Audience::Service)?,
         },
-        (source, updater),
+        (source, updater, check),
     ))
 }
 

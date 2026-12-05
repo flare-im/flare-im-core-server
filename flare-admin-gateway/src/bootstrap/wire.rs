@@ -438,6 +438,7 @@ deployment_scope = false
         let app = router(&service, registry, &channels, address)
             .await
             .unwrap();
+        verify_readiness_probe(app.clone()).await;
         let issuer = SignedContextSigner::from_private_key(&private)
             .unwrap()
             .with_kid("test")
@@ -531,6 +532,37 @@ deployment_scope = false
                 .as_u16(),
             403
         );
+    }
+
+    async fn verify_readiness_probe(app: Router) {
+        use flare_im_core_service_kit::{gateway::serve_http, health::Readiness};
+        use tokio::io::{AsyncReadExt, AsyncWriteExt};
+
+        let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
+        let address = listener.local_addr().unwrap();
+        let readiness = Arc::new(Readiness::default());
+        let (stop, shutdown) = tokio::sync::oneshot::channel();
+        let server = tokio::spawn(serve_http(listener, app, readiness.clone(), shutdown));
+
+        let probe = |path| async move {
+            let mut stream = tokio::net::TcpStream::connect(address).await.unwrap();
+            stream
+                .write_all(
+                    format!("GET {path} HTTP/1.1\r\nHost: {address}\r\nConnection: close\r\n\r\n",)
+                        .as_bytes(),
+                )
+                .await
+                .unwrap();
+            let mut response = String::new();
+            stream.read_to_string(&mut response).await.unwrap();
+            response
+        };
+        assert!(probe("/readyz").await.starts_with("HTTP/1.1 200 "));
+        readiness.mark_draining();
+        assert!(probe("/readyz").await.starts_with("HTTP/1.1 503 "));
+        assert!(probe("/health").await.starts_with("HTTP/1.1 200 "));
+        stop.send(()).unwrap();
+        server.await.unwrap().unwrap();
     }
 
     async fn verify_inspection(app: &Router, issuer: &SignedContextSigner) {

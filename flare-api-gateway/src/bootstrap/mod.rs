@@ -3,10 +3,14 @@ mod wire;
 
 pub use wire::public_routes;
 
-use std::{net::SocketAddr, sync::Arc, time::Duration};
+use std::{sync::Arc, time::Duration};
 
 use flare_im_core_service_kit::{
-    ImServiceRuntimePlan, discovery::ConsulAgent, service_names::API_GATEWAY,
+    ImServiceRuntimePlan,
+    discovery::ConsulAgent,
+    gateway::serve_http,
+    health::{Readiness, dependency_checks},
+    service_names::API_GATEWAY,
 };
 use flare_im_server_runtime::error::{FlareError, Result};
 use flare_im_server_runtime_config::ConfigTree;
@@ -17,7 +21,6 @@ use tracing::info;
 
 use self::config::{ApiGatewayConfig, ApiGatewaySection};
 
-const READINESS_DRAIN_GRACE: Duration = Duration::from_secs(2);
 const SHUTDOWN_TIMEOUT: Duration = Duration::from_secs(7);
 
 pub async fn run() -> Result<()> {
@@ -49,6 +52,8 @@ async fn serve(tree: &ConfigTree, config: ApiGatewayConfig) -> Result<()> {
     tokens
         .register_age_metric(&flare_im_core_service_kit::metrics::REGISTRY)
         .map_err(|error| FlareError::system(error.to_string()))?;
+    let mut checks = dependency_checks(&plan.health_targets);
+    checks.push(tokens.readiness_check());
     let (router, credentials) =
         wire::router(service, &registry, &consul, tokens, usage.recorder()).await?;
     let app = router
@@ -57,11 +62,15 @@ async fn serve(tree: &ConfigTree, config: ApiGatewayConfig) -> Result<()> {
         ))
         .layer(TraceLayer::new_for_http())
         .layer(CorsLayer::permissive());
-    let mut runtime = build_runtime(&plan, app, usage)
+    if let Some((_, _, check)) = &credentials {
+        checks.push(check.clone());
+    }
+    let readiness = Arc::new(Readiness::new(checks));
+    let mut runtime = build_runtime(&plan, app, readiness, usage)
         .add_spawn_with_shutdown("application-token-material", move |shutdown| {
             supervise_watch(watch, shutdown)
         });
-    if let Some((source, updater)) = credentials {
+    if let Some((source, updater, _)) = credentials {
         runtime = runtime.add_spawn_with_shutdown("api-key-material", move |shutdown| {
             supervise_watch(updater.run(source), shutdown)
         });
@@ -96,55 +105,21 @@ async fn supervise_watch(
 fn build_runtime(
     plan: &ImServiceRuntimePlan,
     app: axum::Router,
+    readiness: Arc<Readiness>,
     usage: flare_im_core_usage::UsageReporter,
 ) -> ServiceRuntime {
-    // 就绪探针：上面的下游客户端、令牌与应用投影都已装配好，监听建立后即就绪；
-    // `health_targets` 声明的依赖不可达时不就绪。
-    let readiness = Arc::new(flare_im_core_service_kit::health::Readiness::new(
-        flare_im_core_service_kit::health::dependency_checks(&plan.health_targets),
-    ));
-    let app = app.merge(flare_im_core_service_kit::health::readyz_router(
-        readiness.clone(),
-    ));
     let address = plan.address;
-
-    let runtime = flare_im_core_service_kit::health::attach_runtime_health_checks(
-        ServiceRuntime::new(&plan.service_name)
-            .with_address(address)
-            .with_config(
-                flare_im_server_runtime_lifecycle::RuntimeConfig::default()
-                    .with_shutdown_timeout(SHUTDOWN_TIMEOUT),
-            )
-            .with_health_failure_action(
-                flare_im_server_runtime_lifecycle::HealthFailureAction::GracefulShutdown,
-            )
-            .add_spawn_with_shutdown("gateway-http", move |shutdown_rx| async move {
-                let listener = TcpListener::bind(address).await?;
-                info!(address = %address, "✅ Gateway HTTP service is listening");
-                readiness.mark_ready();
-
-                axum::serve(
-                    listener,
-                    app.into_make_service_with_connect_info::<SocketAddr>(),
-                )
-                .with_graceful_shutdown(async move {
-                    let _ = shutdown_rx.await;
-                    // 先转 503 并继续接一会儿请求，让负载均衡的探测看到「不就绪」后摘流量，
-                    // 再停止接受新连接。
-                    readiness.mark_draining();
-                    tokio::time::sleep(READINESS_DRAIN_GRACE).await;
-                })
+    plan.service_runtime()
+        .with_config(
+            flare_im_server_runtime_lifecycle::RuntimeConfig::default()
+                .with_shutdown_timeout(SHUTDOWN_TIMEOUT),
+        )
+        .add_spawn_with_shutdown("gateway-http", move |shutdown| async move {
+            let listener = TcpListener::bind(address).await?;
+            info!(%address, "Gateway HTTP service is listening");
+            serve_http(listener, app, readiness, shutdown)
                 .await
-                .map_err(|e| e.into())
-            })
-            .add_spawn_with_shutdown("api-gateway-usage", move |shutdown_rx| {
-                usage.run(shutdown_rx)
-            }),
-        &plan.health_targets,
-    );
-    flare_im_core_service_kit::metrics::attach_metrics_endpoint(
-        runtime,
-        &plan.service_name,
-        plan.metrics.clone(),
-    )
+                .map_err(Into::into)
+        })
+        .add_spawn_with_shutdown("api-gateway-usage", move |shutdown| usage.run(shutdown))
 }

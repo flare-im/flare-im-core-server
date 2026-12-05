@@ -115,6 +115,10 @@ impl ApplicationTokenWatch {
         material.value.verify(token, epoch_seconds())
     }
 
+    pub fn readiness_check(&self) -> Arc<dyn flare_im_server_runtime_lifecycle::HealthCheck> {
+        crate::health::snapshot_check("application-token-material", self.material.clone())
+    }
+
     pub fn register_age_metric(
         &self,
         registry: &prometheus::Registry,

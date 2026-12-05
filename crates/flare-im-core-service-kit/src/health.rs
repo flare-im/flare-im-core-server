@@ -8,6 +8,7 @@ use std::sync::Arc;
 use std::sync::atomic::{AtomicU8, Ordering};
 use std::time::Duration;
 
+use flare_im_server_runtime_gateway::snapshot::Snapshot;
 use flare_im_server_runtime_lifecycle::error::HealthError;
 use flare_im_server_runtime_lifecycle::{HealthCheck, ServiceRuntime};
 
@@ -101,31 +102,45 @@ impl Readiness {
             Err(failures.join("; "))
         }
     }
-
-    /// `/readyz` 应答：就绪 200 `ready`，否则 503 带原因。
-    pub async fn response(&self) -> axum::response::Response {
-        use axum::http::StatusCode;
-        use axum::response::IntoResponse;
-        match self.check().await {
-            Ok(()) => (StatusCode::OK, "ready").into_response(),
-            Err(reason) => (
-                StatusCode::SERVICE_UNAVAILABLE,
-                format!("not ready: {reason}"),
-            )
-                .into_response(),
-        }
-    }
 }
 
-/// 只含 `GET /readyz` 的路由，合并进服务已有的 HTTP 出口。
+/// Share the gateway probe with services that expose readiness on the metrics port.
 pub fn readyz_router(readiness: Arc<Readiness>) -> axum::Router {
-    axum::Router::new().route(
-        "/readyz",
-        axum::routing::get(move || {
-            let readiness = readiness.clone();
-            async move { readiness.response().await }
-        }),
-    )
+    flare_im_server_runtime_gateway::readiness::readyz_router(move || {
+        let readiness = readiness.clone();
+        async move { readiness.check().await }
+    })
+}
+
+/// Readiness follows the same freshness condition as gateway authentication.
+pub fn snapshot_check<T: Send + Sync + 'static>(
+    name: &'static str,
+    snapshot: Snapshot<T>,
+) -> Arc<dyn HealthCheck> {
+    Arc::new(SnapshotHealthCheck { name, snapshot })
+}
+
+struct SnapshotHealthCheck<T> {
+    name: &'static str,
+    snapshot: Snapshot<T>,
+}
+
+impl<T: Send + Sync> HealthCheck for SnapshotHealthCheck<T> {
+    fn check(&self) -> Pin<Box<dyn Future<Output = Result<(), HealthError>> + Send + '_>> {
+        Box::pin(async move {
+            self.snapshot
+                .require_fresh()
+                .map(|_| ())
+                .map_err(|error| HealthError::CheckFailed {
+                    name: self.name.to_owned(),
+                    reason: error.reason,
+                })
+        })
+    }
+
+    fn name(&self) -> &str {
+        self.name
+    }
 }
 
 fn parse_named_target(input: &str) -> (String, String) {
@@ -221,6 +236,26 @@ mod readiness_tests {
         readiness.mark_ready();
         assert!(readiness.is_draining());
         assert_eq!(readyz(&readiness).await.0, StatusCode::SERVICE_UNAVAILABLE);
+    }
+
+    #[tokio::test]
+    async fn auth_snapshot_must_be_published_before_gateway_is_ready() {
+        let (snapshot, updater) = Snapshot::channel();
+        let readiness = Arc::new(Readiness::new(vec![snapshot_check(
+            "test-material",
+            snapshot,
+        )]));
+        readiness.mark_ready();
+        let (status, body) = readyz(&readiness).await;
+        assert_eq!(status, StatusCode::SERVICE_UNAVAILABLE);
+        assert!(body.contains("AUTH_MATERIAL_NOT_READY"));
+        assert!(
+            updater.publish(flare_im_server_runtime_gateway::snapshot::Versioned {
+                version: 1,
+                value: (),
+            })
+        );
+        assert_eq!(readyz(&readiness).await.0, StatusCode::OK);
     }
 
     /// 依赖不可达时不就绪。

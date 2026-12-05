@@ -5,6 +5,7 @@
 
 mod config;
 pub mod connection_builds;
+mod http;
 pub mod lease;
 pub mod router;
 
@@ -12,4 +13,5 @@ pub use config::{
     GatewayGrpcConfig, GatewayGrpcSettings, GatewayScope, RateLimitConfig, capability_downstream,
     validate_max_body_size,
 };
+pub use http::serve_http;
 pub use router::{GatewayRouter, GatewayRouterConfig, GatewayRouterTrait};

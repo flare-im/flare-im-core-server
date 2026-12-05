@@ -2,9 +2,13 @@ pub mod config;
 mod wire;
 pub use wire::{management_routes, router};
 
+use std::sync::Arc;
+
 use flare_im_core_service_kit::{
     ImServiceRuntimePlan,
     discovery::{ConsulAgent, GrpcChannelResolver, register_runtime_service},
+    gateway::serve_http,
+    health::Readiness,
     service_names::ADMIN_GATEWAY,
 };
 use flare_im_server_runtime::error::Result;
@@ -30,15 +34,14 @@ pub async fn run() -> Result<()> {
         flare_im_core_service_kit::metrics::HttpMetricsLayer::new(ADMIN_GATEWAY),
     );
 
+    // Router assembly has validated the complete static issuer registry and RPC signing key.
+    let readiness = Arc::new(Readiness::default());
     let runtime = plan.service_runtime().add_spawn_with_shutdown(
         "admin-gateway-http",
         move |shutdown| async move {
             let listener = TcpListener::bind(address).await?;
             info!(%address, "Admin Gateway HTTP service is listening");
-            axum::serve(listener, app)
-                .with_graceful_shutdown(async {
-                    let _ = shutdown.await;
-                })
+            serve_http(listener, app, readiness, shutdown)
                 .await
                 .map_err(Into::into)
         },
