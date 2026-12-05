@@ -12,7 +12,7 @@
 #
 # 覆盖的是**跨进程的真实链路**（客户端 SDK → 网关验签 → 信令 → 存储 → 同步），
 # 不是单元测试：
-#   - 登录与连接协商（自签 token，即「自带身份」模式）
+#   - 应用令牌交换与连接协商
 #   - send + local persist
 #   - 事件总线：连接/同步/消息事件的观察
 #   - unread regression
@@ -44,11 +44,6 @@ SDK_ROOT="$(cd "$SDK_ROOT" && pwd)"
 LOG_DIR="${FLARE_SMOKE_LOG_DIR:-/tmp}"
 if [[ "$LOG_DIR" != /* ]] || [ ! -d "$LOG_DIR" ] || [ -L "$LOG_DIR" ]; then
   echo "FLARE_SMOKE_LOG_DIR must name an existing absolute directory" >&2
-  exit 1
-fi
-
-if [ ! -s "$CORE_ROOT/logs/.dev-token-secret" ]; then
-  echo -e "${RED}✗ logs/.dev-token-secret not found — run ./scripts/start_server.sh${NC}" >&2
   exit 1
 fi
 

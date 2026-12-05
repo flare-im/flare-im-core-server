@@ -51,14 +51,15 @@ if [ "${1:-}" = "--prepare" ]; then
   command -v openssl >/dev/null 2>&1 || { echo "需要 openssl" >&2; exit 2; }
   mkdir -p "$dir" && chmod 700 "$dir" || exit 2
   # 已有密钥说明某个正在运行的 Core 可能信任着它们：换掉会让那边对不上，宁可报错。
-  if [ -e "$dir/control.pem" ] || [ -e "$dir/call.pem" ] || [ -e "$dir/core.env" ]; then
+  if [ -e "$dir/control.pem" ] || [ -e "$dir/call.pem" ] || [ -e "$dir/application.pem" ] || [ -e "$dir/core.env" ]; then
     echo "$dir 里已有夹具密钥，换一个空目录" >&2
     exit 2
   fi
   (
     umask 077
     openssl genpkey -algorithm Ed25519 -out "$dir/control.pem" 2>/dev/null &&
-      openssl genpkey -algorithm Ed25519 -out "$dir/call.pem" 2>/dev/null
+      openssl genpkey -algorithm Ed25519 -out "$dir/call.pem" 2>/dev/null &&
+      openssl genpkey -algorithm Ed25519 -out "$dir/application.pem" 2>/dev/null
   ) || { echo "生成夹具密钥失败" >&2; exit 2; }
   # Ed25519 的 PKCS#8 DER 固定 48 字节（16 字节前缀 + 32 字节种子），下面按这个取种子。
   if [ "$(openssl pkey -in "$dir/call.pem" -outform DER 2>/dev/null | wc -c | tr -d ' ')" != 48 ]; then
@@ -76,7 +77,7 @@ if [ "${1:-}" = "--prepare" ]; then
     umask 077
     {
       printf "FLARE_CORE_CONTROL_ISSUER_PUBLIC_KEY='%s'\n" "$control_public"
-      printf "FLARE_CORE__SERVICES__CAPABILITY__CONTROL_ISSUERS='%s'\n" '[{issuer="local-control",public_key="env:FLARE_CORE_CONTROL_ISSUER_PUBLIC_KEY",grants=[{subject="plugin-projector",audience="flare-core-projection",operations=["/flare.control.v1.AppProjectionService/UpsertPlugins"],apps=["*"]}]}]'
+      printf "FLARE_CORE__SERVICES__CAPABILITY__CONTROL_ISSUERS='%s'\n" '[{issuer="local-control",public_key="env:FLARE_CORE_CONTROL_ISSUER_PUBLIC_KEY",grants=[{subject="plugin-projector",audience="flare-core-projection",operations=["/flare.control.v1.AppProjectionService/UpsertPlugins"],apps=["*"]},{subject="smoke-provisioner",audience="flare-core-projection",operations=["/flare.control.v1.AppProjectionService/UpsertApp"],apps=["0"]},{subject="smoke-provisioner",audience="flare-core-application-token-publisher",operations=["/flare.control.v1.ApplicationTokenProjectionService/RegisterVerificationKey"],apps=["0"]}]}]'
       printf "FLARE_CORE_PLUGIN_CALL_KEY_ID='%s'\n" "$CALL_KEY_ID"
       printf "FLARE_CORE_PLUGIN_CALL_SIGNING_KEY='%s'\n" "$call_seed"
     } > "$dir/core.env"
