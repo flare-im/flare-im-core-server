@@ -107,7 +107,7 @@ RUSTC_WRAPPER= cargo run -q -p flare-dev-app -- http://127.0.0.1:50110 \
   sample-app 1 "file:$keys/app.pem" sample-app-1 sample-user > "$keys/access.jwt"
 ```
 
-For a live check, enable `services.api_gateway.capability_dispatch` and configure `services.api_gateway.application_tokens.signing_key` with the gateway subscriber's own key reference. In Capability, register that workload under issuer `flare-core-token-reader` with subject `flare-api-gateway`, audience `flare-core-application-token-material`, operations `/flare.control.v1.ApplicationTokenMaterialService/Snapshot` and `/flare.control.v1.ApplicationTokenMaterialService/Watch`, `apps = ["*"]` and `deployment_scope = true`. Preserve any existing subscriber grants. The smoke check uses `curl` and `jq` to verify that the Core API rejects an anonymous request and serves the capabilities response with the new token after key propagation.
+For a live check, configure `services.api_gateway.application_tokens.signing_key` with the gateway subscriber's own key reference. In Capability, register that workload under issuer `flare-core-token-reader` with subject `flare-api-gateway`, audience `flare-core-application-token-material`, operations `/flare.control.v1.ApplicationTokenMaterialService/Snapshot` and `/flare.control.v1.ApplicationTokenMaterialService/Watch`, `apps = ["*"]` and `deployment_scope = true`. Preserve any existing subscriber grants. The smoke check uses `curl` and `jq` to verify that the Core API rejects an anonymous request and lists conversations with the new token after key propagation.
 
 ```bash
 ./scripts/smoke_dev_app.sh http://127.0.0.1:50050 http://127.0.0.1:50110 \

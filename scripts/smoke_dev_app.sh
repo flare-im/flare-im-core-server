@@ -17,7 +17,7 @@ root=$(cd "$(dirname "$0")/.." && pwd)
 cd "$root"
 work=$(mktemp -d)
 trap 'rm -rf -- "$work"' EXIT
-url="${core_api%/}/api/v1/capabilities"
+url="${core_api%/}/api/v1/conversations"
 
 status=$(curl -q -sS --max-time 5 -o /dev/null -w '%{http_code}' "$url")
 if [[ "$status" != 401 ]]; then
@@ -29,11 +29,11 @@ token=$(RUSTC_WRAPPER= cargo run -q -p flare-dev-app -- "$@")
 deadline=$((SECONDS + 30))
 while (( SECONDS < deadline )); do
     status=$(printf 'Authorization: Bearer %s\n' "$token" | \
-        curl -q -sS --max-time 5 -H @- -o "$work/capabilities.json" -w '%{http_code}' "$url")
+        curl -q -sS --max-time 5 -H @- -o "$work/conversations.json" -w '%{http_code}' "$url")
     if [[ "$status" == 200 ]]; then
         jq -e '.code == 0 and (.data | type == "object" and
-            (if has("capabilities") then (.capabilities | type == "array") else true end))' \
-            "$work/capabilities.json" >/dev/null
+            (if has("conversations") then (.conversations | type == "array") else true end))' \
+            "$work/conversations.json" >/dev/null
         echo 'PASS: Core API rejected the anonymous request and accepted the provisioned application token.'
         exit 0
     fi

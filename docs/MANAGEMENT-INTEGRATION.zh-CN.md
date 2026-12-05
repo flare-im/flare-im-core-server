@@ -107,7 +107,7 @@ RUSTC_WRAPPER= cargo run -q -p flare-dev-app -- http://127.0.0.1:50110 \
   sample-app 1 "file:$keys/app.pem" sample-app-1 sample-user > "$keys/access.jwt"
 ```
 
-实栈验收需启用 `services.api_gateway.capability_dispatch`，并将 `services.api_gateway.application_tokens.signing_key` 设为网关订阅者的独立密钥引用。在 Capability 中登记该工作负载，使用签发方 `flare-core-token-reader`、主体 `flare-api-gateway`、受众 `flare-core-application-token-material`，授权 `/flare.control.v1.ApplicationTokenMaterialService/Snapshot` 和 `/flare.control.v1.ApplicationTokenMaterialService/Watch`，设置 `apps = ["*"]` 及 `deployment_scope = true`。保留现有订阅授权。验收使用 `curl` 和 `jq`，核对 Core API 拒绝匿名请求，且在公钥传播后接受新令牌并返回能力列表。
+实栈验收需将 `services.api_gateway.application_tokens.signing_key` 设为网关订阅者的独立密钥引用。在 Capability 中登记该工作负载，使用签发方 `flare-core-token-reader`、主体 `flare-api-gateway`、受众 `flare-core-application-token-material`，授权 `/flare.control.v1.ApplicationTokenMaterialService/Snapshot` 和 `/flare.control.v1.ApplicationTokenMaterialService/Watch`，设置 `apps = ["*"]` 及 `deployment_scope = true`。保留现有订阅授权。验收使用 `curl` 和 `jq`，核对 Core API 拒绝匿名请求，且在公钥传播后接受新令牌并返回会话列表。
 
 ```bash
 ./scripts/smoke_dev_app.sh http://127.0.0.1:50050 http://127.0.0.1:50110 \
