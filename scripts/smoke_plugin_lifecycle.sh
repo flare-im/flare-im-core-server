@@ -10,7 +10,7 @@
 # UpsertPlugins）；每次调用核心都签一张调用票据，
 # 插件验过才执行。开源栈没有控制面，本脚本用 examples/capability_dev_control 在本机扮演它：
 # --prepare 现生成一把平台密钥与一把调用票据密钥，Core 启动时只信任这把平台公钥
-# （FLARE_CORE_CONTROL_ISSUER_PUBLIC_KEY），用这把密钥签调用票据（FLARE_CORE_PLUGIN_CALL_KEY_ID /
+# （FLARE_CORE_CONTROL_ISSUER_PUBLIC_KEY），用这把密钥签调用票据（FLARE_CORE__SERVICES__CAPABILITY__PLUGIN__CALL_KEY_ID /
 # FLARE_CORE_PLUGIN_CALL_SIGNING_KEY）。这些都是 Core 已有的配置项：没有开发开关，也不跳过任何校验。
 #
 # 用法：
@@ -78,7 +78,7 @@ if [ "${1:-}" = "--prepare" ]; then
     {
       printf "FLARE_CORE_CONTROL_ISSUER_PUBLIC_KEY='%s'\n" "$control_public"
       printf "FLARE_CORE__SERVICES__CAPABILITY__CONTROL_ISSUERS='%s'\n" '[{issuer="local-control",public_key="env:FLARE_CORE_CONTROL_ISSUER_PUBLIC_KEY",grants=[{subject="plugin-projector",audience="flare-core-projection",operations=["/flare.control.v1.AppProjectionService/UpsertPlugins"],apps=["*"]},{subject="smoke-provisioner",audience="flare-core-projection",operations=["/flare.control.v1.AppProjectionService/UpsertApp"],apps=["0"]},{subject="smoke-provisioner",audience="flare-core-application-token-publisher",operations=["/flare.control.v1.ApplicationTokenProjectionService/RegisterVerificationKey"],apps=["0"]}]}]'
-      printf "FLARE_CORE_PLUGIN_CALL_KEY_ID='%s'\n" "$CALL_KEY_ID"
+      printf "FLARE_CORE__SERVICES__CAPABILITY__PLUGIN__CALL_KEY_ID='%s'\n" "$CALL_KEY_ID"
       printf "FLARE_CORE_PLUGIN_CALL_SIGNING_KEY='%s'\n" "$call_seed"
     } > "$dir/core.env"
   )
