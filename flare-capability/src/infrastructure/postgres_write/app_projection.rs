@@ -140,18 +140,27 @@ impl AppProjectionRepository for PostgresAppProjectionRepository {
             flare_im_server_runtime::error::FlareError::system("app projection storage unavailable")
         };
         let mut tx = self.pool.begin().await.map_err(unavailable)?;
-        // Serialize opening an app across Capability replicas, including when no row exists.
-        sqlx::query("SELECT pg_advisory_xact_lock(hashtextextended($1, 729153))")
-            .bind(&record.app_id)
-            .execute(&mut *tx)
-            .await
-            .map_err(unavailable)?;
-        let opening: bool =
-            sqlx::query_scalar("SELECT NOT EXISTS (SELECT 1 FROM apps WHERE app_id = $1)")
+        let mut opening_key = self
+            .opening_keys
+            .iter()
+            .find(|key| key.app_id == record.app_id);
+        if opening_key.is_some() {
+            // Serialize openings of a configured app across Capability replicas.
+            sqlx::query("SELECT pg_advisory_xact_lock(hashtextextended($1, 729153))")
                 .bind(&record.app_id)
-                .fetch_one(&mut *tx)
+                .execute(&mut *tx)
                 .await
                 .map_err(unavailable)?;
+            let exists: bool =
+                sqlx::query_scalar("SELECT EXISTS (SELECT 1 FROM apps WHERE app_id = $1)")
+                    .bind(&record.app_id)
+                    .fetch_one(&mut *tx)
+                    .await
+                    .map_err(unavailable)?;
+            if exists {
+                opening_key = None;
+            }
+        }
         let incoming = i64::try_from(record.version).unwrap_or(i64::MAX);
         let written: Option<i64> = sqlx::query_scalar(
             r#"
@@ -180,12 +189,7 @@ impl AppProjectionRepository for PostgresAppProjectionRepository {
         .map_err(|e| map_infra_error(e, ErrorCode::DatabaseError, "Failed to upsert app projection"))?;
 
         if let Some(version) = written {
-            if opening
-                && let Some(key) = self
-                    .opening_keys
-                    .iter()
-                    .find(|key| key.app_id == record.app_id)
-            {
+            if let Some(key) = opening_key {
                 register_key(&mut tx, key).await?;
             }
             tx.commit().await.map_err(unavailable)?;
