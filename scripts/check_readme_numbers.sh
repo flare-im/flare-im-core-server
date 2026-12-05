@@ -20,7 +20,7 @@ missing=""
 [ -d "$CLIENT_SDK/packages" ] || missing="$missing flare-im-core-sdk"
 [ -f "$DESIGN/spec/components.json" ] || missing="$missing flare-im-design"
 if [ -n "$missing" ]; then
-  echo -e "${YELLOW}SKIP: 缺少$missing，无法核对 README 数字${NC}"
+  echo -e "${YELLOW}SKIP: 缺少${missing}，无法核对 README 数字${NC}"
   echo "      把它们克隆到与本仓同级后再跑。"
   exit 0
 fi
@@ -72,8 +72,8 @@ check() {
   local written
   written="$(grep -oE "[0-9]+ 个${label}|[0-9]+ ${label}" "$file" 2>/dev/null | head -1)"
   if [ "$DESIGN_BRANCH" != "$SELF_BRANCH" ] && [ "$DESIGN_BRANCH" != "unknown" ]; then
-    echo -e "  ${YELLOW}·${NC} $(basename "$file"): $label 数字为 $written，同级仓 flare-im-design"
-    echo "      当前在 $DESIGN_BRANCH 分支（本仓 $SELF_BRANCH），两边内容不同，跳过判定。"
+    echo -e "  ${YELLOW}·${NC} $(basename "$file"): $label 数字为 ${written}，同级仓 flare-im-design"
+    echo "      当前在 $DESIGN_BRANCH 分支（本仓 ${SELF_BRANCH}），两边内容不同，跳过判定。"
     return 0
   fi
   echo -e "  ${RED}✗${NC} $(basename "$file"): $label 与实际不符（实际 ${actual}）"
@@ -88,7 +88,7 @@ for f in "$ROOT/README.md" "$ROOT/README.zh-CN.md"; do
 done
 
 if [ "$fail" -eq 0 ]; then
-  echo -e "  ${GREEN}✓${NC} README 数字与仓库一致（平台 SDK $platform_count、UI 组件 $component_count）"
+  echo -e "  ${GREEN}✓${NC} README 数字与仓库一致（平台 SDK ${platform_count}、UI 组件 ${component_count}）"
 else
   echo ""
   echo "  数字变了就改 README —— 首屏的具体数字是评估者最先核对的东西。"
