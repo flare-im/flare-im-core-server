@@ -81,6 +81,15 @@ def launch(env):
 
 
 class LauncherKeysTest(unittest.TestCase):
+
+    def test_capability_is_ready_before_signaling_online(self):
+        self.assertLess(SERVICES.index("capability"), SERVICES.index("signaling-online"))
+        self.assertRegex(
+            SCRIPT,
+            r'if \[ "\$service" = capability \]; then\s+'
+            r'wait_for_listen_port 50110 "capability" \|\| exit 1',
+        )
+
     def test_push_proxy_is_started_and_receives_only_verification_key(self):
         self.assertIn('push-proxy', SERVICES)
         self.assertIn('flare-push-proxy', array('REQUIRED_CORE_BINARIES'))

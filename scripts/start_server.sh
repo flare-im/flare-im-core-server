@@ -639,9 +639,9 @@ echo -e "${YELLOW}🔍 检查并停止旧进程...${NC}"
 # 定义所有核心服务（包含 Makefile 中所有 run-* 服务）
 # 注意：access-gateway (Signaling Gateway 服务，位于 flare-signaling/gateway) 不在核心服务列表中，将通过单/多网关模式启动
 CORE_SERVICES=(
+    "capability"
     "signaling-online"
     "signaling-route"
-    "capability"
     "conversation"
     "message-ingest"
     "message-orchestrator"
@@ -827,8 +827,8 @@ echo ""
 echo -e "${GREEN}🚀 启动 Flare IM Core 核心服务...${NC}"
 
 # 定义服务启动顺序（按照依赖关系排序）
-# 1. 基础服务：signaling-online（在线状态服务）、signaling-route（路由目录服务）
-# 2. 能力服务：capability（服务注册名 flare-capability，见 flare_im_core_contracts::service_names::CAPABILITY；包与二进制名均为 flare-capability）
+# 1. 能力服务：capability（提供令牌材料订阅和控制面 gRPC）
+# 2. 基础服务：signaling-online（在线状态服务）、signaling-route（路由目录服务）
 # 3. 会话服务：conversation（会话管理服务）
 # 4. 消息摄入：message-ingest（发送 gRPC、seq、WAL、Pre/PostSend Hook）
 # 5. 消息编排：message-orchestrator（主消息流 fanout、消息操作事件）
@@ -839,6 +839,24 @@ echo -e "${GREEN}🚀 启动 Flare IM Core 核心服务...${NC}"
 # 10. API 网关：api-gateway（业务系统统一入口）
 # 11. 管理网关：admin-gateway（仅在设置 FLARE_CORE_ADMIN_GATEWAY_ENABLED 时启动）
 # 12. 接入网关：signaling-gateway (Signaling Gateway 服务，位于 flare-signaling/gateway，通过单/多网关模式启动，见下方启动部分)
+
+wait_for_listen_port() {
+    local port=$1
+    local label=$2
+    local max_wait=${3:-90}
+    local waited=0
+    while [ "$waited" -lt "$max_wait" ]; do
+        if command -v nc >/dev/null 2>&1 && nc -z localhost "$port" 2>/dev/null; then
+            return 0
+        elif lsof -iTCP:"$port" -sTCP:LISTEN >/dev/null 2>&1; then
+            return 0
+        fi
+        sleep 2
+        waited=$((waited + 2))
+    done
+    echo -e "${YELLOW}   ⚠ $label 端口 $port 在 ${max_wait}s 内未就绪${NC}"
+    return 1
+}
 
 # 启动服务（后台运行）
 for service in "${CORE_SERVICES[@]}"; do
@@ -1026,7 +1044,11 @@ for service in "${CORE_SERVICES[@]}"; do
     service_pid="$DETACHED_PID"
     
     echo $service_pid > "$pid_file"
-    sleep 3
+    if [ "$service" = capability ]; then
+        wait_for_listen_port 50110 "capability" || exit 1
+    else
+        sleep 3
+    fi
 done
 
 # 等待核心服务启动
@@ -1250,24 +1272,6 @@ echo ""
 
 # 等待服务完全启动（signaling-route 依赖 conversation，需等端口就绪）
 echo -e "${YELLOW}⏳ 等待服务完全启动并检查状态...${NC}"
-
-wait_for_listen_port() {
-    local port=$1
-    local label=$2
-    local max_wait=${3:-90}
-    local waited=0
-    while [ "$waited" -lt "$max_wait" ]; do
-        if command -v nc >/dev/null 2>&1 && nc -z localhost "$port" 2>/dev/null; then
-            return 0
-        elif lsof -iTCP:"$port" -sTCP:LISTEN >/dev/null 2>&1; then
-            return 0
-        fi
-        sleep 2
-        waited=$((waited + 2))
-    done
-    echo -e "${YELLOW}   ⚠ $label 端口 $port 在 ${max_wait}s 内未就绪${NC}"
-    return 1
-}
 
 wait_for_listen_port 50090 "conversation" 90 || true
 wait_for_listen_port 50062 "signaling-route" 90 || true
