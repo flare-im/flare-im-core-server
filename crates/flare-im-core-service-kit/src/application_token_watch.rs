@@ -36,6 +36,9 @@ use crate::{
 
 pub const TOKEN_SUBSCRIBER_ISSUER: &str = "flare-core-token-reader";
 pub const MAX_APPLICATION_TOKEN_TTL_SECONDS: i64 = 3600;
+// Watch polls the authority once per second. A newly published key can reach
+// this replica after the caller reaches the gateway.
+const KEY_PROPAGATION_BUDGET: Duration = Duration::from_secs(3);
 
 #[derive(Debug, Deserialize)]
 #[serde(deny_unknown_fields)]
@@ -93,6 +96,23 @@ impl ApplicationTokenWatch {
     pub fn channel() -> (Self, SnapshotUpdater<TokenMaterial>) {
         let (material, updater) = Snapshot::channel();
         (Self { material }, updater)
+    }
+
+    async fn verify(
+        &self,
+        token: &str,
+        material: Arc<Versioned<TokenMaterial>>,
+    ) -> Result<AuthenticatedPrincipal, AuthError> {
+        let token = PresentedToken::parse(token)?;
+        let material = if material.value.has_key(&token) {
+            material
+        } else {
+            self.material
+                .wait_for_fresh(KEY_PROPAGATION_BUDGET, |material| material.has_key(&token))
+                .await
+                .map_err(|_| invalid_token())?
+        };
+        material.value.verify(token, epoch_seconds())
     }
 
     pub fn register_age_metric(
@@ -225,37 +245,31 @@ impl TokenMaterial {
         Ok(material)
     }
 
-    fn verify(&self, token: &str, now: i64) -> Result<AuthenticatedPrincipal, AuthError> {
-        if token.len() > 4096 {
-            return Err(invalid_token());
-        }
-        let mut parts = token.split('.');
-        let (Some(header), Some(payload), Some(signature), None) =
-            (parts.next(), parts.next(), parts.next(), parts.next())
-        else {
-            return Err(invalid_token());
-        };
-        let descriptor: Header = unpack(header)?;
-        if descriptor.alg != "EdDSA"
-            || descriptor.crit.is_some()
-            || descriptor.jku.is_some()
-            || descriptor.jwk.is_some()
-            || descriptor.x5u.is_some()
-        {
-            return Err(invalid_token());
-        }
-        let claims: Claims = unpack(payload)?;
-        let issuer = self
-            .applications
+    fn issuer(&self, claims: &Claims) -> Option<&Issuer> {
+        self.applications
             .get(&(claims.app_id.clone(), claims.iss.clone()))
-            .ok_or_else(invalid_token)?;
-        let key = issuer.keys.get(&descriptor.kid).ok_or_else(invalid_token)?;
-        let bytes = URL_SAFE_NO_PAD
-            .decode(signature)
-            .map_err(|_| invalid_token())?;
-        let signature = Signature::from_slice(&bytes).map_err(|_| invalid_token())?;
+    }
+
+    fn has_key(&self, token: &PresentedToken<'_>) -> bool {
+        self.issuer(&token.claims)
+            .is_some_and(|issuer| issuer.keys.contains_key(&token.kid))
+    }
+
+    fn verify(
+        &self,
+        token: PresentedToken<'_>,
+        now: i64,
+    ) -> Result<AuthenticatedPrincipal, AuthError> {
+        let PresentedToken {
+            kid,
+            claims,
+            signed,
+            signature,
+        } = token;
+        let issuer = self.issuer(&claims).ok_or_else(invalid_token)?;
+        let key = issuer.keys.get(&kid).ok_or_else(invalid_token)?;
         key.key
-            .verify_strict(format!("{header}.{payload}").as_bytes(), &signature)
+            .verify_strict(signed.as_bytes(), &signature)
             .map_err(|_| invalid_token())?;
         if claims.iat > now + 60
             || claims.exp <= claims.iat
@@ -303,6 +317,49 @@ impl Issuer {
                     .unbound_user_cutoffs
                     .get(&claims.sub)
                     .is_some_and(|cutoff| claims.iat <= *cutoff))
+    }
+}
+
+struct PresentedToken<'a> {
+    kid: String,
+    claims: Claims,
+    signed: &'a str,
+    signature: Signature,
+}
+
+impl<'a> PresentedToken<'a> {
+    fn parse(token: &'a str) -> Result<Self, AuthError> {
+        if token.len() > 4096 {
+            return Err(invalid_token());
+        }
+        let (signed, signature) = token.rsplit_once('.').ok_or_else(invalid_token)?;
+        let (header, payload) = signed.split_once('.').ok_or_else(invalid_token)?;
+        let descriptor: Header = unpack(header)?;
+        if descriptor.alg != "EdDSA"
+            || !flare_im_server_runtime::auth::valid_kid(&descriptor.kid)
+            || descriptor.crit.is_some()
+            || descriptor.jku.is_some()
+            || descriptor.jwk.is_some()
+            || descriptor.x5u.is_some()
+        {
+            return Err(invalid_token());
+        }
+        let claims: Claims = unpack(payload)?;
+        if !flare_im_core_contracts::domain::app::is_valid_app_id(&claims.app_id)
+            || claims.iss.is_empty()
+        {
+            return Err(invalid_token());
+        }
+        let bytes = URL_SAFE_NO_PAD
+            .decode(signature)
+            .map_err(|_| invalid_token())?;
+        let signature = Signature::from_slice(&bytes).map_err(|_| invalid_token())?;
+        Ok(Self {
+            kid: descriptor.kid,
+            claims,
+            signed,
+            signature,
+        })
     }
 }
 
@@ -378,7 +435,7 @@ impl TokenValidator for ApplicationTokenWatch {
             .material
             .require_fresh()
             .map_err(|error| AuthError::ProviderUnavailable(error.reason))?;
-        material.value.verify(&request.token, epoch_seconds())
+        self.verify(&request.token, material).await
     }
 }
 
@@ -395,9 +452,9 @@ impl AuthProvider for ApplicationTokenWatch {
         }
         let material = self.material.require_fresh()?;
         let token = crate::extract_bearer_token(request.headers).map_err(gateway_auth_error)?;
-        let principal = material
-            .value
-            .verify(&token, epoch_seconds())
+        let principal = self
+            .verify(&token, material)
+            .await
             .map_err(gateway_auth_error)?;
         let app = principal
             .app_id
@@ -455,4 +512,76 @@ fn epoch_seconds() -> i64 {
     std::time::SystemTime::now()
         .duration_since(std::time::UNIX_EPOCH)
         .map_or(0, |duration| duration.as_secs() as i64)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use ed25519_dalek::{SigningKey, pkcs8::EncodePrivateKey};
+    use flare_grpc_proto::control::ApplicationVerificationKey;
+    use flare_im_server_runtime::auth::{TokenClaims, token::application::ApplicationTokenSigner};
+
+    #[tokio::test]
+    async fn first_connection_waits_for_the_published_exchange_key() {
+        let (watch, updater) = ApplicationTokenWatch::channel();
+        assert!(updater.publish(Versioned {
+            version: 1,
+            value: TokenMaterial::default(),
+        }));
+        let private = SigningKey::from_bytes(&[61; 32])
+            .to_pkcs8_pem(Default::default())
+            .unwrap();
+        let signer = ApplicationTokenSigner::new(&private, "application-1").unwrap();
+        let now = epoch_seconds() as usize;
+        let token = signer
+            .sign(
+                TokenClaims {
+                    sub: "first-user".into(),
+                    iss: "flare-core-application".into(),
+                    iat: now,
+                    exp: now + 60,
+                    jti: uuid::Uuid::new_v4().to_string(),
+                    device_id: Some("first-device".into()),
+                    app_id: Some("first-app".into()),
+                    token_use: Some("access".into()),
+                },
+                "flare-core",
+                &uuid::Uuid::new_v4().to_string(),
+            )
+            .unwrap();
+        let login = watch.validate(TokenValidationRequest {
+            token,
+            trace_id: None,
+            request_id: None,
+            path: None,
+            method: None,
+        });
+        tokio::pin!(login);
+        tokio::select! {
+            biased;
+            response = &mut login => panic!("connection used the previous snapshot: {response:?}"),
+            () = tokio::task::yield_now() => {}
+        }
+        assert!(
+            updater.publish(Versioned {
+                version: 2,
+                value: TokenMaterial::from_snapshot(ApplicationTokenSnapshot {
+                    version: 2,
+                    keys: vec![ApplicationVerificationKey {
+                        app_id: "first-app".into(),
+                        issuer: "flare-core-application".into(),
+                        audience: "flare-core".into(),
+                        token_use: "access".into(),
+                        key_id: "application-1".into(),
+                        ed25519_public_key: signer.public_key().to_vec(),
+                    }],
+                    revocations: vec![],
+                })
+                .unwrap(),
+            })
+        );
+        let principal = login.await.unwrap();
+        assert_eq!(principal.user_id, "first-user");
+        assert_eq!(principal.app_id.as_deref(), Some("first-app"));
+    }
 }

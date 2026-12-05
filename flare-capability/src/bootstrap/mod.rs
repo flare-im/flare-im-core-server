@@ -46,7 +46,7 @@ use tracing::info;
 
 use crate::{
     application::commands::application_tokens::ApplicationTokens,
-    domain::ports::application_tokens::ApplicationTokenRevocationNotice,
+    domain::ports::application_tokens::{ApplicationTokenRevocationNotice, VerificationKey},
     infrastructure::adapters::redis_token_revocation::RedisTokenRevocation,
     infrastructure::postgres_write::application_tokens::PostgresApplicationTokens,
     interface::grpc::application_tokens::{
@@ -358,6 +358,7 @@ fn token_projection_server(
 
 pub(super) struct ApplicationTokenServices {
     pub exchange: Option<TokenExchange>,
+    pub opening_keys: Vec<VerificationKey>,
     pub material: ApplicationTokenMaterial,
 }
 
@@ -374,9 +375,13 @@ fn build_application_tokens(
         return Ok(None);
     };
     let store = Arc::new(PostgresApplicationTokens(pool));
-    let exchange = build_token_exchange(config, store.clone())?;
+    let (exchange, opening_keys) = match build_token_exchange(config, store.clone())? {
+        Some((exchange, keys)) => (Some(exchange), keys),
+        None => (None, Vec::new()),
+    };
     Ok(Some(ApplicationTokenServices {
         exchange,
+        opening_keys,
         material: ApplicationTokenMaterial {
             store,
             verifier,
@@ -391,7 +396,7 @@ fn build_application_tokens(
 fn build_token_exchange(
     config: &CapabilityConfig,
     store: Arc<PostgresApplicationTokens>,
-) -> Result<Option<TokenExchange>> {
+) -> Result<Option<(TokenExchange, Vec<VerificationKey>)>> {
     let section = &config.service;
     let Some(settings) = &section.application_tokens else {
         return Ok(None);
@@ -423,15 +428,14 @@ fn build_token_exchange(
         .map(|url| RedisTokenRevocation::new(url, &section.notice_namespace))
         .transpose()?
         .map(|notice| Arc::new(notice) as Arc<dyn ApplicationTokenRevocationNotice>);
-    let exchange = ApplicationTokenExchange(Arc::new(ApplicationTokens::new(
-        store,
-        signer,
-        key_id,
-        credentials,
-        notice,
-    )));
+    let tokens = ApplicationTokens::new(store, signer, key_id, credentials, notice);
+    let opening_keys = tokens.opening_keys();
+    let exchange = ApplicationTokenExchange(Arc::new(tokens));
     Ok(Some((
-        ApplicationTokenServiceServer::new(exchange).max_decoding_message_size(8192),
-        management_rpc_layer(SERVICE, internal)?,
+        (
+            ApplicationTokenServiceServer::new(exchange).max_decoding_message_size(8192),
+            management_rpc_layer(SERVICE, internal)?,
+        ),
+        opening_keys,
     )))
 }

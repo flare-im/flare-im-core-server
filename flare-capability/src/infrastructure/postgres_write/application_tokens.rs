@@ -23,7 +23,7 @@ impl ApplicationTokenStore for PostgresApplicationTokens {
             &credential.session.user_id,
         )
         .await?;
-        register(&mut tx, key).await?;
+        require_published_key(&mut tx, key).await?;
         insert(&mut tx, credential).await?;
         tx.commit().await.map_err(storage)
     }
@@ -56,7 +56,7 @@ impl ApplicationTokenStore for PostgresApplicationTokens {
         let mut tx = self.0.begin().await.map_err(storage)?;
         let session = &next.session;
         admission(&mut tx, &session.app_id, &session.user_id).await?;
-        register(&mut tx, key).await?;
+        require_published_key(&mut tx, key).await?;
         let revoked: Option<(Uuid, chrono::DateTime<chrono::Utc>)> = sqlx::query_as(
             "DELETE FROM application_refresh_credentials
              WHERE digest = $1 AND session_id = $2 AND expires_at > NOW()
@@ -114,7 +114,7 @@ impl ApplicationTokenStore for PostgresApplicationTokens {
 
     async fn register_key(&self, key: &VerificationKey) -> Result<()> {
         let mut tx = self.0.begin().await.map_err(storage)?;
-        register(&mut tx, key).await?;
+        register_key(&mut tx, key).await?;
         tx.commit().await.map_err(storage)
     }
 
@@ -227,26 +227,40 @@ async fn read_keys(tx: &mut Transaction<'_, Postgres>) -> Result<Vec<Verificatio
         .collect()
 }
 
-async fn register(tx: &mut Transaction<'_, Postgres>, key: &VerificationKey) -> Result<()> {
+pub(super) async fn register_key(
+    tx: &mut Transaction<'_, Postgres>,
+    key: &VerificationKey,
+) -> Result<()> {
     sqlx::query(
         "INSERT INTO application_verification_keys(app_id, issuer, key_id, audience, token_use, public_key)
          VALUES ($1, $2, $3, $4, $5, $6) ON CONFLICT DO NOTHING",
     ).bind(&key.app_id).bind(&key.issuer).bind(&key.key_id).bind(&key.audience)
         .bind(&key.token_use).bind(key.public_key.as_slice())
         .execute(&mut **tx).await.map_err(storage)?;
-    let matches: bool = sqlx::query_scalar(
+    require_published_key(tx, key).await
+}
+
+async fn require_published_key(
+    tx: &mut Transaction<'_, Postgres>,
+    key: &VerificationKey,
+) -> Result<()> {
+    let matches: Option<bool> = sqlx::query_scalar(
         "SELECT NOT retired AND audience = $4 AND token_use = $5 AND public_key = $6
          FROM application_verification_keys WHERE app_id = $1 AND issuer = $2 AND key_id = $3 FOR SHARE",
     ).bind(&key.app_id).bind(&key.issuer).bind(&key.key_id).bind(&key.audience)
         .bind(&key.token_use).bind(key.public_key.as_slice())
-        .fetch_one(&mut **tx).await.map_err(storage)?;
-    if !matches {
-        return Err(FlareError::localized(
+        .fetch_optional(&mut **tx).await.map_err(storage)?;
+    match matches {
+        Some(true) => Ok(()),
+        Some(false) => Err(FlareError::localized(
             ErrorCode::HttpConflict,
-            "verification key already registered or retired",
-        ));
+            "verification key differs or is retired",
+        )),
+        None => Err(FlareError::localized(
+            ErrorCode::ServiceUnavailable,
+            "application signing key has not been published",
+        )),
     }
-    Ok(())
 }
 
 const VERSION_QUERY: &str = "SELECT version FROM application_token_version WHERE singleton";

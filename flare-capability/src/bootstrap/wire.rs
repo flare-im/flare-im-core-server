@@ -1141,6 +1141,20 @@ pub struct ApplicationContext {
         Option<crate::application::handlers::command::app_notice_relay::AppNoticeRelay>,
 }
 
+fn app_projection_repository(
+    db_pool: &Option<Arc<sqlx::PgPool>>,
+    tokens: &mut Option<super::ApplicationTokenServices>,
+) -> Option<Arc<PostgresAppProjectionRepository>> {
+    let pool = db_pool.as_ref()?;
+    let opening_keys = tokens
+        .as_mut()
+        .map(|services| std::mem::take(&mut services.opening_keys))
+        .unwrap_or_default();
+    Some(Arc::new(
+        PostgresAppProjectionRepository::new(Arc::clone(pool)).with_opening_keys(opening_keys),
+    ))
+}
+
 /// 构建完整 [`ApplicationContext`]（数据库 → Hook 治理 → Capability）。
 pub(crate) async fn initialize(
     config: &CapabilityConfig,
@@ -1174,9 +1188,9 @@ pub(crate) async fn initialize(
     // 应用投影只接受登记的工作负载票据。
     let control_verifier = control_verifier(section)?;
     let plugin_reconciler = capability_grpc.plugin_reconciler();
-    let app_projection_repository = db_pool
-        .as_ref()
-        .map(|pool| Arc::new(PostgresAppProjectionRepository::new(Arc::clone(pool))));
+    let mut application_tokens =
+        super::build_application_tokens(config, db_pool.clone(), control_verifier.clone())?;
+    let app_projection_repository = app_projection_repository(&db_pool, &mut application_tokens);
     let gateway_credentials = gateway_credentials(db_pool.clone(), control_verifier.clone());
     let notices = app_notices(config)?;
     let app_notice_relay = db_pool.clone().zip(notices.clone()).map(|(pool, notices)| {
@@ -1226,8 +1240,6 @@ pub(crate) async fn initialize(
         config.plugin_events.as_ref(),
     )
     .await?;
-    let application_tokens =
-        super::build_application_tokens(config, db_pool.clone(), control_verifier)?;
     let audit_delivery = audit_delivery(db_pool, config.audit_nats_url.as_deref()).await?;
     Ok(ApplicationContext {
         plugin_resource_bridge,

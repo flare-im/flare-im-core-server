@@ -90,14 +90,14 @@ impl ApplicationTokens {
         } else {
             command.ttl_secs.min(ACCESS_TTL_SECONDS)
         };
-        let (tokens, credential) = self.prepare(session, ttl)?;
+        let (credential, refresh_token) = self.prepare(session, ttl)?;
         self.store
             .issue(
                 &credential,
                 &self.verification_key(&credential.session.app_id),
             )
             .await?;
-        Ok(tokens)
+        self.sign(credential, refresh_token, ttl)
     }
 
     pub async fn refresh(&self, refresh_token: &str) -> Result<IssuedApplicationTokens> {
@@ -110,7 +110,7 @@ impl ApplicationTokens {
             .find_refresh(&digest)
             .await?
             .ok_or_else(rejected)?;
-        let (tokens, credential) = self.prepare(session, ACCESS_TTL_SECONDS)?;
+        let (credential, refresh_token) = self.prepare(session, ACCESS_TTL_SECONDS)?;
         self.store
             .rotate(
                 &digest,
@@ -118,7 +118,7 @@ impl ApplicationTokens {
                 &self.verification_key(&credential.session.app_id),
             )
             .await?;
-        Ok(tokens)
+        self.sign(credential, refresh_token, ACCESS_TTL_SECONDS)
     }
 
     pub async fn revoke(&self, app: &str, user: &str, secret: &str) -> Result<()> {
@@ -138,6 +138,13 @@ impl ApplicationTokens {
             tracing::warn!(%error, "application token revocation notice unavailable");
         }
         Ok(())
+    }
+
+    pub(crate) fn opening_keys(&self) -> Vec<VerificationKey> {
+        self.credentials
+            .iter()
+            .map(|credential| self.verification_key(&credential.app_id))
+            .collect()
     }
 
     fn verification_key(&self, app: &str) -> VerificationKey {
@@ -167,20 +174,40 @@ impl ApplicationTokens {
         &self,
         session: ApplicationSession,
         ttl: u64,
-    ) -> Result<(IssuedApplicationTokens, RefreshCredential)> {
+    ) -> Result<(RefreshCredential, String)> {
         let now = Utc::now();
-        let access_expires_at = now + Duration::seconds(ttl as i64);
-        let expires_at = now + REFRESH_LIFETIME;
-        let access_id = Uuid::new_v4();
+        let mut bytes = [0; 32];
+        OsRng
+            .try_fill_bytes(&mut bytes)
+            .map_err(|_| FlareError::system("refresh credential generation unavailable"))?;
+        let refresh_token = URL_SAFE_NO_PAD.encode(bytes);
+        let credential = RefreshCredential {
+            digest: digest(&refresh_token),
+            session,
+            access_id: Uuid::new_v4(),
+            access_expires_at: now + Duration::seconds(ttl as i64),
+            expires_at: now + REFRESH_LIFETIME,
+        };
+        Ok((credential, refresh_token))
+    }
+
+    fn sign(
+        &self,
+        credential: RefreshCredential,
+        refresh_token: String,
+        ttl: u64,
+    ) -> Result<IssuedApplicationTokens> {
+        let session = credential.session;
+        let expires_at = credential.access_expires_at.timestamp() as u64;
         let token = self
             .signer
             .sign(
                 TokenClaims {
                     sub: session.user_id.clone(),
                     iss: ISSUER.into(),
-                    iat: now.timestamp() as usize,
-                    exp: access_expires_at.timestamp() as usize,
-                    jti: access_id.to_string(),
+                    iat: (expires_at - ttl) as usize,
+                    exp: expires_at as usize,
+                    jti: credential.access_id.to_string(),
                     device_id: Some(session.device_id.clone()),
                     app_id: Some(session.app_id.clone()),
                     token_use: Some(TOKEN_USE.into()),
@@ -189,28 +216,13 @@ impl ApplicationTokens {
                 &session.session_id.to_string(),
             )
             .map_err(|_| FlareError::system("application token signing unavailable"))?;
-        let mut bytes = [0; 32];
-        OsRng
-            .try_fill_bytes(&mut bytes)
-            .map_err(|_| FlareError::system("refresh credential generation unavailable"))?;
-        let refresh_token = URL_SAFE_NO_PAD.encode(bytes);
-        let credential = RefreshCredential {
-            digest: digest(&refresh_token),
-            session: session.clone(),
-            access_id,
-            access_expires_at,
+        Ok(IssuedApplicationTokens {
+            session,
+            token,
             expires_at,
-        };
-        Ok((
-            IssuedApplicationTokens {
-                session,
-                token,
-                expires_at: access_expires_at.timestamp() as u64,
-                refresh_token,
-                refresh_expires_at: expires_at.timestamp() as u64,
-            },
-            credential,
-        ))
+            refresh_token,
+            refresh_expires_at: credential.expires_at.timestamp() as u64,
+        })
     }
 }
 

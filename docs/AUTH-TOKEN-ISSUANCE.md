@@ -13,6 +13,13 @@ audience, token purpose, expiry and revocation locally.
 
 Keep issuance credentials and signing private keys on the server.
 
+Capability publishes the configured exchange verification key when the application is opened through
+`AppProjectionService.UpsertApp`. For an existing app or a key rotation, publish the app-scoped public
+key through `ApplicationTokenProjectionService.RegisterVerificationKey` before switching the private
+key and `key_generation`. Keep the previous key published until its tokens expire, then retire it.
+Exchange and refresh require a published, matching key. When a replica has a fresh snapshot that
+predates publication, it can wait up to three seconds for the existing Watch to deliver the key.
+
 ## Refresh and revocation
 
 A business backend can revalidate its session and issue a fresh application token. The exchange also returns a rotating refresh credential. Submit it as

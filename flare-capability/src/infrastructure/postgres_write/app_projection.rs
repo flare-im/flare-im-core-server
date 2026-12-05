@@ -10,17 +10,29 @@ use flare_im_server_runtime::auth::credential_snapshot::CredentialSnapshot;
 use flare_im_server_runtime::error::{ErrorCode, Result, map_infra_error};
 use sqlx::{PgPool, Row};
 
+use super::application_tokens::register_key;
+
 use crate::domain::aggregate::{AppProjectionOutcome, AppProjectionRecord, AppRuntimeView};
+use crate::domain::ports::application_tokens::VerificationKey;
 use crate::domain::read_repo::AppRuntimeReader;
 use crate::domain::write_repo::AppProjectionRepository;
 
 pub struct PostgresAppProjectionRepository {
     pool: Arc<PgPool>,
+    opening_keys: Vec<VerificationKey>,
 }
 
 impl PostgresAppProjectionRepository {
     pub fn new(pool: Arc<PgPool>) -> Self {
-        Self { pool }
+        Self {
+            pool,
+            opening_keys: Vec::new(),
+        }
+    }
+
+    pub(crate) fn with_opening_keys(mut self, keys: Vec<VerificationKey>) -> Self {
+        self.opening_keys = keys;
+        self
     }
 }
 
@@ -124,6 +136,22 @@ impl AppProjectionRepository for PostgresAppProjectionRepository {
     }
 
     async fn upsert_if_newer(&self, record: &AppProjectionRecord) -> Result<AppProjectionOutcome> {
+        let unavailable = |_| {
+            flare_im_server_runtime::error::FlareError::system("app projection storage unavailable")
+        };
+        let mut tx = self.pool.begin().await.map_err(unavailable)?;
+        // Serialize opening an app across Capability replicas, including when no row exists.
+        sqlx::query("SELECT pg_advisory_xact_lock(hashtextextended($1, 729153))")
+            .bind(&record.app_id)
+            .execute(&mut *tx)
+            .await
+            .map_err(unavailable)?;
+        let opening: bool =
+            sqlx::query_scalar("SELECT NOT EXISTS (SELECT 1 FROM apps WHERE app_id = $1)")
+                .bind(&record.app_id)
+                .fetch_one(&mut *tx)
+                .await
+                .map_err(unavailable)?;
         let incoming = i64::try_from(record.version).unwrap_or(i64::MAX);
         let written: Option<i64> = sqlx::query_scalar(
             r#"
@@ -147,11 +175,20 @@ impl AppProjectionRepository for PostgresAppProjectionRepository {
         .bind(&record.settings_json)
         .bind(record.quota_json())
         .bind(incoming)
-        .fetch_optional(&*self.pool)
+        .fetch_optional(&mut *tx)
         .await
         .map_err(|e| map_infra_error(e, ErrorCode::DatabaseError, "Failed to upsert app projection"))?;
 
         if let Some(version) = written {
+            if opening
+                && let Some(key) = self
+                    .opening_keys
+                    .iter()
+                    .find(|key| key.app_id == record.app_id)
+            {
+                register_key(&mut tx, key).await?;
+            }
+            tx.commit().await.map_err(unavailable)?;
             return Ok(AppProjectionOutcome {
                 accepted: true,
                 current_version: u64::try_from(version).unwrap_or(0),
@@ -160,11 +197,12 @@ impl AppProjectionRepository for PostgresAppProjectionRepository {
 
         let current: Option<i64> = sqlx::query_scalar("SELECT version FROM apps WHERE app_id = $1")
             .bind(&record.app_id)
-            .fetch_optional(&*self.pool)
+            .fetch_optional(&mut *tx)
             .await
             .map_err(|e| {
                 map_infra_error(e, ErrorCode::DatabaseError, "Failed to read app version")
             })?;
+        tx.commit().await.map_err(unavailable)?;
         Ok(AppProjectionOutcome {
             accepted: false,
             current_version: current.and_then(|v| u64::try_from(v).ok()).unwrap_or(0),
@@ -237,5 +275,98 @@ impl AppRuntimeReader for PostgresAppProjectionRepository {
             projected_at: row.get("projected_at"),
             updated_at: row.get("updated_at"),
         }))
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::{
+        application::commands::application_tokens::{ApplicationTokens, ExchangeApplicationToken},
+        domain::ports::application_tokens::ApplicationTokenStore,
+        infrastructure::postgres_write::application_tokens::PostgresApplicationTokens,
+    };
+    use ed25519_dalek::{SigningKey, pkcs8::EncodePrivateKey};
+    use flare_im_server_runtime::auth::{
+        AppCredential, token::application::ApplicationTokenSigner,
+    };
+
+    #[tokio::test]
+    #[ignore = "requires FLARE_CORE_APP_TEST_DATABASE_URL pointing at a disposable Core database"]
+    async fn application_opening_publishes_the_key_before_first_exchange() {
+        let pool = Arc::new(
+            PgPool::connect(&std::env::var("FLARE_CORE_APP_TEST_DATABASE_URL").unwrap())
+                .await
+                .unwrap(),
+        );
+        let app = format!("t{}", &uuid::Uuid::new_v4().simple().to_string()[..12]);
+        let secret = "projection-test-secret";
+        let private = SigningKey::from_bytes(&[52; 32])
+            .to_pkcs8_pem(Default::default())
+            .unwrap();
+        let store = Arc::new(PostgresApplicationTokens(pool.clone()));
+        let issuer = |key_id| {
+            ApplicationTokens::new(
+                store.clone(),
+                ApplicationTokenSigner::new(&private, key_id).unwrap(),
+                key_id.into(),
+                vec![AppCredential {
+                    app_id: app.clone(),
+                    secret: secret.into(),
+                }],
+                None,
+            )
+        };
+        let exchange = || ExchangeApplicationToken {
+            app_id: app.clone(),
+            user_id: "first-user".into(),
+            device_id: "first-device".into(),
+            ttl_secs: 60,
+            secret: secret.into(),
+        };
+        let original = issuer("application-1");
+        let projection =
+            PostgresAppProjectionRepository::new(pool).with_opening_keys(original.opening_keys());
+        let mut record = AppProjectionRecord {
+            app_id: app.clone(),
+            name: app.clone(),
+            status: AppStatus::Active,
+            quota: AppQuota::default(),
+            settings_json: "{}".into(),
+            version: 1,
+        };
+        assert!(projection.upsert_if_newer(&record).await.unwrap().accepted);
+        assert!(
+            store
+                .material()
+                .await
+                .unwrap()
+                .keys
+                .iter()
+                .any(|key| { key.app_id == app && key.key_id == "application-1" })
+        );
+        let first = original.issue(exchange()).await.unwrap();
+
+        let rotated = issuer("application-2");
+        record.version += 1;
+        assert!(projection.upsert_if_newer(&record).await.unwrap().accepted);
+        assert_eq!(
+            rotated.issue(exchange()).await.err().unwrap().code(),
+            Some(ErrorCode::ServiceUnavailable)
+        );
+        assert_eq!(
+            rotated
+                .refresh(&first.refresh_token)
+                .await
+                .err()
+                .unwrap()
+                .code(),
+            Some(ErrorCode::ServiceUnavailable)
+        );
+        for key in rotated.opening_keys() {
+            store.register_key(&key).await.unwrap();
+        }
+        assert!(rotated.refresh(&first.refresh_token).await.is_ok());
+        assert!(rotated.issue(exchange()).await.is_ok());
     }
 }

@@ -11,6 +11,11 @@ Core HTTP、WebSocket 和 QUIC 接受同一种应用令牌。签发方提供按�
 
 应用公开登录接口中的会话校验归使用方。签发凭据、签名私钥留在服务端。
 
+使用 `AppProjectionService.UpsertApp` 开通应用时，Capability 同步发布已配置的换领验签公钥。
+已开通应用补登公钥或轮换时，先用 `ApplicationTokenProjectionService.RegisterVerificationKey` 发布应用级公钥，
+再切换签名私钥和 `key_generation`。在旧令牌到期后退役旧公钥。
+换领和刷新都要求公钥已发布且与私钥匹配。网关快照仍在有效期、但尚未收到新公钥时，最多等待现有 Watch 三秒。
+
 ## 刷新和吊销
 
 使用方后端可以重新验证会话并签发新令牌。托管令牌的 Core SDK 使用 `POST /api/v1/auth/tokens/refresh`。
