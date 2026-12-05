@@ -201,6 +201,6 @@ jobs:
       - name: 校验 Dockerfile 构建参数
         run: ./scripts/check_dockerfile_build_args.sh
 
-      # 门禁自测：冻结仓（flare-im-console）整目录排除，其余仓缺参数照常拦下。
+      # 门禁自测：只扫描 Core，仓内缺参仍会被拦下。
       - name: Dockerfile 构建参数门禁自测
         run: PYTHONDONTWRITEBYTECODE=1 python3 -m unittest discover -s scripts -p test_check_dockerfile_build_args.py -v
