@@ -601,11 +601,7 @@ impl PushDomainService {
                     return false;
                 }
                 let platform = conn.platform.as_deref().unwrap_or("");
-                if !options.platforms.is_empty() && !options.platforms.iter().any(|p| p == platform)
-                {
-                    return false;
-                }
-                true
+                options.platforms.is_empty() || options.platforms.iter().any(|p| p == platform)
             })
             .cloned()
             .collect()

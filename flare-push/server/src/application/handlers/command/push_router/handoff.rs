@@ -537,10 +537,7 @@ impl PushRouterHandler {
             );
             return true;
         }
-        if !class_alerts(message_alert_class(message)) {
-            return true;
-        }
-        false
+        !class_alerts(message_alert_class(message))
     }
 
     /// 补提示任务成形，按批量通道发出并计数。
