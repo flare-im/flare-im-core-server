@@ -139,7 +139,7 @@ control() { "$CONTROL_BIN" "$@" 2>&1; }
 project() {
   local key="$1"; shift
   control project --capability "$CAPABILITY_URL" --control-key "$key" --app "$APP" \
-    --manifest "$MANIFEST" --deployment-id "$DEPLOYMENT_ID" --authority "http://$PLUGIN_ADDR" "$@"
+    --manifest "$MANIFEST" "$@"
 }
 dispatch() {
   control dispatch --capability "$CAPABILITY_URL" --cell-key "$CELL_KEY" --app "$APP" \
@@ -159,8 +159,8 @@ echo -e "${YELLOW}能力插件生命周期冒烟（$TOTAL 步，应用 ${APP}）
 
 call_public="$(openssl pkey -in "$DIR/call.pem" -pubout -outform DER 2>/dev/null | tail -c 32 | openssl base64 -A)"
 LINK_PREVIEW_ADDR="$PLUGIN_ADDR" \
-FLARE_CORE_PLUGIN_CALL_PUBLIC_KEYS="[{\"key_id\":\"$CALL_KEY_ID\",\"public_key_base64\":\"$call_public\"}]" \
-FLARE_CORE_PLUGIN_DEPLOYMENT_ID="$DEPLOYMENT_ID" \
+FLARE_PLUGIN_CALL_PUBLIC_KEYS="[{\"key_id\":\"$CALL_KEY_ID\",\"public_key_base64\":\"$call_public\"}]" \
+FLARE_PLUGIN_DEPLOYMENT_ID="$DEPLOYMENT_ID" \
   "$PLUGIN_BIN" >"$LOG_DIR/plugin.log" 2>&1 &
 plugin_pid=$!
 
