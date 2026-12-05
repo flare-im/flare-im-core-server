@@ -40,19 +40,7 @@ jobs:
       # 手动 dispatch 一次才发现它们连 `cargo check` 都到不了——
       # 全部失败在 `failed to read ../flare-im-transport/Cargo.toml`。
       - name: 拉取同级仓库
-        working-directory: .
-        run: |
-          BR="${GITHUB_REF_NAME:-main}"
-          clone() {
-            git clone --depth 1 -b "$BR" "$1" "$2" 2>/dev/null \
-              || git clone --depth 1 "$1" "$2"
-          }
-          clone https://github.com/flare-im/flare-im-transport.git "../flare-im-transport"
-          clone https://github.com/flare-im/flare-im-plugin-sdk.git "../flare-im-plugin-sdk"
-          clone https://github.com/flare-im/flare-im-notify-rules.git "../flare-im-notify-rules"
-          clone https://github.com/flare-im/flare-im-protocol-grpc.git "../flare-im-protocol-grpc"
-          clone https://github.com/flare-im/flare-im-server-runtime.git "../flare-im-server-runtime"
-          clone https://github.com/flare-im/flare-im-core-engine.git "../flare-im-core-engine"
+        run: bash scripts/checkout_ci_siblings.sh
 
       - uses: dtolnay/rust-toolchain@stable
       - uses: Swatinem/rust-cache@v2
@@ -91,19 +79,7 @@ jobs:
       # 手动 dispatch 一次才发现它们连 `cargo check` 都到不了——
       # 全部失败在 `failed to read ../flare-im-transport/Cargo.toml`。
       - name: 拉取同级仓库
-        working-directory: .
-        run: |
-          BR="${GITHUB_REF_NAME:-main}"
-          clone() {
-            git clone --depth 1 -b "$BR" "$1" "$2" 2>/dev/null \
-              || git clone --depth 1 "$1" "$2"
-          }
-          clone https://github.com/flare-im/flare-im-transport.git "../flare-im-transport"
-          clone https://github.com/flare-im/flare-im-plugin-sdk.git "../flare-im-plugin-sdk"
-          clone https://github.com/flare-im/flare-im-notify-rules.git "../flare-im-notify-rules"
-          clone https://github.com/flare-im/flare-im-protocol-grpc.git "../flare-im-protocol-grpc"
-          clone https://github.com/flare-im/flare-im-server-runtime.git "../flare-im-server-runtime"
-          clone https://github.com/flare-im/flare-im-core-engine.git "../flare-im-core-engine"
+        run: bash scripts/checkout_ci_siblings.sh
 
       - uses: dtolnay/rust-toolchain@stable
       - uses: Swatinem/rust-cache@v2
