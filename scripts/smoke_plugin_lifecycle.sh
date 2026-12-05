@@ -153,7 +153,7 @@ dispatched_by_plugin() {
   echo "$1" | grep -q "^dispatched success=true plugin_id=$PLUGIN_ID "
 }
 
-echo -e "${YELLOW}能力插件生命周期冒烟（$TOTAL 步，应用 $APP）${NC}"
+echo -e "${YELLOW}能力插件生命周期冒烟（$TOTAL 步，应用 ${APP}）${NC}"
 
 # ---- 1. 起插件，部署由运维登记，进程自己不登记 ------------------------------------
 
@@ -212,7 +212,7 @@ result="$(dispatch)"
 if dispatched_by_plugin "$result"; then
   note_pass "经核心 Dispatch 调通插件（插件验过调用票据）"
 else
-  note_fail "Dispatch 未拿到插件的结果" "$result；插件日志：$(tail -2 "$LOG_DIR/plugin.log" 2>/dev/null)"
+  note_fail "Dispatch 未拿到插件的结果" "${result}；插件日志：$(tail -2 "$LOG_DIR/plugin.log" 2>/dev/null)"
 fi
 
 # ---- 5. 撤销后应被拒 ---------------------------------------------------------------

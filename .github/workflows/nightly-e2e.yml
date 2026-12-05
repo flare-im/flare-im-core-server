@@ -156,9 +156,9 @@ jobs:
         env:
           PLUGIN_SMOKE_DIR: ${{ runner.temp }}/plugin-smoke
         run: |
-          cargo run -q -p flare-dev-app -- http://127.0.0.1:50110 local-control \
+          ./scripts/smoke_dev_app.sh http://127.0.0.1:50050 http://127.0.0.1:50110 local-control \
             smoke-provisioner "file:$PLUGIN_SMOKE_DIR/control.pem" 0 1 \
-            "file:$PLUGIN_SMOKE_DIR/application.pem" smoke-app-1 smoke-user >/dev/null
+            "file:$PLUGIN_SMOKE_DIR/application.pem" smoke-app-1 smoke-user
 
       - name: 开源栈冒烟（6 项）
         working-directory: flare-im-core-server
