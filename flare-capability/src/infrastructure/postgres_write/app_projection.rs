@@ -7,9 +7,6 @@ use std::sync::Arc;
 
 use flare_im_core_contracts::domain::app::{AppQuota, AppStatus};
 use flare_im_server_runtime::auth::credential_snapshot::CredentialSnapshot;
-use flare_im_server_runtime::auth::credential_verifier::{
-    CredentialReadError, LocalCredential, LocalCredentialReader,
-};
 use flare_im_server_runtime::error::{ErrorCode, Result, map_infra_error};
 use sqlx::{PgPool, Row};
 
@@ -24,20 +21,6 @@ pub struct PostgresAppProjectionRepository {
 impl PostgresAppProjectionRepository {
     pub fn new(pool: Arc<PgPool>) -> Self {
         Self { pool }
-    }
-}
-
-#[async_trait::async_trait]
-impl LocalCredentialReader for PostgresAppProjectionRepository {
-    async fn lookup(
-        &self,
-        key_id: &str,
-    ) -> std::result::Result<Option<LocalCredential>, CredentialReadError> {
-        flare_im_core_service_kit::credential_projection::PostgresCredentialReader::new(
-            (*self.pool).clone(),
-        )
-        .lookup(key_id)
-        .await
     }
 }
 

@@ -32,7 +32,7 @@ impl GatewayCredentialReader for PostgresGatewayCredentialReader {
     ) -> Result<CredentialSnapshotPage> {
         // One statement reads the version and point-in-time page together.
         let rows = sqlx::query(
-            "SELECT s.version, p.app_id, p.payload
+            "SELECT s.version, p.app_id, p.key_id, p.payload
              FROM gateway_credential_version s
              LEFT JOIN LATERAL (
                  SELECT k.key_id, k.app_id, k.payload
@@ -60,6 +60,12 @@ impl GatewayCredentialReader for PostgresGatewayCredentialReader {
             if let Some(app_id) = row.get::<Option<String>, _>("app_id") {
                 let record = serde_json::from_value::<CredentialKeyRecord>(row.get("payload"))
                     .map_err(|_| unavailable())?;
+                if record.key_id != row.get::<String, _>("key_id")
+                    || app_id != flare_im_core_contracts::app::normalize_app_id(&app_id)
+                {
+                    return Err(unavailable());
+                }
+                record.grant(&app_id).map_err(|_| unavailable())?;
                 keys.push((app_id, record));
             }
         }

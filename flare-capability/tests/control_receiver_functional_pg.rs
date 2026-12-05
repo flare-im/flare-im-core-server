@@ -4,6 +4,8 @@ use ed25519_dalek::{
     SigningKey,
     pkcs8::{EncodePrivateKey, EncodePublicKey},
 };
+use flare_capability::domain::read_repo::GatewayCredentialReader;
+use flare_capability::infrastructure::postgres_read::gateway_credentials::PostgresGatewayCredentialReader;
 use flare_capability::infrastructure::postgres_write::app_projection::PostgresAppProjectionRepository;
 use flare_capability::interface::grpc::app_projection::AppProjectionGrpcServer;
 use flare_grpc_proto::control::{
@@ -18,9 +20,7 @@ use flare_im_core_service_kit::{
         },
         *,
     },
-    credential_projection::PostgresCredentialReader,
 };
-use flare_im_server_runtime::auth::credential_verifier::LocalCredentialReader;
 use futures_util::FutureExt;
 use sqlx::{
     PgPool,
@@ -70,8 +70,6 @@ async fn exercise(pool: &PgPool) -> anyhow::Result<()> {
     let ddl = include_str!("../../initial/schema.sql");
     for head in [
         "CREATE TABLE apps (",
-        "CREATE TABLE IF NOT EXISTS credential_projection_versions (",
-        "CREATE TABLE IF NOT EXISTS credential_keys (",
         "CREATE TABLE app_client_policy (",
         "CREATE TABLE IF NOT EXISTS plugin_authorization_snapshots (",
     ] {
@@ -79,6 +77,15 @@ async fn exercise(pool: &PgPool) -> anyhow::Result<()> {
         let end = ddl[start..].find("\n);").expect("complete table block") + start + 3;
         sqlx::raw_sql(&ddl[start..end]).execute(pool).await?;
     }
+    let credentials_start = ddl
+        .find("CREATE TABLE IF NOT EXISTS credential_projection_versions (")
+        .unwrap();
+    let credentials_end = ddl
+        .find("CREATE TABLE IF NOT EXISTS application_token_version (")
+        .unwrap();
+    sqlx::raw_sql(&ddl[credentials_start..credentials_end])
+        .execute(pool)
+        .await?;
     let key = SigningKey::from_bytes(&[83; 32]);
     let private = key.to_pkcs8_pem(Default::default())?;
     let public = key.verifying_key().to_public_key_pem(Default::default())?;
@@ -267,8 +274,23 @@ async fn exercise(pool: &PgPool) -> anyhow::Result<()> {
             TEST_PROJECTOR,
         ))
         .await?;
-    let reader = PostgresCredentialReader::new(pool.clone());
-    assert_eq!(reader.lookup("AAAAAAAAAAAA").await?.unwrap().version(), 9);
+    let reader = PostgresGatewayCredentialReader(Arc::new(pool.clone()));
+    let page = reader.page(None, "").await?;
+    assert_eq!(page.keys.len(), 1);
+    assert_eq!(page.keys[0].0, "owned-b");
+    assert_eq!(page.keys[0].1.key_id, "BBBBBBBBBBBB");
+    client
+        .upsert_app(request(
+            &signer,
+            runtime("owned-a", control::AppStatus::Active, 8),
+            "owned-a",
+            TEST_PROJECTOR,
+        ))
+        .await?;
+    let active = reader.page(None, "").await?;
+    assert!(active.version > page.version);
+    assert_eq!(active.keys.len(), 2);
+    assert_eq!(active.keys[0].1.key_id, "AAAAAAAAAAAA");
     let cleared = client
         .upsert_credentials(request(
             &signer,
@@ -284,15 +306,20 @@ async fn exercise(pool: &PgPool) -> anyhow::Result<()> {
         .into_inner();
     assert!(cleared.accepted);
     assert_eq!(cleared.current_version, 10);
-    assert!(reader.lookup("AAAAAAAAAAAA").await?.is_none());
-    assert_eq!(reader.lookup("BBBBBBBBBBBB").await?.unwrap().version(), 8);
+    let revoked = reader.page(None, "").await?;
+    assert!(revoked.version > active.version);
+    assert_eq!(revoked.keys.len(), 1);
+    assert_eq!(revoked.keys[0].1.key_id, "BBBBBBBBBBBB");
     let stale = client
         .upsert_credentials(request(&signer, a, "owned-a", TEST_PROJECTOR))
         .await?
         .into_inner();
     assert!(!stale.accepted);
     assert_eq!(stale.current_version, 10);
-    assert!(reader.lookup("AAAAAAAAAAAA").await?.is_none());
+    let after_replay = reader.page(None, "").await?;
+    assert_eq!(after_replay.version, revoked.version);
+    assert_eq!(after_replay.keys.len(), 1);
+    assert_eq!(after_replay.keys[0].1.key_id, "BBBBBBBBBBBB");
     Ok(())
 }
 #[tokio::test]

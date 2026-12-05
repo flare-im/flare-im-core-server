@@ -167,56 +167,45 @@ async fn exercise_credential_rpc(repo: Arc<PostgresAppProjectionRepository>, poo
         a.current_version, 5,
         "invalid newer snapshot must not alter state"
     );
-    let stored: serde_json::Value = sqlx::query_scalar(
-        "SELECT payload FROM credential_keys WHERE key_id=$1 AND app_id='rpc-app'",
-    )
-    .bind(material.key_id())
-    .fetch_one(pool)
-    .await
-    .unwrap();
-    let stored: CredentialKeyRecord = serde_json::from_value(stored).unwrap();
-    let identity = stored
-        .grant("rpc-app")
-        .unwrap()
+    sqlx::query("INSERT INTO apps(app_id, name) VALUES('rpc-app', 'Projection fixture')")
+        .execute(pool)
+        .await
+        .unwrap();
+    let reader = PostgresGatewayCredentialReader(Arc::new(pool.clone()));
+    let page = reader.page(None, "").await.unwrap();
+    assert_eq!(page.keys.len(), 1);
+    let (app, stored) = page.keys.into_iter().next().unwrap();
+    let grant = stored.grant(&app).unwrap();
+    let ip = "127.0.0.1".parse().unwrap();
+    let identity = grant
         .authorize(
             &material,
             &pepper,
             Some("rpc-app"),
             "endpoint.read",
-            "127.0.0.1".parse().unwrap(),
+            ip,
             1000,
         )
         .unwrap();
     assert_eq!(identity.app_id, "rpc-app");
     assert_eq!(identity.service_account_id, "sa-rpc");
-    use flare_im_server_runtime::auth::credential_verifier::{
-        CachedApiKeyVerifier, CredentialAuthError,
-    };
     assert_eq!(
-        repo.lookup(material.key_id())
-            .await
-            .unwrap()
-            .unwrap()
-            .version(),
-        5
+        grant.authorize(
+            &material,
+            &pepper,
+            Some("other-app"),
+            "endpoint.read",
+            ip,
+            1000
+        ),
+        Err(flare_im_server_runtime::auth::api_key_policy::ApiKeyPolicyError::Forbidden)
     );
-    let encoded = material.into_issuance_token();
+    assert_eq!(
+        repo.credential_versions(&["rpc-app".into()]).await.unwrap(),
+        vec![("rpc-app".into(), 5)]
+    );
     let selector = stored.key_id.clone();
-    let cache = CachedApiKeyVerifier::new(repo.clone());
-    let ip = "127.0.0.1".parse().unwrap();
-    assert_eq!(
-        cache
-            .verify(&encoded, &pepper, Some("rpc-app"), "endpoint.read", ip)
-            .await
-            .unwrap(),
-        identity
-    );
-    assert_eq!(
-        cache
-            .verify(&encoded, &pepper, Some("other-app"), "endpoint.read", ip)
-            .await,
-        Err(CredentialAuthError::Forbidden)
-    );
+    let admitted_version = page.version;
 
     // Corrupted local rows never acquire a default mode/account state.
     for corruption in [
@@ -234,16 +223,7 @@ async fn exercise_credential_rpc(repo: Arc<PostgresAppProjectionRepository>, poo
             .execute(pool)
             .await
             .unwrap();
-        assert!(matches!(
-            repo.lookup(&selector).await,
-            Err(CredentialReadError::InvalidProjection)
-        ));
-        assert_eq!(
-            CachedApiKeyVerifier::new(repo.clone())
-                .verify(&encoded, &pepper, None, "endpoint.read", ip)
-                .await,
-            Err(CredentialAuthError::Unavailable)
-        );
+        assert!(reader.page(None, "").await.is_err());
     }
     let mut stored_json = serde_json::to_value(&stored).unwrap();
     stored_json
@@ -256,10 +236,7 @@ async fn exercise_credential_rpc(repo: Arc<PostgresAppProjectionRepository>, poo
         .execute(pool)
         .await
         .unwrap();
-    assert!(matches!(
-        repo.lookup(&selector).await,
-        Err(CredentialReadError::InvalidProjection)
-    ));
+    assert!(reader.page(None, "").await.is_err());
     let stored_json = serde_json::to_value(&stored).unwrap();
     sqlx::query("UPDATE credential_keys SET payload=$2 WHERE key_id=$1")
         .bind(&selector)
@@ -278,10 +255,7 @@ async fn exercise_credential_rpc(repo: Arc<PostgresAppProjectionRepository>, poo
         .execute(pool)
         .await
         .unwrap();
-    assert!(matches!(
-        repo.lookup(&selector).await,
-        Err(CredentialReadError::InvalidProjection)
-    ));
+    assert!(reader.page(None, "").await.unwrap().keys.is_empty());
     sqlx::query("UPDATE credential_keys SET app_id='rpc-app' WHERE key_id=$1")
         .bind(&selector)
         .execute(pool)
@@ -297,14 +271,9 @@ async fn exercise_credential_rpc(repo: Arc<PostgresAppProjectionRepository>, poo
         .into_inner();
     assert!(ack.accepted);
     assert_eq!(ack.current_version, 7);
-    assert!(repo.lookup(&selector).await.unwrap().is_none());
-    tokio::time::sleep(Duration::from_millis(1100)).await;
-    assert_eq!(
-        cache
-            .verify(&encoded, &pepper, None, "endpoint.read", ip)
-            .await,
-        Err(CredentialAuthError::Unauthenticated)
-    );
+    let cleared = reader.page(None, "").await.unwrap();
+    assert!(cleared.keys.is_empty());
+    assert!(cleared.version > admitted_version);
     let replay = client
         .upsert_credentials(signed(payload(), worker, "rpc-app", audience))
         .await
@@ -312,12 +281,7 @@ async fn exercise_credential_rpc(repo: Arc<PostgresAppProjectionRepository>, poo
         .into_inner();
     assert!(!replay.accepted);
     assert_eq!(replay.current_version, 7);
-    assert_eq!(
-        CachedApiKeyVerifier::new(repo.clone())
-            .verify(&encoded, &pepper, None, "endpoint.read", ip)
-            .await,
-        Err(CredentialAuthError::Unauthenticated)
-    );
+    assert!(reader.page(None, "").await.unwrap().keys.is_empty());
     stop_tx.send(()).unwrap();
     tokio::time::timeout(Duration::from_secs(3), task)
         .await
@@ -328,13 +292,12 @@ async fn exercise_credential_rpc(repo: Arc<PostgresAppProjectionRepository>, poo
 
 use std::sync::Arc;
 
+use crate::domain::read_repo::GatewayCredentialReader;
 use crate::domain::write_repo::AppProjectionRepository;
+use crate::infrastructure::postgres_read::gateway_credentials::PostgresGatewayCredentialReader;
 use crate::infrastructure::postgres_write::app_projection::PostgresAppProjectionRepository;
 use flare_im_server_runtime::auth::credential_snapshot::CredentialKeyRecord;
 use flare_im_server_runtime::auth::credential_snapshot::CredentialSnapshot;
-use flare_im_server_runtime::auth::credential_verifier::{
-    CredentialReadError, LocalCredentialReader,
-};
 use sqlx::postgres::{PgConnectOptions, PgPoolOptions};
 use std::time::Duration;
 
@@ -382,7 +345,7 @@ async fn credential_postgres_atomic_regression() {
     let pool = PgPoolOptions::new()
         .max_connections(8)
         .acquire_timeout(Duration::from_secs(5))
-        .connect_with(options.clone())
+        .connect_with(options)
         .await
         .unwrap();
     let marker: String = sqlx::query_scalar("SELECT token FROM flare_credential_test_fixture")
@@ -390,53 +353,6 @@ async fn credential_postgres_atomic_regression() {
         .await
         .unwrap();
     assert_eq!(marker, db, "never mutate installed DB");
-    let readonly =
-        flare_im_core_service_kit::credential_projection::connect_readonly_credential_pool_with(
-            options.clone(),
-        )
-        .await
-        .unwrap();
-    let mut connections = Vec::new();
-    for _ in 0..4 {
-        let mut connection = readonly.acquire().await.unwrap();
-        let mode: String = sqlx::query_scalar("SHOW default_transaction_read_only")
-            .fetch_one(&mut *connection)
-            .await
-            .unwrap();
-        assert_eq!(mode, "on");
-        let error = sqlx::query(
-            "INSERT INTO credential_projection_versions(app_id,version) VALUES('readonly-probe',1)",
-        )
-        .execute(&mut *connection)
-        .await
-        .expect_err("Platform pool must never write");
-        assert_eq!(
-            error.as_database_error().and_then(|e| e.code()).as_deref(),
-            Some("25006")
-        );
-        connections.push(connection);
-    }
-    assert!(
-        readonly.acquire().await.is_err(),
-        "fifth acquisition must be bounded/refused"
-    );
-    drop(connections);
-    readonly.close().await;
-    sqlx::query("ALTER TABLE credential_keys RENAME TO credential_fixture_keys")
-        .execute(&pool)
-        .await
-        .unwrap();
-    assert!(matches!(
-        flare_im_core_service_kit::credential_projection::connect_readonly_credential_pool_with(
-            options
-        )
-        .await,
-        Err("Platform credential schema unavailable")
-    ));
-    sqlx::query("ALTER TABLE credential_fixture_keys RENAME TO credential_keys")
-        .execute(&pool)
-        .await
-        .unwrap();
     let repo = Arc::new(PostgresAppProjectionRepository::new(Arc::new(pool.clone())));
     let p = snapshot("app-a", 9, Some("ABCDEFGHIJKL"));
     exercise_credential_rpc(repo.clone(), &pool).await;
