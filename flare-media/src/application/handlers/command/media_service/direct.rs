@@ -65,21 +65,8 @@ impl MediaService {
         let expires_at = now + Duration::seconds(self.config.chunk_ttl_seconds.max(300));
         let (upload_id, file_id, expires_at) = if let Some(command) = command {
             let plan = self.staff_upload_plan(command, expires_at).await?;
-            if let Some(session) = store.get_session(&plan.upload_id).await? {
-                Self::authorize_upload_session(ctx, &session)?;
-                if session.status != UploadSessionStatus::Pending {
-                    return Err(Self::session_not_found(&plan.upload_id));
-                }
-                return Ok(self.direct_state_from_session(&session));
-            }
-            if plan.expires_at <= now
-                || self
-                    .staff_metadata()?
-                    .load_metadata(ctx, &plan.file_id)
-                    .await?
-                    .is_some()
-            {
-                return Err(Self::session_not_found(&plan.upload_id));
+            if let Some(state) = self.replay_staff_upload(ctx, store, &plan, now).await? {
+                return Ok(state);
             }
             (plan.upload_id, plan.file_id, plan.expires_at)
         } else {

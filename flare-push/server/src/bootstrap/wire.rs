@@ -107,6 +107,18 @@ fn broker_identity(
     )
 }
 
+async fn build_device_bindings(config: &PushServerConfig) -> Result<Arc<CachedDeviceBindings>> {
+    // 设备推送绑定：直读 Proxy 登记的绑定表，前面加一层进程内缓存。
+    Ok(Arc::new(CachedDeviceBindings::new(Arc::new(
+        RedisDeviceBindingRegistry::connect(
+            &config.device_token_redis_url,
+            config.device_token_key_prefix.clone(),
+            config.binding_inactive_days,
+        )
+        .await?,
+    ))))
+}
+
 pub async fn initialize(
     config: PushServerConfig,
     consul: &flare_im_core_service_kit::discovery::ConsulAgent,
@@ -142,15 +154,7 @@ pub async fn initialize(
     let policy = Arc::new(
         crate::infrastructure::adapters::ConversationNotifyPolicy::new(Arc::clone(&channels)),
     );
-    // 设备推送绑定：直读 Proxy 登记的绑定表，前面加一层进程内缓存。
-    let device_bindings = Arc::new(CachedDeviceBindings::new(Arc::new(
-        RedisDeviceBindingRegistry::connect(
-            &config.device_token_redis_url,
-            config.device_token_key_prefix.clone(),
-            config.binding_inactive_days,
-        )
-        .await?,
-    )));
+    let device_bindings = build_device_bindings(&config).await?;
     let metrics = Arc::new(PushServerMetrics::new());
     let notify = build_notify_gate(&config, metrics.clone(), &channels).await?;
     let mut route_handler = PushRouterHandler::new(

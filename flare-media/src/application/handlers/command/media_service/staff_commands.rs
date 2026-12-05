@@ -69,6 +69,32 @@ impl MediaService {
         .await
     }
 
+    pub(super) async fn replay_staff_upload(
+        &self,
+        ctx: &Context,
+        store: &UploadSessionStoreRef,
+        plan: &UploadPlan,
+        now: chrono::DateTime<Utc>,
+    ) -> Result<Option<DirectUploadSessionState>> {
+        if let Some(session) = store.get_session(&plan.upload_id).await? {
+            Self::authorize_upload_session(ctx, &session)?;
+            if session.status != UploadSessionStatus::Pending {
+                return Err(Self::session_not_found(&plan.upload_id));
+            }
+            return Ok(Some(self.direct_state_from_session(&session)));
+        }
+        if plan.expires_at <= now
+            || self
+                .staff_metadata()?
+                .load_metadata(ctx, &plan.file_id)
+                .await?
+                .is_some()
+        {
+            return Err(Self::session_not_found(&plan.upload_id));
+        }
+        Ok(None)
+    }
+
     pub async fn staff_initiate_upload(
         &self,
         ctx: &Context,
