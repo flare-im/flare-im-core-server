@@ -106,6 +106,12 @@ class ComposeEntryTest(unittest.TestCase):
                     capability = rendered["services"]["capability"]["environment"]
                     self.assertEqual(capability["FLARE_CORE_TOKEN_SUBSCRIBER_PUBLIC_KEY"], "test-value")
                     self.assertNotIn(subscriber_key, capability)
+                    admin = rendered["services"]["admin-gateway"]["environment"]
+                    self.assertEqual(admin["FLARE_CORE_ADMIN_RPC_PRIVATE_KEY"], "test-value")
+                    self.assertNotIn("FLARE_CORE_INTERNAL_CTX_PRIVATE_KEY", admin)
+                    self.assertNotIn("FLARE_CORE_ADMIN_RPC_PRIVATE_KEY", capability)
+                    self.assertEqual(capability["FLARE_CORE__SERVICES__CAPABILITY__INTERNAL_CTX_PUBLIC_KEYS"],
+                                     "env:FLARE_CORE_INTERNAL_CTX_PUBLIC_KEYS")
                     self.assertEqual(rendered["services"]["redis"]["environment"]["REDISCLI_AUTH"], values.get("REDIS_PASSWORD", "pa/ss"))
             override.write_text("REDIS_PASSWORD=pa/ss\nREDIS_URL=rediss://:file@external:6380\n")
             rendered = json.loads(subprocess.check_output(command, env=env, text=True, stderr=subprocess.PIPE))
