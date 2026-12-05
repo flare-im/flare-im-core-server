@@ -35,7 +35,7 @@ jobs:
 
       # 用例住在客户端 SDK 仓：冒烟脚本跑的是「SDK 连真实服务端」，
       # 只有服务端这一半的话，验的就只是它自己能不能启动。
-      - name: 检出 flare-im-core-sdk
+      - name: 检出 flare-im-core-engine
         uses: actions/checkout@v4
         with:
           repository: flare-im/flare-im-core-engine

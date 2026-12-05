@@ -25,7 +25,7 @@ CORE_ROOT="$(cd "$SCRIPT_DIR/.." && pwd)"
 
 GREEN='\033[0;32m'; RED='\033[0;31m'; YELLOW='\033[1;33m'; NC='\033[0m'
 
-# 用例住在客户端 SDK 仓（flare-im-core-sdk）。默认按同级目录找，可用
+# 用例住在客户端 SDK 仓（flare-im-core-engine）。默认按同级目录找，可用
 # FLARE_SDK_ROOT 覆盖 —— CI 里两个仓不一定并排放。
 #
 # 这里不用 `cd ... && pwd`：目录不存在时 cd 失败，SDK_ROOT 会悄悄变成当前目录，
@@ -33,8 +33,8 @@ GREEN='\033[0;32m'; RED='\033[0;31m'; YELLOW='\033[1;33m'; NC='\033[0m'
 SDK_ROOT="${FLARE_SDK_ROOT:-$CORE_ROOT/../flare-im-core-engine}"
 if [ ! -f "$SDK_ROOT/Cargo.toml" ]; then
   echo -e "${RED}✗ client SDK repo not found: $SDK_ROOT${NC}" >&2
-  echo "  The cases live in flare-im-core-sdk. Clone it next to this repo," >&2
-  echo "  or point FLARE_SDK_ROOT=/path/to/flare-im-core-sdk at it." >&2
+  echo "  The cases live in flare-im-core-engine. Clone it next to this repo," >&2
+  echo "  or point FLARE_SDK_ROOT=/path/to/flare-im-core-engine at it." >&2
   exit 1
 fi
 SDK_ROOT="$(cd "$SDK_ROOT" && pwd)"
