@@ -81,7 +81,7 @@ jobs:
       - name: 安装构建依赖
         run: |
           sudo apt-get update -qq
-          sudo apt-get install -y protobuf-compiler cmake pkg-config \
+          sudo apt-get install -y protobuf-compiler postgresql-client cmake pkg-config \
             libcurl4-openssl-dev libsasl2-dev libssl-dev zlib1g-dev
 
       - name: 起基础设施
@@ -118,6 +118,26 @@ jobs:
             echo "===== $c ====="
             docker logs --tail 60 "$c" 2>&1 || echo "(容器不存在)"
           done
+
+      - name: Initialize the disposable Core database
+        working-directory: flare-im-core-server
+        env:
+          PGHOST: 127.0.0.1
+          PGPORT: "25432"
+          PGUSER: flare
+          PGPASSWORD: flare123
+          PGDATABASE: postgres
+          FLARE_ALLOW_DEV_RESET: "1"
+          FLARE_CORE_INITIAL_DATABASE: flare_core_nightly
+        run: |
+          FLARE_CORE_INITIALIZE_PASSWORD=$(openssl rand -hex 24)
+          FLARE_CORE_RUNTIME_PASSWORD=$(openssl rand -hex 24)
+          echo "::add-mask::$FLARE_CORE_INITIALIZE_PASSWORD"
+          echo "::add-mask::$FLARE_CORE_RUNTIME_PASSWORD"
+          export FLARE_CORE_INITIALIZE_PASSWORD FLARE_CORE_RUNTIME_PASSWORD
+          export FLARE_CORE_INITIAL_DATABASE_URL="postgresql://core_initialize:$FLARE_CORE_INITIALIZE_PASSWORD@127.0.0.1:$PGPORT/$FLARE_CORE_INITIAL_DATABASE"
+          ./scripts/dev_reset_db.sh
+          echo "FLARE_CORE_POSTGRES_URL=postgresql://core_runtime:$FLARE_CORE_RUNTIME_PASSWORD@127.0.0.1:$PGPORT/$FLARE_CORE_INITIAL_DATABASE" >>"$GITHUB_ENV"
 
       - name: 起 Flare IM Core
         working-directory: flare-im-core-server
