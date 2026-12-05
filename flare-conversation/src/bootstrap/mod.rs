@@ -93,8 +93,15 @@ impl ApplicationBootstrap {
         let runtime = runtime_plan.service_runtime().add_spawn_with_shutdown(
             "conversation-grpc",
             move |shutdown_rx| async move {
+                use flare_grpc_proto::conversation::{
+                    conversation_service_account_service_server::ConversationServiceAccountServiceServer,
+                    conversation_user_service_server::ConversationUserServiceServer,
+                    message_read_receipt_service_server::MessageReadReceiptServiceServer,
+                };
+                use flare_im_core_service_kit::staff_context::management_rpc_layer;
                 use flare_im_server_runtime::middleware::ContextLayer;
 
+                let read_layer = flare_im_server_runtime::SignedIdentityLayer::new(verifier.clone());
                 let read_svc =
                     crate::interface::grpc::signed_read_service(handler.clone(), &read_layer);
                 let read_receipt_svc = management_rpc_layer(
@@ -106,15 +113,8 @@ impl ApplicationBootstrap {
                 let accounts = management_rpc_layer(
                     "flare.conversation.v1.ConversationServiceAccountService", verifier,
                 )?.layer(ConversationServiceAccountServiceServer::new(handler.clone()));
-                use flare_grpc_proto::conversation::{
-                    conversation_service_account_service_server::ConversationServiceAccountServiceServer,
-                    conversation_user_service_server::ConversationUserServiceServer,
-                    message_read_receipt_service_server::MessageReadReceiptServiceServer,
-                };
-                use flare_im_core_service_kit::staff_context::management_rpc_layer;
                 // 服务身份按用户读：一律要求签名，只放行 Cell 内服务。
                 let internal_read_svc = crate::interface::grpc::signed_internal_read_service(
-                let read_layer = flare_im_server_runtime::SignedIdentityLayer::new(verifier.clone());
                     handler.clone(),
                     &read_layer,
                 );
@@ -138,6 +138,8 @@ impl ApplicationBootstrap {
                     .layer(grpc_metrics)
                     .add_service(read_svc)
                     .add_service(read_receipt_svc)
+                    .add_service(user)
+                    .add_service(accounts)
                     .add_service(internal_read_svc)
                     .add_service(notification_settings_svc)
                     .add_service(manage_svc)
@@ -146,8 +148,6 @@ impl ApplicationBootstrap {
                         let _ = shutdown_rx.await;
                     })
                     .await
-                    .add_service(user)
-                    .add_service(accounts)
                     .map_err(|e| -> Box<dyn std::error::Error + Send + Sync> {
                         Box::new(std::io::Error::other(format!("gRPC server error: {}", e)))
                     })

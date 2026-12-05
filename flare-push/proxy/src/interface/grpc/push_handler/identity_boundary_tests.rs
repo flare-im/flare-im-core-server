@@ -60,6 +60,7 @@ fn claims(actor_type: SignedActorType, app_id: &str) -> SignedContextClaims {
         tenant_id: None,
         tenant_scope: None,
         permission: None,
+        additional_staff_permissions: Vec::new(),
         reason: None,
         perm_version: None,
         trace_id: None,

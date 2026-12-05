@@ -541,6 +541,7 @@ mod realtime_relay_tests {
             tenant_id: None,
             tenant_scope: None,
             permission: None,
+            additional_staff_permissions: Vec::new(),
             perm_version: None,
             trace_id: None,
             session_id: None,
