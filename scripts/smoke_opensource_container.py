@@ -18,7 +18,6 @@ import secrets
 import shutil
 import signal
 import socket
-import stat
 import subprocess
 import tempfile
 import time
@@ -46,45 +45,43 @@ def private_write(path, content):
 
 
 def remove_secret_files(fixture):
-    for name in ('cell-private.pem', 'cell-public.pem', 'core.env', 'postgres.env',
+    for name in ('cell.pem', 'write-proof.pem', 'subscriber.pem', 'authority.pem',
+                 'provisioner.pem', 'application.pem', 'core.env', 'postgres.env',
                  'initialize.env', 'nats.env', 'rustfs.env', 'redis.conf', 'nats.conf'):
         (fixture / name).unlink(missing_ok=True)
 
 
-def read_dev_secret(path):
-    with os.fdopen(os.open(path, os.O_RDONLY | os.O_NOFOLLOW | os.O_NONBLOCK), 'rb') as stream:
-        info = os.fstat(stream.fileno())
-        if not stat.S_ISREG(info.st_mode) or info.st_mode & 0o077 or not 32 <= info.st_size <= 4096:
-            raise Failure('dev token secret must be a private regular file (32..4096 bytes)')
-        raw = stream.read(4097)
-    secret = raw.decode().strip()
-    if not re.fullmatch(r'[A-Za-z0-9_+/=-]{32,4096}', secret):
-        raise Failure('invalid dev secret encoding')
-    return secret, hashlib.sha256(raw).hexdigest()
+def generate_key(fixture, name):
+    path = fixture / (name + '.pem')
+    private = subprocess.check_output(['openssl', 'genpkey', '-algorithm', 'Ed25519'], text=True)
+    private_write(path, private)
+    public = subprocess.check_output(['openssl', 'pkey', '-pubout'], input=private, text=True)
+    return path, base64.b64encode(private.encode()).decode(), base64.b64encode(public.encode()).decode()
 
 
 def assert_ports_free():
     sockets = []
     try:
-        for port in (8080, 50050):
+        for port in (8080, 50050, 50110):
             item = socket.socket()
             sockets.append(item)
             item.bind(('127.0.0.1', port))
     except OSError as error:
-        raise Failure('SDK loopback port 8080/50050 is occupied; no process was stopped') from error
+        raise Failure('fixture loopback port 8080/50050/50110 is occupied; no process was stopped') from error
     finally:
         for item in sockets:
             item.close()
 
 
-def client_env(fixture, sdk):
+def client_env(fixture, sdk, exchange):
     # No inherited gateway URLs, user tokens, custom signing credentials or proxy
     # settings; retain only toolchain options. Never repurpose HOME/CODEX_HOME.
     env = {key: value for key, value in os.environ.items()
            if not key.startswith(('FLARE_', 'ACCESS_GATEWAY_', 'PUSH_', 'SIGNALING_', 'CORE_'))
            and key not in ('TOKEN', 'TOKEN_SECRET', 'HTTP_PROXY', 'HTTPS_PROXY', 'ALL_PROXY',
                            'http_proxy', 'https_proxy', 'all_proxy')}
-    env.update(FLARE_SDK_ROOT=str(sdk), FLARE_SMOKE_DATA_ROOT=str(fixture / 'sdk-data'),
+    env.update(FLARE_CORE_APPLICATION_TOKEN_EXCHANGE_CREDENTIALS='0:' + exchange,
+               FLARE_SDK_ROOT=str(sdk), FLARE_SMOKE_DATA_ROOT=str(fixture / 'sdk-data'),
                FLARE_SMOKE_LOG_DIR=str(fixture / 'case-logs'), CARGO_NET_OFFLINE='true',
                FLARE_SMOKE_WS_URL='ws://127.0.0.1:8080', FLARE_SMOKE_HTTP_URL='http://127.0.0.1:50050',
                RUST_LOG='warn', NO_PROXY='localhost,127.0.0.1,::1', no_proxy='localhost,127.0.0.1,::1')
@@ -173,9 +170,9 @@ class Stack:
             private_write(path, self.redact(result.stdout + result.stderr))
 
 
-def run_smoke(stack, sdk):
+def run_smoke(stack, sdk, exchange):
     output = stack.fixture / 'smoke.out'
-    env = client_env(stack.fixture, sdk)
+    env = client_env(stack.fixture, sdk, exchange)
     # Overall watchdog is portable even when macOS has no timeout/gtimeout.
     with os.fdopen(os.open(output, os.O_CREAT | os.O_EXCL | os.O_WRONLY, 0o600), 'w') as stream:
         process = subprocess.Popen(['bash', str(ROOT / 'scripts/smoke_opensource.sh')],
@@ -200,16 +197,13 @@ def run_smoke(stack, sdk):
         raise Failure('open-source smoke failed; inspect protected per-case logs')
 
 
-def execute(stack, sdk, token):
-    private = stack.fixture / 'cell-private.pem'
-    public = stack.fixture / 'cell-public.pem'
-    subprocess.run(['openssl', 'genpkey', '-algorithm', 'Ed25519', '-out', str(private)],
-                   check=True, capture_output=True)
-    subprocess.run(['openssl', 'pkey', '-in', str(private), '-pubout', '-out', str(public)],
-                   check=True, capture_output=True)
-    private.chmod(0o600)
-    public.chmod(0o600)
-    pk, pub = [base64.b64encode(p.read_bytes()).decode() for p in (private, public)]
+def execute(stack, sdk):
+    _, pk, pub = generate_key(stack.fixture, 'cell')
+    _, subscriber, subscriber_public = generate_key(stack.fixture, 'subscriber')
+    _, authority, _ = generate_key(stack.fixture, 'authority')
+    provisioner_path, provisioner, provisioner_public = generate_key(stack.fixture, 'provisioner')
+    application_path, application, _ = generate_key(stack.fixture, 'application')
+    exchange = secrets.token_hex(32)
     # Write proof pair (Base64 PKCS8 / SPKI DER): Message Ingest signs, Storage Writer verifies.
     proof = stack.fixture / 'write-proof.pem'
     subprocess.run(['openssl', 'genpkey', '-algorithm', 'Ed25519', '-out', str(proof)],
@@ -219,7 +213,8 @@ def execute(stack, sdk, token):
                                                            check=True, capture_output=True).stdout).decode()
                            for args in (['openssl', 'pkcs8', '-topk8', '-nocrypt'], ['openssl', 'pkey', '-pubout'])]
     pg_pw, init_pw, run_pw, redis_pw, nats_pw, s3_pw = [secrets.token_hex(32) for _ in range(6)]
-    stack.sensitive = [token, pk, proof_pk, pg_pw, init_pw, run_pw, redis_pw, nats_pw, s3_pw]
+    stack.sensitive = [exchange, pk, proof_pk, subscriber, authority, provisioner, application,
+                       pg_pw, init_pw, run_pw, redis_pw, nats_pw, s3_pw]
     private_net, public_net, broker_net = [stack.owner + '-' + n for n in ('private', 'ingress', 'broker')]
     for name, internal in [(private_net, True), (public_net, False), (broker_net, True)]:
         stack.network(name, internal)
@@ -284,7 +279,27 @@ def execute(stack, sdk, token):
             'FLARE_CORE__REGISTRY__ADVERTISE_HOST': '127.0.0.1',
             'FLARE_CORE_INTERNAL_CTX_PRIVATE_KEY': pk, 'FLARE_CORE_INTERNAL_CTX_PUBLIC_KEY': pub,
             'FLARE_CORE_WRITE_PROOF_PRIVATE_KEY': proof_pk, 'FLARE_CORE_WRITE_PROOF_PUBLIC_KEY': proof_pub,
-            'FLARE_CORE_API_GATEWAY_TOKEN_SECRET': token, 'FLARE_CORE_ACCESS_GATEWAY_TOKEN_SECRET': token,
+            'FLARE_CORE_TOKEN_SUBSCRIBER_SIGNING_KEY': subscriber,
+            'FLARE_CORE_TOKEN_SUBSCRIBER_PUBLIC_KEY': subscriber_public,
+            'FLARE_CORE_CONTROL_ISSUER_PUBLIC_KEY': provisioner_public,
+            'FLARE_CORE_APPLICATION_TOKEN_SIGNING_KEY': authority,
+            'FLARE_CORE_APPLICATION_TOKEN_EXCHANGE_CREDENTIALS': '0:' + exchange,
+            'FLARE_CORE__SERVICES__CAPABILITY__APPLICATION_TOKENS__SIGNING_KEY':
+                'env:FLARE_CORE_APPLICATION_TOKEN_SIGNING_KEY',
+            'FLARE_CORE__SERVICES__CAPABILITY__APPLICATION_TOKENS__EXCHANGE_CREDENTIALS':
+                'env:FLARE_CORE_APPLICATION_TOKEN_EXCHANGE_CREDENTIALS',
+            'FLARE_CORE__SERVICES__CAPABILITY__APPLICATION_TOKENS__KEY_GENERATION': '1',
+            'FLARE_CORE__SERVICES__CAPABILITY__CONTROL_ISSUERS': '[{issuer="flare-core-token-reader",'
+                'public_key="env:FLARE_CORE_TOKEN_SUBSCRIBER_PUBLIC_KEY",grants=[' + ','.join(
+                    '{subject="' + subject + '",audience="flare-core-application-token-material",'
+                    'operations=["/flare.control.v1.ApplicationTokenMaterialService/Snapshot",'
+                    '"/flare.control.v1.ApplicationTokenMaterialService/Watch"],apps=["*"],deployment_scope=true}'
+                    for subject in ('flare-api-gateway', 'flare-signaling-gateway')) +
+                ']},{issuer="smoke-provisioner",public_key="env:FLARE_CORE_CONTROL_ISSUER_PUBLIC_KEY",'
+                'grants=[{subject="smoke-provisioner",audience="flare-core-projection",'
+                'operations=["/flare.control.v1.AppProjectionService/UpsertApp"],apps=["0"]},'
+                '{subject="smoke-provisioner",audience="flare-core-application-token-publisher",'
+                'operations=["/flare.control.v1.ApplicationTokenProjectionService/RegisterVerificationKey"],apps=["0"]}]}]',
             'FLARE_CORE__SERVICES__MESSAGE_INGEST__HOOK_CONFIG': '/etc/flare/config/hooks.core.toml',
             'FLARE_CORE__RESOURCES__OBJECT_STORAGE__DEFAULT__ENDPOINT': f'http://{rustfs}:9000',
             'FLARE_CORE_S3_ACCESS_KEY': 'smokeaccess', 'FLARE_CORE_S3_SECRET_KEY': s3_pw,
@@ -297,6 +312,7 @@ def execute(stack, sdk, token):
                 'STORAGE_WRITER', 'STORAGE_READER', 'CONVERSATION', 'CAPABILITY')},
             'RUST_LOG': 'info',
         }), '-p', '127.0.0.1:8080:60051', '-p', '127.0.0.1:50050:50050',
+        '-p', '127.0.0.1:50110:50110',
         # Podman's CLI splits comma-delimited sysctl arguments. A contiguous
         # range avoids that ambiguity, in THIS container's namespace only.
         '--sysctl', 'net.ipv4.ip_local_reserved_ports=50050-60084'])
@@ -306,7 +322,14 @@ def execute(stack, sdk, token):
     if 'discovered_plugin_count=0' not in startup or 'hooks loaded: 0' not in startup:
         raise Failure('Core-only fixture has not proven empty hooks and zero discovered plugins')
     print('Real isolated Core stack ready; running smoke_opensource.sh', flush=True)
-    run_smoke(stack, sdk)
+    subprocess.run(
+        ['cargo', 'run', '--locked', '-q', '-p', 'flare-dev-app', '--',
+         'http://127.0.0.1:50110', 'smoke-provisioner', 'smoke-provisioner',
+         f'file:{provisioner_path}', '0', '1', f'file:{application_path}', 'smoke-app-1', 'smoke-user'],
+        cwd=ROOT, env=client_env(stack.fixture, sdk, exchange), stdout=subprocess.DEVNULL,
+        stderr=subprocess.PIPE, timeout=300, check=True,
+    )
+    run_smoke(stack, sdk, exchange)
     # The demo also exercises client cache; independently prove real durable writes.
     deadline = time.monotonic() + 15
     while time.monotonic() < deadline:
@@ -337,7 +360,8 @@ def main():
     images = dict(IMAGES, core=args.core_image)
     if args.dry_run:
         print(json.dumps({'cached_images_only': images, 'server_roles': list(images),
-                          'publish': ['127.0.0.1:8080:60051', '127.0.0.1:50050:50050'],
+                          'publish': ['127.0.0.1:8080:60051', '127.0.0.1:50050:50050',
+                                      '127.0.0.1:50110:50110'],
                           'shared_stack_mutations': False, 'SDK_clients': 'host',
                           'cleanup': 'exact names + ownership label, including failures'}))
         return 0
@@ -345,8 +369,6 @@ def main():
     sdk = args.sdk_root.resolve()
     if not (sdk / 'Cargo.toml').is_file() or not (sdk / 'examples/common/smoke_config.rs').is_file():
         raise Failure('SDK smoke storage override is required before isolated acceptance')
-    secret_path = ROOT / 'logs/.dev-token-secret'
-    token, before = read_dev_secret(secret_path)
     # /private/tmp is shared with the local Podman VM; macOS TMPDIR often is not.
     fixture = Path(tempfile.mkdtemp(prefix='flare-oss-smoke-', dir='/private/tmp'))
     for name in ('sdk-data', 'case-logs'):
@@ -369,7 +391,7 @@ def main():
                 raise Failure('invalid cached image ID')
             stack.images[role] = image_id
         report['image_ids'] = dict(stack.images)
-        report.update(execute(stack, sdk, token))
+        report.update(execute(stack, sdk))
         report['accepted'] = True
     except (Failure, OSError, ValueError, subprocess.SubprocessError, KeyboardInterrupt) as error:
         report['failure'] = str(error) if isinstance(error, Failure) else type(error).__name__
@@ -386,10 +408,6 @@ def main():
             cleanup_errors = ['container runtime unavailable; retain exact owner names for manual cleanup']
         report['owner'] = stack.owner
         report['cleanup_errors'] = cleanup_errors
-        try:
-            report['dev_secret_unchanged'] = read_dev_secret(secret_path)[1] == before
-        except (Failure, OSError):
-            report['dev_secret_unchanged'] = False
         report['secret_files_removed'] = False
         if not cleanup_errors:
             try:
@@ -397,7 +415,7 @@ def main():
                 report['secret_files_removed'] = True
             except OSError:
                 report['cleanup_errors'].append('private fixture material could not be removed')
-        report['accepted'] = (report['accepted'] and not cleanup_errors and report['dev_secret_unchanged']
+        report['accepted'] = (report['accepted'] and not cleanup_errors
                               and not report.get('evidence_error'))
         private_write(fixture / 'report.json', json.dumps(report, indent=2) + '\n')
         # Persist ONLY sanitized evidence, never env/PEM material or SDK databases.

@@ -36,36 +36,30 @@ class RunnerTests(unittest.TestCase):
             make_socket.return_value.bind.assert_called_once_with(('127.0.0.1', 8080))
             make_socket.return_value.close.assert_called_once()
 
-    def test_private_secret_validation_does_not_follow_symlinks(self):
+    def test_private_write_refuses_existing_paths_and_symlinks(self):
         with tempfile.TemporaryDirectory() as directory:
-            path = Path(directory) / 'dev-secret'
-            smoke.private_write(path, 'a' * 64 + '\n')
-            secret, digest = smoke.read_dev_secret(path)
-            self.assertEqual(secret, 'a' * 64)
-            self.assertEqual(len(digest), 64)
-            path.chmod(0o644)
-            with self.assertRaises(smoke.Failure):
-                smoke.read_dev_secret(path)
-            path.chmod(0o600)
+            path = Path(directory) / 'existing-secret'
+            smoke.private_write(path, 'existing material')
             link = Path(directory) / 'link'
             link.symlink_to(path)
-            with self.assertRaises(OSError):
-                smoke.read_dev_secret(link)
-            with self.assertRaises(FileExistsError):
-                smoke.private_write(path, 'do not overwrite')
-            self.assertEqual(path.read_text(), 'a' * 64 + '\n')
+            for destination in (path, link):
+                with self.assertRaises(FileExistsError):
+                    smoke.private_write(destination, 'new material')
+            self.assertEqual(path.read_text(), 'existing material')
 
     def test_environment_does_not_redirect_home_or_inherit_tokens_and_proxies(self):
         original = dict(HOME='/actual-home', CODEX_HOME='/actual-codex', TOKEN='sensitive',
                         TOKEN_SECRET='sensitive', FLARE_IM_SERVER_URL='wss://remote',
                         HTTP_PROXY='remote', FLARE_CONSOLE_SIGNING_KEY='sensitive', PATH='/bin')
+        original['FLARE_CORE_APPLICATION_TOKEN_EXCHANGE_CREDENTIALS'] = '0:inherited'
         with patch.dict(os.environ, original, clear=True):
-            env = smoke.client_env(Path('/tmp/fixture'), Path('/sdk'))
+            env = smoke.client_env(Path('/tmp/fixture'), Path('/sdk'), 'fixture-credential')
         self.assertEqual(env['HOME'], original['HOME'])
         self.assertEqual(env['CODEX_HOME'], original['CODEX_HOME'])
         self.assertEqual(env['FLARE_SMOKE_DATA_ROOT'], '/tmp/fixture/sdk-data')
         self.assertEqual(env['FLARE_SMOKE_LOG_DIR'], '/tmp/fixture/case-logs')
         self.assertEqual(env['CARGO_NET_OFFLINE'], 'true')
+        self.assertEqual(env['FLARE_CORE_APPLICATION_TOKEN_EXCHANGE_CREDENTIALS'], '0:fixture-credential')
         for key in ('TOKEN', 'TOKEN_SECRET', 'FLARE_CONSOLE_SIGNING_KEY', 'FLARE_IM_SERVER_URL', 'HTTP_PROXY'):
             self.assertNotIn(key, env)
 
@@ -124,11 +118,11 @@ class RunnerTests(unittest.TestCase):
     def test_cleanup_only_removes_explicit_fixture_secrets(self):
         with tempfile.TemporaryDirectory() as directory:
             root = Path(directory)
-            for name in ('core.env', 'cell-private.pem', 'report.json', 'unrelated.txt'):
+            for name in ('core.env', 'cell.pem', 'report.json', 'unrelated.txt'):
                 smoke.private_write(root / name, 'fixture')
             smoke.remove_secret_files(root)
             self.assertFalse((root / 'core.env').exists())
-            self.assertFalse((root / 'cell-private.pem').exists())
+            self.assertFalse((root / 'cell.pem').exists())
             self.assertTrue((root / 'report.json').exists())
             self.assertTrue((root / 'unrelated.txt').exists())
 
