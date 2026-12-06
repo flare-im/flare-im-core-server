@@ -14,8 +14,13 @@ use flare_im_core_capability_core::plugin::invocation::{
 };
 use flare_im_server_runtime::error::Result;
 
+use crate::application::handlers::command::app_notice::AppNoticeHandler;
 use crate::application::handlers::command::app_notice_relay::AppNoticeRelay;
+use crate::application::handlers::command::app_projection::AppProjectionHandler;
 use crate::application::handlers::command::plugin_route_book::PluginRouteBook;
+use crate::application::handlers::query::app_admin::AppAdminQueryHandler;
+use crate::application::handlers::query::app_projection::AppProjectionQueryHandler;
+use crate::application::handlers::query::service_directory::ServiceDirectory;
 use crate::bootstrap::config::{CapabilityConfig, CapabilitySection};
 use crate::domain::ports::capability::CapabilityPolicyBackend;
 use crate::domain::ports::service_dispatch::PluginServiceDispatch;
@@ -23,13 +28,12 @@ use crate::infrastructure::adapters::capability::CapabilityExtensionRegistry;
 use crate::infrastructure::adapters::capability_runtime_config::CapabilityRuntimeConfig;
 use crate::infrastructure::postgres_write::app_projection::PostgresAppProjectionRepository;
 use crate::infrastructure::postgres_write::client_policy::PostgresAppNoticeOutbox;
-use crate::interface::grpc::service_directory::ServiceDirectory;
 use crate::interface::grpc::{
     AppProjectionGrpcServer, CapabilityAdminGrpcServer, CapabilityGrpcServer,
-    ExtensionPluginRouter, HookManagementGrpcServer, HookServiceServer,
+    ExtensionPluginRouter, HookManagementGrpcServer,
 };
 
-pub use capability_extension::init_capability_extension_stack;
+pub use capability_extension::{CapabilityExtensionStack, init_capability_extension_stack};
 pub(crate) use hook_runtime::HookRetentionBackground;
 
 mod capability_extension {
@@ -43,13 +47,34 @@ mod capability_extension {
     use sqlx::PgPool;
 
     use super::internal_ctx::internal_ctx_verifier;
+    use crate::application::commands::PluginRegistryCommands;
+    use crate::application::handlers::command::capability_dispatch::{
+        CapabilityDispatchHandler, CapabilityInvocationMetrics, DispatchLimits,
+    };
+    use crate::application::handlers::command::capability_switch::AppCapabilitySwitchHandler;
+    use crate::application::handlers::command::plugin_admin::PluginAdminHandler;
+    use crate::application::handlers::command::plugin_registry::PluginRegistryHandler;
     use crate::application::handlers::command::plugin_route_book::PluginRouteBook;
+    use crate::application::queries::PluginRegistryQueries;
     use crate::bootstrap::config::CapabilityConfig;
     use crate::domain::ports::capability::CapabilityPolicyBackend;
+    use crate::domain::ports::capability::DispatchAdmission;
+    use crate::domain::ports::capability_audit::CapabilityAuditLog;
     use crate::infrastructure::adapters::capability::DispatchRateLimiter;
     use crate::infrastructure::adapters::capability_runtime_config::CapabilityRuntimeConfig;
     use crate::infrastructure::postgres_write::capability_audit::PostgresCapabilityAuditLog;
-    use crate::interface::grpc::{CapabilityGrpcServer, CapabilityInvocationMetrics};
+    use crate::interface::grpc::CapabilityGrpcServer;
+
+    /// 能力扩展栈：注册表、策略后端、Capability gRPC 服务，以及管理面要复用的运行参数与计量。
+    pub struct CapabilityExtensionStack {
+        pub capability_registry:
+            crate::infrastructure::adapters::capability::CapabilityExtensionRegistry,
+        pub capability_policy: Arc<dyn CapabilityPolicyBackend>,
+        pub capability_grpc: CapabilityGrpcServer,
+        pub capability_runtime: Arc<CapabilityRuntimeConfig>,
+        /// Staff app switches, counted in the same metrics as dispatch.
+        pub capability_switches: Arc<AppCapabilitySwitchHandler>,
+    }
 
     /// 初始化能力扩展栈：
     ///
@@ -61,11 +86,7 @@ mod capability_extension {
         config: &CapabilityConfig,
         db_pool: Option<Arc<PgPool>>,
         plugin_routes: Arc<PluginRouteBook>,
-    ) -> Result<(
-        crate::infrastructure::adapters::capability::CapabilityExtensionRegistry,
-        Arc<dyn CapabilityPolicyBackend>,
-        CapabilityGrpcServer,
-    )> {
+    ) -> Result<CapabilityExtensionStack> {
         use crate::infrastructure::adapters::capability::direct_recipient_resolver::DirectConversationRecipientResolver;
         use crate::infrastructure::adapters::capability::{
             CapabilityExtensionRegistry, InMemoryCapabilityGrants,
@@ -85,9 +106,9 @@ mod capability_extension {
         // 审计随 DB 挂载：没有 DB 就没有审计。这本身是合理的降级（开发期不该被
         // 强制起一个库），但**不能静默** —— 应用开关一旦无痕，
         // 计费争议就无从对账，而运维往往到出事才发现这个部署根本没在记。
-        let audit = db_pool
-            .as_ref()
-            .map(|p| Arc::new(PostgresCapabilityAuditLog::new(p.clone())));
+        let audit = db_pool.as_ref().map(|p| {
+            Arc::new(PostgresCapabilityAuditLog::new(p.clone())) as Arc<dyn CapabilityAuditLog>
+        });
         if audit.is_none() {
             tracing::warn!(
                 "capability policy audit is DISABLED (no db_pool): app_switch will leave no \
@@ -97,7 +118,7 @@ mod capability_extension {
         let rate_limiter = runtime
             .dispatch_max_per_minute
             .filter(|&n| n > 0)
-            .map(|n| Arc::new(DispatchRateLimiter::new(n)));
+            .map(|n| Arc::new(DispatchRateLimiter::new(n)) as Arc<dyn DispatchAdmission>);
         let capability_metrics = Arc::new(CapabilityInvocationMetrics::default());
 
         let registry_pool = db_pool.clone();
@@ -120,56 +141,94 @@ mod capability_extension {
             )
         });
 
-        let mut capability_grpc = CapabilityGrpcServer::new(
-            registry.clone(),
-            Arc::clone(&capability_policy),
-            runtime,
-            audit,
-            rate_limiter,
-            capability_metrics,
+        let dispatcher = CapabilityDispatchHandler::new(
+            Arc::new(registry.clone()),
             Arc::clone(&plugin_routes),
+            Arc::clone(&capability_policy),
+            rate_limiter,
+            DispatchLimits {
+                max_payload_json_bytes: runtime.max_payload_json_bytes,
+                dispatch_timeout: runtime.dispatch_timeout,
+                plugin_call_timeout: runtime.plugin_call_timeout,
+            },
+            Arc::clone(&capability_metrics),
+        );
+        let plugin_admin = PluginAdminHandler::new(
+            Arc::clone(&plugin_routes),
+            audit.clone(),
+            runtime.plugin_call_timeout,
+        );
+        let mut capability_grpc = CapabilityGrpcServer::new(
+            Arc::new(dispatcher),
+            Arc::new(plugin_admin),
             dispatch_verifier,
             staff_verifier,
         );
         if let Some(pool) = registry_pool {
-            let cipher = Arc::new(super::plugin_reconcile::config_cipher(&pool, section).await?);
-            let repository = Arc::new(
-            crate::infrastructure::postgres_write::plugin_registry::PostgresPluginRegistry::new(pool)
-                .with_cipher(cipher),
-        );
-            let development = section.plugin.development;
-            let reconciler = super::plugin_reconcile::reconciler(
-                repository.clone(),
-                plugin_routes.as_ref(),
-                development,
-            );
-            let staging: Option<Arc<dyn crate::domain::ports::plugin_package::PackageStaging>> =
-                if let Some(resource) = &config.package_staging {
-                    Some(Arc::new(
-                        crate::infrastructure::adapters::plugin_package_s3::S3PackageStaging::new(
-                            resource,
-                            section.plugin.package_staging_public_endpoint.as_deref(),
-                        )
-                        .await,
-                    ))
-                } else {
-                    None
-                };
             capability_grpc = capability_grpc.with_plugin_registry(
-                repository,
-                crate::bootstrap::config::plugin_publishers::publisher_trust(
-                    section.plugin.publisher_keys.as_ref().map(|k| k.expose()),
-                )?,
+                plugin_registry(config, pool, &plugin_routes, audit.clone()).await?,
                 super::control_verifier(section)?,
-                development,
-                reconciler,
-                staging,
             );
         }
 
         tracing::info!("capability extension stack initialized");
 
-        Ok((registry, capability_policy, capability_grpc))
+        let switches = Arc::new(AppCapabilitySwitchHandler::new(
+            Arc::clone(&capability_policy),
+            audit,
+            Some(capability_metrics),
+        ));
+        Ok(CapabilityExtensionStack {
+            capability_registry: registry,
+            capability_policy,
+            capability_grpc,
+            capability_runtime: runtime,
+            capability_switches: switches,
+        })
+    }
+
+    /// The registry as workloads and Staff reach it, over the deployment's database.
+    async fn plugin_registry(
+        config: &CapabilityConfig,
+        pool: Arc<PgPool>,
+        plugin_routes: &Arc<PluginRouteBook>,
+        audit: Option<Arc<dyn CapabilityAuditLog>>,
+    ) -> Result<Arc<PluginRegistryHandler>> {
+        let section = &config.service;
+        let cipher = Arc::new(super::plugin_reconcile::config_cipher(&pool, section).await?);
+        let repository = Arc::new(
+            crate::infrastructure::postgres_write::plugin_registry::PostgresPluginRegistry::new(
+                pool,
+            )
+            .with_cipher(cipher),
+        );
+        let development = section.plugin.development;
+        let reconciler = super::plugin_reconcile::reconciler(
+            repository.clone(),
+            plugin_routes.as_ref(),
+            development,
+        );
+        let staging: Option<Arc<dyn crate::domain::ports::plugin_package::PackageStaging>> =
+            match &config.package_staging {
+                Some(resource) => Some(Arc::new(
+                    crate::infrastructure::adapters::plugin_package_s3::S3PackageStaging::new(
+                        resource,
+                        section.plugin.package_staging_public_endpoint.as_deref(),
+                    )
+                    .await,
+                )),
+                None => None,
+            };
+        let trust = crate::bootstrap::config::plugin_publishers::publisher_trust(
+            section.plugin.publisher_keys.as_ref().map(|k| k.expose()),
+        )?;
+        Ok(Arc::new(PluginRegistryHandler::new(
+            PluginRegistryCommands::new(repository.clone(), trust, staging),
+            PluginRegistryQueries::new(repository),
+            development,
+            reconciler,
+            audit,
+        )))
     }
 }
 
@@ -244,15 +303,17 @@ mod hook_runtime {
 
     use std::sync::Arc;
 
+    use crate::application::handlers::command::hook_config::HookConfigCommandHandler;
     use crate::application::handlers::command::hook_retention::{
         HookRetentionMetrics, HookRetentionTask,
     };
-    use crate::application::handlers::query::hook_query::HookQueryHandler;
+    use crate::application::handlers::query::hook_config::HookConfigQueryHandler;
     use crate::bootstrap::config::hook_retention::HookRetentionConfig;
     use crate::bootstrap::wire::database::HookConfigRepository;
     use crate::domain::read_repo::HookExecutionRepository;
+    use crate::infrastructure::adapters::hook_probe::GrpcHookProbe;
     use crate::infrastructure::postgres_read::hook_executions::PostgresHookExecutionRepository;
-    use crate::interface::grpc::HookServiceServer;
+    use crate::interface::grpc::HookManagementGrpcServer;
 
     /// 保留期清理所需（有库且开启时）：由启动器挂到进程运行时上。
     pub(crate) struct HookRetentionBackground {
@@ -263,7 +324,7 @@ mod hook_runtime {
 
     /// Hook 侧已装配的治理服务。
     pub(crate) struct HookGovernanceReady {
-        pub hook_governance: Option<Arc<HookServiceServer>>,
+        pub hook_management: HookManagementGrpcServer,
         pub retention: Option<HookRetentionBackground>,
     }
 
@@ -275,16 +336,19 @@ mod hook_runtime {
         let Some(repository) = repository else {
             tracing::warn!("no database: Hook governance (Administer) unavailable");
             return HookGovernanceReady {
-                hook_governance: None,
+                hook_management: HookManagementGrpcServer::new(None, None),
                 retention: None,
             };
         };
         let executions: Arc<dyn HookExecutionRepository> = Arc::new(
             PostgresHookExecutionRepository::new(repository.connection_pool()),
         );
-        let governance = HookServiceServer::new(repository.clone())
-            .with_channels(Arc::clone(channels))
-            .with_executions(Arc::new(HookQueryHandler::new(Arc::clone(&executions))));
+        let commands = HookConfigCommandHandler::new(
+            repository.clone(),
+            repository.clone(),
+            Arc::new(GrpcHookProbe::new(Arc::clone(channels))),
+        );
+        let queries = HookConfigQueryHandler::new(repository.clone(), Arc::clone(&executions));
         tracing::info!(
             enabled = settings.retention_enabled,
             retention_days = settings.retention_days,
@@ -298,7 +362,10 @@ mod hook_runtime {
             task: settings.task(),
         });
         HookGovernanceReady {
-            hook_governance: Some(Arc::new(governance)),
+            hook_management: HookManagementGrpcServer::new(
+                Some(Arc::new(commands)),
+                Some(Arc::new(queries)),
+            ),
             retention,
         }
     }
@@ -813,7 +880,9 @@ mod plugin_routes {
 
 mod resource_bridge {
     use crate::application::handlers::command::plugin_route_book::PluginRouteBook;
+    use crate::application::handlers::command::realtime::RealtimeDeliveryHandler;
     use crate::application::handlers::command::resource_bridge::ResourceBridge;
+    use crate::application::handlers::query::service_directory::ServiceDirectory;
     use crate::bootstrap::config::CapabilitySection;
     use crate::bootstrap::wire::{ServiceDispatchFactory, ServiceDispatchParts};
     use crate::domain::ports::capability::CapabilityPolicyBackend;
@@ -825,7 +894,6 @@ mod resource_bridge {
     use crate::infrastructure::postgres_write::resource_budget::PostgresResourceBudget;
     use crate::interface::grpc::realtime::RealtimeGrpcServer;
     use crate::interface::grpc::resource_bridge::PluginHostBridgeGrpc;
-    use crate::interface::grpc::service_directory::ServiceDirectory;
     use flare_im_core_capability_core::plugin::invocation::PluginRuntimeVerifier;
     use flare_im_core_service_kit::discovery::GrpcChannelResolver;
     use flare_im_server_runtime::error::{FlareError, Result};
@@ -1055,8 +1123,7 @@ mod resource_bridge {
             flare_im_core_service_kit::trusted_integration::TrustedIntegrationPrincipals::from_list(
                 &section.trusted_integration_principals,
             ),
-            delivery,
-            audience,
+            Arc::new(RealtimeDeliveryHandler::new(delivery, audience)),
         ))
     }
 }
@@ -1095,8 +1162,6 @@ pub struct ApplicationContext {
         Arc<sqlx::PgPool>,
         flare_im_core_service_kit::audit_effects::AuditEffects,
     )>,
-    /// Hook 配置治理（写路径）；供 `CapabilityService.Administer` 与内部复用。
-    pub hook_governance: Option<Arc<HookServiceServer>>,
     /// 插件 endpoint 登记簿（与 `CapabilityGrpcServer` 共享 `Arc`）。
     pub plugin_routes: Arc<PluginRouteBook>,
     /// 通用 `ExtensionPlugin` 路由器：具体 operation 由插件注册（核心不感知实现）。
@@ -1141,20 +1206,6 @@ pub struct ApplicationContext {
         Option<crate::application::handlers::command::app_notice_relay::AppNoticeRelay>,
 }
 
-fn app_projection_repository(
-    db_pool: &Option<Arc<sqlx::PgPool>>,
-    tokens: &mut Option<super::ApplicationTokenServices>,
-) -> Option<Arc<PostgresAppProjectionRepository>> {
-    let pool = db_pool.as_ref()?;
-    let opening_keys = tokens
-        .as_mut()
-        .map(|services| std::mem::take(&mut services.opening_keys))
-        .unwrap_or_default();
-    Some(Arc::new(
-        PostgresAppProjectionRepository::new(Arc::clone(pool)).with_opening_keys(opening_keys),
-    ))
-}
-
 /// 构建完整 [`ApplicationContext`]（数据库 → Hook 治理 → Capability）。
 pub(crate) async fn initialize(
     config: &CapabilityConfig,
@@ -1178,28 +1229,44 @@ pub(crate) async fn initialize(
 
     let db_pool = hook_config_repository.as_ref().map(|r| r.connection_pool());
     let plugin_routes = plugin_route_book(db_pool.as_ref(), &channels, section).await?;
-    let (capability_registry, capability_policy, capability_grpc) =
-        init_capability_extension_stack(config, db_pool.clone(), Arc::clone(&plugin_routes))
-            .await?;
-    let capability_runtime = capability_grpc.runtime_config();
+    let CapabilityExtensionStack {
+        capability_registry,
+        capability_policy,
+        capability_grpc,
+        capability_runtime,
+        capability_switches,
+    } = init_capability_extension_stack(config, db_pool.clone(), Arc::clone(&plugin_routes))
+        .await?;
     let entity_lifecycle_worker =
         plugin_routes::lifecycle_worker(&plugin_routes, capability_runtime.plugin_call_timeout);
 
     // 应用投影只接受登记的工作负载票据。
     let control_verifier = control_verifier(section)?;
+    let gateway_credentials = gateway_credentials(db_pool.clone(), control_verifier.clone());
     let plugin_reconciler = capability_grpc.plugin_reconciler();
     let mut application_tokens =
         super::build_application_tokens(config, db_pool.clone(), control_verifier.clone())?;
-    let app_projection_repository = app_projection_repository(&db_pool, &mut application_tokens);
-    let gateway_credentials = gateway_credentials(db_pool.clone(), control_verifier.clone());
-    let notices = app_notices(config)?;
+    // 应用首次投影时由仓储登记令牌服务的开启密钥。
+    let opening_keys = application_tokens
+        .as_mut()
+        .map(|services| std::mem::take(&mut services.opening_keys))
+        .unwrap_or_default();
+    let app_projection_repository = db_pool.as_ref().map(|pool| {
+        Arc::new(
+            PostgresAppProjectionRepository::new(Arc::clone(pool)).with_opening_keys(opening_keys),
+        )
+    });
+    let notices = super::app_notices(config)?;
     let app_notice_relay = db_pool.clone().zip(notices.clone()).map(|(pool, notices)| {
         AppNoticeRelay::new(Arc::new(PostgresAppNoticeOutbox { pool }), notices)
     });
     let app_projection = app_projection_repository.as_ref().map(|repository| {
-        AppProjectionGrpcServer::new(Arc::clone(repository), control_verifier.clone())
-            .with_notices(notices.clone())
-            .with_reconcile_signal(plugin_reconciler.as_ref().map(|worker| worker.signal()))
+        app_projection_server(
+            repository,
+            &notices,
+            plugin_reconciler.as_ref(),
+            &control_verifier,
+        )
     });
     let client_build_stats = build_client_stats_service(config, control_verifier.clone())?;
     let ManagementLayers {
@@ -1207,17 +1274,13 @@ pub(crate) async fn initialize(
         hooks: hook_management_context,
         registry: registry_management_context,
     } = management_layers(section)?;
-    let hook_management =
-        HookManagementGrpcServer::new(hook.hook_governance.clone(), hook_config_repository.clone());
     let capability_admin = CapabilityAdminGrpcServer::new(
-        Arc::clone(&capability_policy),
-        app_projection_repository,
-        Arc::clone(&plugin_routes),
-    ).with_switch_observation(
-        capability_grpc.management_metrics(),
-        db_pool.as_ref().map(|pool| Arc::new(
-            crate::infrastructure::postgres_write::capability_audit::PostgresCapabilityAuditLog::new(Arc::clone(pool)),
+        Arc::new(AppAdminQueryHandler::new(
+            Arc::clone(&capability_policy),
+            app_projection_repository,
+            Arc::clone(&plugin_routes),
         )),
+        capability_switches,
     );
 
     let app_notice = app_notice_service(config, notices.clone())?;
@@ -1240,12 +1303,11 @@ pub(crate) async fn initialize(
         config.plugin_events.as_ref(),
     )
     .await?;
-    let audit_delivery = audit_delivery(db_pool, config.audit_nats_url.as_deref()).await?;
+    let audit_delivery = super::audit_delivery(db_pool, config.audit_nats_url.as_deref()).await?;
     Ok(ApplicationContext {
         plugin_resource_bridge,
         plugin_message_events,
         audit_delivery,
-        hook_governance: hook.hook_governance,
         plugin_routes,
         extension_router,
         extension_verifier,
@@ -1254,14 +1316,14 @@ pub(crate) async fn initialize(
         capability_grpc,
         capability_runtime,
         app_projection,
+        gateway_credentials,
+        application_tokens,
         client_build_stats,
         app_notice,
         realtime,
         capability_admin,
-        gateway_credentials,
-        application_tokens,
         capability_admin_context,
-        hook_management,
+        hook_management: hook.hook_management,
         hook_management_context,
         registry_management_context,
         hook_retention_background: hook.retention,
@@ -1271,14 +1333,38 @@ pub(crate) async fn initialize(
     })
 }
 
+fn app_projection_server(
+    repository: &Arc<PostgresAppProjectionRepository>,
+    notices: &Option<Arc<dyn crate::domain::ports::app_notice::AppNotices>>,
+    reconciler: Option<
+        &Arc<crate::application::handlers::command::plugin_reconcile::PluginReconciler>,
+    >,
+    verifier: &Option<flare_im_core_service_kit::control_auth::ControlTicketVerifier>,
+) -> AppProjectionGrpcServer<PostgresAppProjectionRepository> {
+    AppProjectionGrpcServer::new(
+        Arc::new(
+            AppProjectionHandler::new(Arc::clone(repository))
+                .with_notices(notices.clone())
+                .with_reconcile_signal(reconciler.map(|worker| worker.signal())),
+        ),
+        Arc::new(AppProjectionQueryHandler::new(Arc::clone(repository))),
+        verifier.clone(),
+    )
+}
+
 fn gateway_credentials(
     pool: Option<Arc<sqlx::PgPool>>,
     verifier: Option<flare_im_core_service_kit::control_auth::ControlTicketVerifier>,
 ) -> Option<crate::interface::grpc::gateway_credentials::GatewayCredentials> {
+    use crate::application::handlers::query::gateway_credentials::GatewayCredentialQueryHandler;
     use crate::infrastructure::postgres_read::gateway_credentials::PostgresGatewayCredentialReader;
     use crate::interface::grpc::gateway_credentials::GatewayCredentials;
     pool.map(|pool| {
-        GatewayCredentials::new(Arc::new(PostgresGatewayCredentialReader(pool)), verifier)
+        let reader = Arc::new(PostgresGatewayCredentialReader(pool));
+        GatewayCredentials::new(
+            Arc::new(GatewayCredentialQueryHandler::new(reader)),
+            verifier,
+        )
     })
 }
 
@@ -1286,8 +1372,10 @@ fn build_client_stats_service(
     config: &CapabilityConfig,
     control_verifier: Option<flare_im_core_service_kit::control_auth::ControlTicketVerifier>,
 ) -> Result<Option<crate::interface::grpc::ClientBuildStatsGrpcServer>> {
-    Ok(connection_build_stats(config)?.map(|source| {
-        crate::interface::grpc::ClientBuildStatsGrpcServer::new(source, control_verifier)
+    use crate::application::handlers::query::connection_builds::ConnectionBuildsQueryHandler;
+    Ok(super::connection_build_stats(config)?.map(|source| {
+        let builds = Arc::new(ConnectionBuildsQueryHandler::new(source));
+        crate::interface::grpc::ClientBuildStatsGrpcServer::new(builds, control_verifier)
     }))
 }
 
@@ -1373,73 +1461,10 @@ fn app_notice_service(
         tracing::warn!("notice_publishers empty; AppNoticeService accepts no publisher");
     }
     Ok(crate::interface::grpc::AppNoticeGrpcServer::new(
-        notices,
-        config.notice_publishers.clone(),
+        Arc::new(AppNoticeHandler::new(
+            notices,
+            config.notice_publishers.clone(),
+        )),
         internal_ctx::internal_ctx_verifier(&config.service, "AppNoticeService")?,
     ))
-}
-
-/// Core 来源审计证据的队列投递；没有库或 broker 关闭时证据只留在 PostgreSQL。
-async fn audit_delivery(
-    db_pool: Option<Arc<sqlx::PgPool>>,
-    audit_nats_url: Option<&str>,
-) -> Result<
-    Option<(
-        Arc<sqlx::PgPool>,
-        flare_im_core_service_kit::audit_effects::AuditEffects,
-    )>,
-> {
-    Ok(if let Some(pool) = db_pool {
-        let publisher = flare_im_core_service_kit::audit_effects::AuditEffects::from_url(
-            "flare-capability",
-            audit_nats_url,
-        )
-        .await?;
-        if publisher.enabled() {
-            Some((pool, publisher))
-        } else {
-            tracing::warn!(
-                "Core source audit evidence is retained in PostgreSQL; broker delivery is disabled"
-            );
-            None
-        }
-    } else {
-        None
-    })
-}
-
-/// The online build distribution, read from the notice (token store) Redis the gateways write to.
-fn connection_build_stats(
-    config: &CapabilityConfig,
-) -> Result<Option<Arc<dyn crate::domain::ports::connection_builds::ConnectionBuildStats>>> {
-    use crate::infrastructure::adapters::redis_connection_builds::RedisConnectionBuildStats;
-    let Some(url) = config.notice_redis_url.as_deref() else {
-        tracing::warn!("no token store Redis; ClientBuildStats is not served");
-        return Ok(None);
-    };
-    let client = redis::Client::open(url).map_err(|_| {
-        flare_im_server_runtime::error::FlareError::system("invalid connection build Redis URL")
-    })?;
-    Ok(Some(Arc::new(RedisConnectionBuildStats::new(client))))
-}
-
-/// The app notice channel, from the notice Redis URL. Absent: accepted plugin projections are
-/// not announced and online clients pick them up when they next refresh their catalog.
-fn app_notices(
-    config: &CapabilityConfig,
-) -> Result<Option<Arc<dyn crate::domain::ports::app_notice::AppNotices>>> {
-    use crate::infrastructure::adapters::redis_app_notices::RedisAppNotices;
-    let Some(url) = config.notice_redis_url.as_deref() else {
-        tracing::warn!(
-            "no notice Redis (services.capability.notice_redis); plugin catalog and client policy changes are not announced"
-        );
-        return Ok(None);
-    };
-    let client = redis::Client::open(url).map_err(|_| {
-        flare_im_server_runtime::error::FlareError::system("invalid app notice Redis URL")
-    })?;
-    Ok(Some(Arc::new(RedisAppNotices::new(
-        client,
-        config.notice_channel.clone(),
-    ))))
 }

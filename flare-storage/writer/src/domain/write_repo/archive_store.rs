@@ -1,5 +1,7 @@
 //! 归档存储仓储（Port）- 使用领域类型，不依赖 proto
 
+use std::future::Future;
+
 use crate::domain::aggregate::{Event, Message, PluginStatePayload};
 use flare_im_core_contracts::Ctx;
 use flare_im_server_runtime::error::{FlareError, Result};
@@ -68,40 +70,58 @@ impl ArchiveOutcome {
 
 #[allow(clippy::too_many_arguments)]
 pub trait ArchiveStoreRepository: Send + Sync {
-    async fn store_archive(&self, ctx: &Ctx, message: &Message) -> Result<()>;
+    fn store_archive(
+        &self,
+        ctx: &Ctx,
+        message: &Message,
+    ) -> impl Future<Output = Result<()>> + Send;
 
     /// 归档一批消息并报告发送幂等账本的结论。持久化服务的单条与批量路径都走这里。
     ///
     /// 默认实现没有账本：逐条写入、不报告重复。`PostgresMessageStore` 在写消息的同一事务里认领
     /// `(app_id, sender_id, conversation_id, client_msg_id)`，判为重复的消息不写入，其余照常写入。
-    async fn archive_messages(&self, ctx: &Ctx, messages: &[Message]) -> Result<ArchiveOutcome> {
-        self.store_archive_batch(ctx, messages).await?;
-        Ok(ArchiveOutcome::default())
+    fn archive_messages(
+        &self,
+        ctx: &Ctx,
+        messages: &[Message],
+    ) -> impl Future<Output = Result<ArchiveOutcome>> + Send {
+        async move {
+            self.store_archive_batch(ctx, messages).await?;
+            Ok(ArchiveOutcome::default())
+        }
     }
 
     /// 批量存储消息；默认逐条 store_archive。
-    async fn store_archive_batch(&self, ctx: &Ctx, messages: &[Message]) -> Result<()> {
-        for message in messages {
-            self.store_archive(ctx, message).await?;
+    fn store_archive_batch(
+        &self,
+        ctx: &Ctx,
+        messages: &[Message],
+    ) -> impl Future<Output = Result<()>> + Send {
+        async move {
+            for message in messages {
+                self.store_archive(ctx, message).await?;
+            }
+            Ok(())
         }
-        Ok(())
     }
 
     /// 更新消息 FSM 状态（用于撤回、编辑、删除等操作）
-    async fn update_message_fsm_state(
+    fn update_message_fsm_state(
         &self,
         ctx: &Ctx,
         app_id: &str,
         message_id: &str,
         fsm_state: &str,
         recall_reason: Option<&str>,
-    ) -> Result<()> {
-        let _ = (ctx, app_id, message_id, fsm_state, recall_reason);
-        Err(unimplemented_archive_method("update_message_fsm_state"))
+    ) -> impl Future<Output = Result<()>> + Send {
+        async move {
+            let _ = (ctx, app_id, message_id, fsm_state, recall_reason);
+            Err(unimplemented_archive_method("update_message_fsm_state"))
+        }
     }
 
     /// 更新消息内容（用于编辑操作）；`content_text_for_extra` 写入 `extra.contentText`
-    async fn update_message_content(
+    fn update_message_content(
         &self,
         ctx: &Ctx,
         app_id: &str,
@@ -111,22 +131,24 @@ pub trait ArchiveStoreRepository: Send + Sync {
         editor_id: &str,
         reason: Option<&str>,
         content_text_for_extra: Option<&str>,
-    ) -> Result<()> {
-        let _ = (
-            ctx,
-            app_id,
-            message_id,
-            new_content,
-            event_seq,
-            editor_id,
-            reason,
-            content_text_for_extra,
-        );
-        Err(unimplemented_archive_method("update_message_content"))
+    ) -> impl Future<Output = Result<()>> + Send {
+        async move {
+            let _ = (
+                ctx,
+                app_id,
+                message_id,
+                new_content,
+                event_seq,
+                editor_id,
+                reason,
+                content_text_for_extra,
+            );
+            Err(unimplemented_archive_method("update_message_content"))
+        }
     }
 
     /// 更新消息可见性（用于软删除操作）
-    async fn update_message_visibility(
+    fn update_message_visibility(
         &self,
         ctx: &Ctx,
         app_id: &str,
@@ -134,25 +156,29 @@ pub trait ArchiveStoreRepository: Send + Sync {
         user_id: &str,
         scope: i32,
         visibility_status: &str,
-    ) -> Result<()> {
-        let _ = (ctx, app_id, message_id, user_id, scope, visibility_status);
-        Err(unimplemented_archive_method("update_message_visibility"))
+    ) -> impl Future<Output = Result<()>> + Send {
+        async move {
+            let _ = (ctx, app_id, message_id, user_id, scope, visibility_status);
+            Err(unimplemented_archive_method("update_message_visibility"))
+        }
     }
 
     /// 记录消息已读
-    async fn record_message_read(
+    fn record_message_read(
         &self,
         ctx: &Ctx,
         app_id: &str,
         message_id: &str,
         user_id: &str,
-    ) -> Result<()> {
-        let _ = (ctx, app_id, message_id, user_id);
-        Err(unimplemented_archive_method("record_message_read"))
+    ) -> impl Future<Output = Result<()>> + Send {
+        async move {
+            let _ = (ctx, app_id, message_id, user_id);
+            Err(unimplemented_archive_method("record_message_read"))
+        }
     }
 
     /// 阅后即焚：首次阅读后安排服务端权威倒计时。
-    async fn schedule_message_burn(
+    fn schedule_message_burn(
         &self,
         ctx: &Ctx,
         app_id: &str,
@@ -160,52 +186,60 @@ pub trait ArchiveStoreRepository: Send + Sync {
         reader_id: Option<&str>,
         first_read_at: i64,
         burn_at: i64,
-    ) -> Result<bool> {
-        let _ = (ctx, app_id, message_id, reader_id, first_read_at, burn_at);
-        Err(unimplemented_archive_method("schedule_message_burn"))
+    ) -> impl Future<Output = Result<bool>> + Send {
+        async move {
+            let _ = (ctx, app_id, message_id, reader_id, first_read_at, burn_at);
+            Err(unimplemented_archive_method("schedule_message_burn"))
+        }
     }
 
     /// 阅后即焚：根据消息自身 `burn_after_read_seconds` 在写模型内原子安排倒计时。
-    async fn schedule_message_burn_after_read(
+    fn schedule_message_burn_after_read(
         &self,
         ctx: &Ctx,
         app_id: &str,
         message_id: &str,
         reader_id: Option<&str>,
         first_read_at: i64,
-    ) -> Result<Option<i64>> {
-        let _ = (ctx, app_id, message_id, reader_id, first_read_at);
-        Err(unimplemented_archive_method(
-            "schedule_message_burn_after_read",
-        ))
+    ) -> impl Future<Output = Result<Option<i64>>> + Send {
+        async move {
+            let _ = (ctx, app_id, message_id, reader_id, first_read_at);
+            Err(unimplemented_archive_method(
+                "schedule_message_burn_after_read",
+            ))
+        }
     }
 
     /// 阅后即焚：标记消息已焚毁并清除可见内容。
-    async fn mark_message_burned(
+    fn mark_message_burned(
         &self,
         ctx: &Ctx,
         app_id: &str,
         message_id: &str,
         burned_at: i64,
-    ) -> Result<bool> {
-        let _ = (ctx, app_id, message_id, burned_at);
-        Err(unimplemented_archive_method("mark_message_burned"))
+    ) -> impl Future<Output = Result<bool>> + Send {
+        async move {
+            let _ = (ctx, app_id, message_id, burned_at);
+            Err(unimplemented_archive_method("mark_message_burned"))
+        }
     }
 
     /// 阅后即焚：硬删除/清理完成。
-    async fn mark_message_hard_deleted(
+    fn mark_message_hard_deleted(
         &self,
         ctx: &Ctx,
         app_id: &str,
         message_id: &str,
         hard_deleted_at: i64,
-    ) -> Result<bool> {
-        let _ = (ctx, app_id, message_id, hard_deleted_at);
-        Err(unimplemented_archive_method("mark_message_hard_deleted"))
+    ) -> impl Future<Output = Result<bool>> + Send {
+        async move {
+            let _ = (ctx, app_id, message_id, hard_deleted_at);
+            Err(unimplemented_archive_method("mark_message_hard_deleted"))
+        }
     }
 
     /// 添加或更新消息反应
-    async fn upsert_message_reaction(
+    fn upsert_message_reaction(
         &self,
         ctx: &Ctx,
         app_id: &str,
@@ -214,26 +248,30 @@ pub trait ArchiveStoreRepository: Send + Sync {
         user_id: &str,
         add: bool,
         event_seq: u64,
-    ) -> Result<()> {
-        let _ = (ctx, app_id, message_id, emoji, user_id, add, event_seq);
-        Err(unimplemented_archive_method("upsert_message_reaction"))
+    ) -> impl Future<Output = Result<()>> + Send {
+        async move {
+            let _ = (ctx, app_id, message_id, emoji, user_id, add, event_seq);
+            Err(unimplemented_archive_method("upsert_message_reaction"))
+        }
     }
 
     /// 插件卡片的共享状态（`message_plugin_states`，每条消息一行）：只写已绑定到该插件实体的消息，
     /// 版本单调——新版本覆盖，同版本幂等，旧版本丢弃。
-    async fn upsert_message_plugin_state(
+    fn upsert_message_plugin_state(
         &self,
         ctx: &Ctx,
         app_id: &str,
         conversation_id: &str,
         state: &PluginStatePayload,
-    ) -> Result<PluginStateWrite> {
-        let _ = (ctx, app_id, conversation_id, state);
-        Err(unimplemented_archive_method("upsert_message_plugin_state"))
+    ) -> impl Future<Output = Result<PluginStateWrite>> + Send {
+        async move {
+            let _ = (ctx, app_id, conversation_id, state);
+            Err(unimplemented_archive_method("upsert_message_plugin_state"))
+        }
     }
 
     /// 置顶或取消置顶消息
-    async fn pin_message(
+    fn pin_message(
         &self,
         ctx: &Ctx,
         app_id: &str,
@@ -244,23 +282,25 @@ pub trait ArchiveStoreRepository: Send + Sync {
         pin: bool,
         expire_at: Option<chrono::DateTime<chrono::Utc>>,
         reason: Option<&str>,
-    ) -> Result<()> {
-        let _ = (
-            ctx,
-            app_id,
-            message_id,
-            conversation_id,
-            user_id,
-            scope,
-            pin,
-            expire_at,
-            reason,
-        );
-        Err(unimplemented_archive_method("pin_message"))
+    ) -> impl Future<Output = Result<()>> + Send {
+        async move {
+            let _ = (
+                ctx,
+                app_id,
+                message_id,
+                conversation_id,
+                user_id,
+                scope,
+                pin,
+                expire_at,
+                reason,
+            );
+            Err(unimplemented_archive_method("pin_message"))
+        }
     }
 
     /// 标记或取消标记消息
-    async fn mark_message(
+    fn mark_message(
         &self,
         ctx: &Ctx,
         app_id: &str,
@@ -270,35 +310,45 @@ pub trait ArchiveStoreRepository: Send + Sync {
         mark_type: &str,
         color: Option<&str>,
         add: bool,
-    ) -> Result<()> {
-        let _ = (
-            ctx,
-            app_id,
-            message_id,
-            conversation_id,
-            user_id,
-            mark_type,
-            color,
-            add,
-        );
-        Err(unimplemented_archive_method("mark_message"))
+    ) -> impl Future<Output = Result<()>> + Send {
+        async move {
+            let _ = (
+                ctx,
+                app_id,
+                message_id,
+                conversation_id,
+                user_id,
+                mark_type,
+                color,
+                add,
+            );
+            Err(unimplemented_archive_method("mark_message"))
+        }
     }
 
     /// 追加领域事件到操作历史（读侧 QueryMessageEvents 等）
-    async fn append_event(
+    fn append_event(
         &self,
         ctx: &Ctx,
         app_id: &str,
         message_id: &str,
         event: &Event,
-    ) -> Result<()> {
-        let _ = (ctx, app_id, message_id, event);
-        Err(unimplemented_archive_method("append_event"))
+    ) -> impl Future<Output = Result<()>> + Send {
+        async move {
+            let _ = (ctx, app_id, message_id, event);
+            Err(unimplemented_archive_method("append_event"))
+        }
     }
 
     /// 获取消息（用于权限验证与 app_id 解析，写模型内部查询）
-    async fn get_message(&self, ctx: &Ctx, message_id: &str) -> Result<Option<Message>> {
-        let _ = (ctx, message_id);
-        Err(unimplemented_archive_method("get_message"))
+    fn get_message(
+        &self,
+        ctx: &Ctx,
+        message_id: &str,
+    ) -> impl Future<Output = Result<Option<Message>>> + Send {
+        async move {
+            let _ = (ctx, message_id);
+            Err(unimplemented_archive_method("get_message"))
+        }
     }
 }

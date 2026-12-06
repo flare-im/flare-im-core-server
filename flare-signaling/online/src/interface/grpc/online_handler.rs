@@ -18,17 +18,19 @@ use flare_im_server_runtime::context::Ctx;
 use flare_im_server_runtime::error::grpc::IntoGrpc;
 use flare_im_server_runtime::flare_err;
 use flare_im_server_runtime::grpc::middleware::signed_context::{
-    VerifiedContext, verify_signed_context_metadata,
+    SIGNED_CONTEXT_HEADER, VerifiedContext, verify_signed_context_metadata,
 };
 
 use crate::application::commands::{
-    HeartbeatCommand, LoginCommand, LogoutCommand, ReportDeviceStateCommand,
+    HeartbeatCommand, KickAppCommand, LoginCommand, LogoutCommand, ReportDeviceStateCommand,
 };
 use crate::application::handlers::command::DeviceKick;
 use crate::application::handlers::query::presence_watch::{PresenceWatchQuery, watch_presence};
 use crate::application::queries::GetOnlineStatusQuery;
-use crate::infrastructure::adapters::presence_conversion::timestamp;
-use crate::interface::grpc::convert::online::{devices, online_statuses};
+use crate::interface::grpc::convert::online::{
+    devices, kick_app_response, online_statuses, revoke_identity_sessions_command,
+    user_presence_event,
+};
 use flare_im_core_service_kit::audit_effects::durable::StaffAudit;
 
 mod admin;
@@ -56,7 +58,6 @@ where
     control_verifier: Option<ControlTicketVerifier>,
     /// Cell 公钥集：用户态 RPC 的签名上下文。
     identity_verifier: Option<SignedContextVerifier>,
-    app_kick_fence: Option<flare_im_core_service_kit::app_kick_fence::AppKickFence>,
     /// 部署信任的业务集成服务身份：只有它们能吊销身份会话。
     trusted_integrations: TrustedIntegrationPrincipals,
 }
@@ -76,7 +77,6 @@ where
             presence_watcher_handler: self.presence_watcher_handler.clone(),
             control_verifier: self.control_verifier.clone(),
             identity_verifier: self.identity_verifier.clone(),
-            app_kick_fence: self.app_kick_fence.clone(),
             trusted_integrations: self.trusted_integrations.clone(),
         }
     }
@@ -102,7 +102,6 @@ where
             presence_watcher_handler,
             control_verifier: None,
             identity_verifier: None,
-            app_kick_fence: None,
             trusted_integrations: TrustedIntegrationPrincipals::default(),
         }
     }
@@ -141,14 +140,6 @@ where
 
     pub fn with_control_verifier(mut self, verifier: Option<ControlTicketVerifier>) -> Self {
         self.control_verifier = verifier;
-        self
-    }
-
-    pub fn with_app_kick_fence(
-        mut self,
-        fence: Option<flare_im_core_service_kit::app_kick_fence::AppKickFence>,
-    ) -> Self {
-        self.app_kick_fence = fence;
         self
     }
 
@@ -424,14 +415,7 @@ where
                 &claims.app_id,
                 &user_ids,
                 100,
-                |event| {
-                    Ok(UserPresenceEvent {
-                        user_id: event.user_id,
-                        is_online: event.status.online,
-                        device_id: event.status.device_id.unwrap_or_default(),
-                        timestamp: Some(timestamp(event.occurred_at)),
-                    })
-                },
+                |event| Ok(user_presence_event(event)),
                 |err| Err(Status::internal(format!("presence watcher failed: {err}"))),
             )
             .await
@@ -489,85 +473,42 @@ where
         &self,
         request: Request<KickAppRequest>,
     ) -> Result<Response<KickAppResponse>, Status> {
-        let request_data = request.get_ref();
-        let app_id = request_data.app_id.clone();
         let actor = require_control_ticket(
             &request,
             self.control_verifier.as_ref(),
             CORE_PROJECTION_AUDIENCE,
             KICK_APP_OPERATION,
         )?;
-        actor.require_app(&app_id)?;
-        let version = request_data
-            .expected_app_version
-            .ok_or_else(|| Status::invalid_argument("scheduler kick requires app version"))?;
-        let fence = self
-            .app_kick_fence
-            .as_ref()
-            .ok_or_else(|| Status::failed_precondition("app fence not configured"))?;
-        let Some(lease) = fence.acquire(&app_id, version).await? else {
-            return Ok(Response::new(KickAppResponse {
-                kicked: 0,
-                superseded: true,
-            }));
-        };
+        actor.require_app(&request.get_ref().app_id)?;
+        let command = KickAppCommand::try_from(request.into_inner())?;
         tracing::info!(actor_id = %actor.subject, app_id = %actor.app_id, "scheduler kick_app authorized");
-        let kicked = tokio::time::timeout(
-            std::time::Duration::from_secs(10),
-            self.user_handler.kick_app(&app_id, &request_data.reason),
-        )
-        .await
-        .map_err(|_| Status::deadline_exceeded("app kick deadline"))?
-        .into_grpc()?;
-        lease.finish().await?;
-        Ok(Response::new(KickAppResponse {
-            kicked,
-            superseded: false,
-        }))
+        let kicked = self.user_handler.kick_app_fenced(command).await?;
+        Ok(Response::new(kick_app_response(kicked)))
     }
 
-    pub(crate) fn authorize_identity_revocation(
-        &self,
-        request: &Request<flare_grpc_proto::auth_revoke::RevokeIdentitySessionsRequest>,
-    ) -> Result<SignedContextClaims, Status> {
-        let (_, claims) = self.verified_identity(request)?;
-        flare_im_core_service_kit::identity_revocation::validate_identity_revocation(
-            &self.trusted_integrations,
-            &claims,
-            request.get_ref(),
-        )?;
-        Ok(claims)
-    }
-
-    /// Apply the existing Online effects after the verification material has been projected.
-    #[cfg(test)]
+    /// 只有部署信任的业务集成服务能吊销；签名上下文原文随吊销交给投影方复核。
     pub async fn handle_revoke_identity_sessions(
         &self,
         request: Request<flare_grpc_proto::auth_revoke::RevokeIdentitySessionsRequest>,
     ) -> Result<Response<flare_grpc_proto::auth_revoke::RevokeIdentitySessionsResponse>, Status>
     {
-        let claims = self.authorize_identity_revocation(&request)?;
-        self.apply_identity_revocation(request.into_inner(), claims)
-            .await
-    }
-
-    pub(crate) async fn apply_identity_revocation(
-        &self,
-        input: flare_grpc_proto::auth_revoke::RevokeIdentitySessionsRequest,
-        claims: SignedContextClaims,
-    ) -> Result<Response<flare_grpc_proto::auth_revoke::RevokeIdentitySessionsResponse>, Status>
-    {
+        let (_, claims) = self.verified_identity(&request)?;
+        flare_im_core_service_kit::identity_revocation::validate_identity_revocation(
+            &self.trusted_integrations,
+            &claims,
+            request.get_ref(),
+        )?;
+        let signed_context = request
+            .metadata()
+            .get(SIGNED_CONTEXT_HEADER)
+            .and_then(|proof| proof.to_str().ok())
+            .ok_or_else(|| Status::unauthenticated("identity revocation context required"))?
+            .to_string();
+        let command =
+            revoke_identity_sessions_command(request.into_inner(), claims, signed_context);
         let kicked = self
             .user_handler
-            .revoke_identity_sessions(
-                &claims.app_id,
-                &input.user_id,
-                &input.session_ids,
-                input.cutoff_ms,
-                &claims.request_id,
-                &claims.actor_id,
-                &claims.kid,
-            )
+            .revoke_identity_sessions(command)
             .await
             .into_grpc()?;
         Ok(Response::new(

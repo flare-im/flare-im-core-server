@@ -20,15 +20,11 @@ use flare_im_server_runtime::grpc::middleware::signed_context::{
 };
 use tonic::{Request, Response, Status};
 
-use crate::domain::aggregate::capability::CapabilityError;
-use crate::domain::ports::realtime_delivery::{
-    ConversationAudience, RealtimePacket, RealtimePacketDelivery,
+use crate::application::commands::realtime::{
+    DeliverRealtime, MAX_WAKE_RECIPIENTS, RealtimeAudience,
 };
-
-/// Largest audience of one wake-up, users or conversation members.
-pub const MAX_WAKE_RECIPIENTS: usize = 1000;
-/// `PushCapability` takes at most this many users per call.
-const PUSH_BATCH: usize = 32;
+use crate::application::handlers::command::realtime::{RealtimeDeliveryHandler, RealtimeFailure};
+use crate::domain::aggregate::capability::CapabilityError;
 const MAX_NAME_BYTES: usize = 64;
 const MAX_PAYLOAD_BYTES: usize = 6 * 1024;
 const MAX_TTL_MS: u32 = 120_000;
@@ -39,22 +35,19 @@ const RESERVED_NAMESPACE: &str = "flare.";
 pub struct RealtimeGrpcServer {
     verifier: Option<SignedContextVerifier>,
     trusted: TrustedIntegrationPrincipals,
-    delivery: Option<Arc<dyn RealtimePacketDelivery>>,
-    audience: Option<Arc<dyn ConversationAudience>>,
+    realtime: Arc<RealtimeDeliveryHandler>,
 }
 
 impl RealtimeGrpcServer {
     pub fn new(
         verifier: Option<SignedContextVerifier>,
         trusted: TrustedIntegrationPrincipals,
-        delivery: Option<Arc<dyn RealtimePacketDelivery>>,
-        audience: Option<Arc<dyn ConversationAudience>>,
+        realtime: Arc<RealtimeDeliveryHandler>,
     ) -> Self {
         Self {
             verifier,
             trusted,
-            delivery,
-            audience,
+            realtime,
         }
     }
 
@@ -133,12 +126,21 @@ fn validate(request: &DeliverRealtimeRequest) -> Result<(), Status> {
     Ok(())
 }
 
-fn status(error: CapabilityError) -> Status {
-    match error {
-        CapabilityError::PolicyDenied(_) => {
+fn status(failure: RealtimeFailure) -> Status {
+    match failure {
+        RealtimeFailure::DeliveryMissing => {
+            Status::unavailable("realtime delivery path not configured")
+        }
+        RealtimeFailure::AudienceMissing => {
+            Status::unavailable("conversation reader for realtime not configured")
+        }
+        RealtimeFailure::TooManyMembers => Status::failed_precondition(
+            "conversation has more than 1000 members; wake it with a stored message",
+        ),
+        RealtimeFailure::Capability(CapabilityError::PolicyDenied(_)) => {
             Status::failed_precondition("conversation unavailable for realtime delivery")
         }
-        _ => Status::unavailable("realtime delivery unavailable"),
+        RealtimeFailure::Capability(_) => Status::unavailable("realtime delivery unavailable"),
     }
 }
 
@@ -151,51 +153,27 @@ impl RealtimeService for RealtimeGrpcServer {
         let (app_id, request_id) = self.authorize(&request)?;
         let body = request.into_inner();
         validate(&body)?;
-        let delivery = self
-            .delivery
-            .as_ref()
-            .ok_or_else(|| Status::unavailable("realtime delivery path not configured"))?;
-        let (conversation_id, user_ids) = match body.audience {
-            Some(Audience::Users(users)) => (String::new(), users.user_ids),
-            Some(Audience::ConversationId(conversation_id)) => {
-                let audience = self.audience.as_ref().ok_or_else(|| {
-                    Status::unavailable("conversation reader for realtime not configured")
-                })?;
-                let members = audience
-                    .active_members(&app_id, &conversation_id, &request_id, MAX_WAKE_RECIPIENTS)
-                    .await
-                    .map_err(status)?
-                    .ok_or_else(|| {
-                        Status::failed_precondition(
-                            "conversation has more than 1000 members; wake it with a stored message",
-                        )
-                    })?;
-                (conversation_id, members)
-            }
+        let audience = match body.audience {
+            Some(Audience::Users(users)) => RealtimeAudience::Users(users.user_ids),
+            Some(Audience::ConversationId(id)) => RealtimeAudience::Conversation(id),
             None => unreachable!("validated"),
         };
-        let delivery_id = uuid::Uuid::new_v4().to_string();
-        let expires_at_ms = chrono::Utc::now().timestamp_millis() + i64::from(body.ttl_ms);
-        // At most once: a failed batch is reported, the batches before it stay delivered.
-        for batch in user_ids.chunks(PUSH_BATCH) {
-            delivery
-                .deliver(&RealtimePacket {
-                    app_id: app_id.clone(),
-                    request_id: request_id.clone(),
-                    plugin_id: body.namespace.clone(),
-                    conversation_id: conversation_id.clone(),
-                    user_ids: batch.to_vec(),
-                    packet_type: body.packet_type.clone(),
-                    payload_json: body.payload.clone(),
-                    delivery_id: delivery_id.clone(),
-                    expires_at_ms,
-                })
-                .await
-                .map_err(status)?;
-        }
+        let delivered = self
+            .realtime
+            .deliver(DeliverRealtime {
+                app_id,
+                request_id,
+                namespace: body.namespace,
+                packet_type: body.packet_type,
+                payload: body.payload,
+                ttl_ms: body.ttl_ms,
+                audience,
+            })
+            .await
+            .map_err(status)?;
         Ok(Response::new(DeliverRealtimeResponse {
-            delivery_id,
-            recipient_count: user_ids.len() as u32,
+            delivery_id: delivered.delivery_id,
+            recipient_count: delivered.recipient_count as u32,
         }))
     }
 }
@@ -203,6 +181,9 @@ impl RealtimeService for RealtimeGrpcServer {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::domain::ports::realtime_delivery::{
+        ConversationAudience, RealtimePacket, RealtimePacketDelivery,
+    };
     use ed25519_dalek::SigningKey;
     use ed25519_dalek::pkcs8::{EncodePrivateKey, EncodePublicKey};
     use flare_grpc_proto::capability::RealtimeUsers;
@@ -258,8 +239,10 @@ mod tests {
         let server = RealtimeGrpcServer::new(
             Some(verifier),
             TrustedIntegrationPrincipals::parse("integration"),
-            Some(recorded.clone() as Arc<dyn RealtimePacketDelivery>),
-            Some(Arc::new(Members(members))),
+            Arc::new(RealtimeDeliveryHandler::new(
+                Some(recorded.clone() as Arc<dyn RealtimePacketDelivery>),
+                Some(Arc::new(Members(members))),
+            )),
         );
         (recorded, server, signer)
     }

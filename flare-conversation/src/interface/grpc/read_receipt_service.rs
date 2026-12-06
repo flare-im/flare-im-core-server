@@ -4,7 +4,7 @@
 use flare_grpc_proto::conversation::message_read_receipt_service_server::MessageReadReceiptService;
 use flare_grpc_proto::conversation::{
     GetMessageReadSummariesRequest, GetMessageReadSummariesResponse, ListMessageReadersRequest,
-    ListMessageReadersResponse, MessageReadSummary as ProtoMessageReadSummary, MessageReaderState,
+    ListMessageReadersResponse,
 };
 use flare_im_server_runtime::error::grpc::IntoGrpc;
 use flare_im_server_runtime::require_ctx_from_request;
@@ -13,16 +13,7 @@ use tonic::{Request, Response, Status};
 use super::ConversationGrpcHandler;
 use crate::application::handlers::ConversationAdapters;
 use crate::application::queries::{GetMessageReadSummariesQuery, ListMessageReadersQuery};
-use crate::domain::{ReadCounts, ReaderState};
-
-fn summary_to_proto(server_msg_id: String, counts: ReadCounts) -> ProtoMessageReadSummary {
-    ProtoMessageReadSummary {
-        server_msg_id,
-        read_count: counts.read_count,
-        unread_count: counts.unread_count,
-        total: counts.total,
-    }
-}
+use crate::domain::MessageReadSummary;
 
 #[tonic::async_trait]
 impl<A: ConversationAdapters> MessageReadReceiptService for ConversationGrpcHandler<A> {
@@ -31,27 +22,17 @@ impl<A: ConversationAdapters> MessageReadReceiptService for ConversationGrpcHand
         request: Request<GetMessageReadSummariesRequest>,
     ) -> Result<Response<GetMessageReadSummariesResponse>, Status> {
         let ctx = require_ctx_from_request(&request)?;
-        let req = request.into_inner();
-        let conversation_id = req.conversation_id.trim().to_string();
+        let query = GetMessageReadSummariesQuery::from(request.into_inner());
+        let conversation_id = query.conversation_id.clone();
         let answer = self
             .query_handler
-            .handle_get_message_read_summaries(
-                &ctx,
-                GetMessageReadSummariesQuery {
-                    conversation_id: conversation_id.clone(),
-                    server_msg_ids: req.server_msg_ids,
-                },
-            )
+            .handle_get_message_read_summaries(&ctx, query)
             .await
             .into_grpc()?;
         Ok(Response::new(GetMessageReadSummariesResponse {
             conversation_id,
             available: answer.available,
-            summaries: answer
-                .summaries
-                .into_iter()
-                .map(|summary| summary_to_proto(summary.server_msg_id, summary.counts))
-                .collect(),
+            summaries: answer.summaries.into_iter().map(Into::into).collect(),
         }))
     }
 
@@ -60,41 +41,22 @@ impl<A: ConversationAdapters> MessageReadReceiptService for ConversationGrpcHand
         request: Request<ListMessageReadersRequest>,
     ) -> Result<Response<ListMessageReadersResponse>, Status> {
         let ctx = require_ctx_from_request(&request)?;
-        let req = request.into_inner();
-        let state = match MessageReaderState::try_from(req.state) {
-            Ok(MessageReaderState::Read) => ReaderState::Read,
-            Ok(MessageReaderState::Unread) => ReaderState::Unread,
-            _ => {
-                return Err(Status::invalid_argument(
-                    "state must be MESSAGE_READER_STATE_READ or MESSAGE_READER_STATE_UNREAD",
-                ));
-            }
-        };
-        let conversation_id = req.conversation_id.trim().to_string();
-        let server_msg_id = req.server_msg_id.trim().to_string();
-        let mut page = self
+        let query = ListMessageReadersQuery::try_from(request.into_inner())?;
+        let conversation_id = query.conversation_id.clone();
+        let server_msg_id = query.server_msg_id.clone();
+        let page = self
             .query_handler
-            .handle_list_message_readers(
-                &ctx,
-                ListMessageReadersQuery {
-                    conversation_id: conversation_id.clone(),
-                    server_msg_id: server_msg_id.clone(),
-                    state,
-                    cursor: req.cursor,
-                    limit: req.limit,
-                },
-            )
+            .handle_list_message_readers(&ctx, query)
             .await
             .into_grpc()?;
-        if !self.can_disclose_roster(&ctx, &conversation_id).await? {
-            page.user_ids.clear();
-            page.next_cursor.clear();
-            page.has_more = false;
-        }
         Ok(Response::new(ListMessageReadersResponse {
-            summary: page
-                .counts
-                .map(|counts| summary_to_proto(server_msg_id.clone(), counts)),
+            summary: page.counts.map(|counts| {
+                MessageReadSummary {
+                    server_msg_id: server_msg_id.clone(),
+                    counts,
+                }
+                .into()
+            }),
             conversation_id,
             server_msg_id,
             available: page.available,

@@ -3,70 +3,44 @@ use std::sync::Arc;
 
 use flare_grpc_proto::capability::capability_admin_service_server::CapabilityAdminService;
 use flare_grpc_proto::capability::*;
-use flare_im_core_capability_core::ports::StaffCapabilitySwitch;
 use flare_im_core_contracts::domain::app::AppStatus;
 use flare_im_core_service_kit::audit_effects::{durable::StaffAudit, target::AuditTarget};
 use flare_im_core_service_kit::staff_context::management_app_staff;
 use flare_im_server_runtime::auth::management::permission::{
     APP_READ, CAPABILITIES_READ, CAPABILITIES_WRITE, PLUGINS_READ,
 };
-use flare_im_server_runtime::error::{ErrorCode, grpc::IntoGrpc};
+use flare_im_server_runtime::error::ErrorCode;
 use flare_im_server_runtime_gateway::errors::GatewayError;
 use tonic::{Code, Request, Response, Status};
 
-use crate::application::handlers::command::plugin_route_book::PluginRouteBook;
-use crate::application::queries::{
-    app_capability_switches, app_runtime, list_registered_capabilities,
+use crate::application::handlers::command::capability_switch::{
+    AppCapabilitySwitchHandler, SetAppCapabilitySwitch,
 };
+use crate::application::handlers::query::app_admin::{AppAdminQueryHandler, AppRuntimeError};
+use crate::application::queries::list_registered_capabilities;
 use crate::domain::aggregate::AppRuntimeView;
-use crate::domain::ports::capability::CapabilityPolicyBackend;
 use crate::domain::read_repo::AppRuntimeReader;
-use crate::infrastructure::postgres_write::capability_audit::PostgresCapabilityAuditLog;
-use crate::interface::grpc::CapabilityInvocationMetrics;
 use crate::interface::grpc::shared::grpc_context::capability_error_to_status;
 
 pub struct CapabilityAdminGrpcServer<R: AppRuntimeReader + 'static> {
-    policy: Arc<dyn CapabilityPolicyBackend>,
-    runtime: Option<Arc<R>>,
-    plugins: Arc<PluginRouteBook>,
-    metrics: Option<Arc<CapabilityInvocationMetrics>>,
-    audit: Option<Arc<PostgresCapabilityAuditLog>>,
+    queries: Arc<AppAdminQueryHandler<R>>,
+    switches: Arc<AppCapabilitySwitchHandler>,
 }
 
 impl<R: AppRuntimeReader + 'static> CapabilityAdminGrpcServer<R> {
     pub fn new(
-        policy: Arc<dyn CapabilityPolicyBackend>,
-        runtime: Option<Arc<R>>,
-        plugins: Arc<PluginRouteBook>,
+        queries: Arc<AppAdminQueryHandler<R>>,
+        switches: Arc<AppCapabilitySwitchHandler>,
     ) -> Self {
-        Self {
-            policy,
-            runtime,
-            plugins,
-            metrics: None,
-            audit: None,
-        }
-    }
-
-    pub(crate) fn with_switch_observation(
-        mut self,
-        metrics: Arc<CapabilityInvocationMetrics>,
-        audit: Option<Arc<PostgresCapabilityAuditLog>>,
-    ) -> Self {
-        self.metrics = Some(metrics);
-        self.audit = audit;
-        self
+        Self { queries, switches }
     }
 }
 
 impl<R: AppRuntimeReader + 'static> Clone for CapabilityAdminGrpcServer<R> {
     fn clone(&self) -> Self {
         Self {
-            policy: self.policy.clone(),
-            runtime: self.runtime.clone(),
-            plugins: self.plugins.clone(),
-            metrics: self.metrics.clone(),
-            audit: self.audit.clone(),
+            queries: self.queries.clone(),
+            switches: self.switches.clone(),
         }
     }
 }
@@ -115,7 +89,9 @@ impl<R: AppRuntimeReader + 'static> CapabilityAdminService for CapabilityAdminGr
         request: Request<ListAppCapabilitySwitchesRequest>,
     ) -> Result<Response<AppCapabilityStates>, Status> {
         let staff = management_app_staff(&request, CAPABILITIES_READ)?;
-        let mut switches: Vec<_> = app_capability_switches(self.policy.as_ref(), &staff.app_id)
+        let mut switches: Vec<_> = self
+            .queries
+            .capability_switches(&staff.app_id)
             .await
             .map_err(capability_error_to_status)?
             .into_iter()
@@ -137,12 +113,16 @@ impl<R: AppRuntimeReader + 'static> CapabilityAdminService for CapabilityAdminGr
         request: Request<GetAppRuntimeRequest>,
     ) -> Result<Response<AdminAppRuntime>, Status> {
         let staff = management_app_staff(&request, APP_READ)?;
-        let reader = self.runtime.as_ref().ok_or_else(|| {
-            Status::failed_precondition("application projection store not configured")
-        })?;
-        let view = app_runtime(reader.as_ref(), &staff.app_id)
+        let view = self
+            .queries
+            .app_runtime(&staff.app_id)
             .await
-            .into_grpc()?;
+            .map_err(|error| match error {
+                AppRuntimeError::Unconfigured => {
+                    Status::failed_precondition("application projection store not configured")
+                }
+                AppRuntimeError::Store(error) => Status::from(error),
+            })?;
         Ok(Response::new(runtime_response(staff.app_id, view)))
     }
 
@@ -180,8 +160,8 @@ impl<R: AppRuntimeReader + 'static> CapabilityAdminService for CapabilityAdminGr
             .as_deref()
             .unwrap_or_default();
         let mut plugins: Vec<_> = self
-            .plugins
-            .instances(&staff.app_id, filter)
+            .queries
+            .plugins(&staff.app_id, filter)
             .await
             .map_err(|_| Status::unavailable("plugin authorization unavailable"))?
             .into_iter()
@@ -233,15 +213,15 @@ impl<R: AppRuntimeReader + 'static> CapabilityAdminService for CapabilityAdminGr
             target = %AuditTarget::id(capability_id).as_str(), audit_reason = %reason, idempotency_key = %key,
             "admin command accepted"
         );
-        let applied = self
-            .policy
-            .set_staff_capability(StaffCapabilitySwitch {
-                app: &staff.app_id,
-                employee: &staff.actor_id,
-                key,
-                reason,
-                capability: capability_id,
+        self.switches
+            .set(&SetAppCapabilitySwitch {
+                app_id: staff.app_id.clone(),
+                actor_id: staff.actor_id.clone(),
+                idempotency_key: key.to_owned(),
+                reason: reason.to_owned(),
+                capability_id: capability_id.to_owned(),
                 enabled,
+                trace_id: staff.trace_id.clone(),
             })
             .staff_audit(&staff.ctx, "flare-capability")
             .await
@@ -256,24 +236,6 @@ impl<R: AppRuntimeReader + 'static> CapabilityAdminService for CapabilityAdminGr
                     error.into()
                 }
             })?;
-        if applied {
-            if let Some(metrics) = &self.metrics {
-                metrics.record_app_switch();
-            }
-            if let Some(audit) = &self.audit {
-                audit
-                    .record_policy_event(
-                        "app_switch",
-                        &staff.app_id,
-                        Some(&staff.actor_id),
-                        None,
-                        Some(capability_id),
-                        serde_json::json!({ "enabled": enabled }),
-                        staff.trace_id.as_deref(),
-                    )
-                    .await;
-            }
-        }
         Ok(Response::new(AdminCapabilitySwitchResult {
             app_id: staff.app_id,
             capability_id: capability_id.to_owned(),
@@ -300,6 +262,7 @@ mod tests {
     use tonic::Code;
 
     use super::*;
+    use crate::application::handlers::command::plugin_route_book::PluginRouteBook;
     use crate::infrastructure::adapters::capability::InMemoryCapabilityGrants;
 
     #[derive(Default)]
@@ -364,9 +327,12 @@ mod tests {
             .insert("app-b".to_string(), view("app-b", AppStatus::Suspended, 9));
         let _ = with_key;
         CapabilityAdminGrpcServer::new(
-            policy,
-            with_db.then(|| Arc::new(runtime)),
-            Arc::new(PluginRouteBook::default()),
+            Arc::new(AppAdminQueryHandler::new(
+                policy.clone(),
+                with_db.then(|| Arc::new(runtime)),
+                Arc::new(PluginRouteBook::default()),
+            )),
+            Arc::new(AppCapabilitySwitchHandler::new(policy, None, None)),
         )
     }
 

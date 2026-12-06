@@ -15,7 +15,6 @@ use flare_im_server_runtime::error::grpc::IntoGrpc;
 use flare_proto::common::ConversationDetail;
 use tonic::{Request, Response, Status};
 
-use super::shared::{domain_to_conversation_detail, participant_domain_to_proto};
 use crate::application::ConversationAdminQueryHandler;
 use crate::domain::AdminConversation;
 use crate::domain::read_repo::ConversationAdminRepository;
@@ -46,7 +45,7 @@ fn admin_detail(admin: AdminConversation) -> ConversationDetail {
         announcement_updated_at: None,
         announcement_updated_by: String::new(),
         policy: None,
-        ..domain_to_conversation_detail(admin.conversation)
+        ..ConversationDetail::from(admin.conversation)
     }
 }
 
@@ -138,11 +137,7 @@ impl<R: ConversationAdminRepository + 'static> ConversationAdminService
             .into_grpc()?;
         Ok(Response::new(AdminListParticipantsResponse {
             conversation_id: page.conversation_id,
-            participants: page
-                .participants
-                .into_iter()
-                .map(participant_domain_to_proto)
-                .collect(),
+            participants: page.participants.into_iter().map(Into::into).collect(),
             next_cursor: page.next_cursor.unwrap_or_default(),
             has_more: page.has_more,
             member_count: page.member_count,

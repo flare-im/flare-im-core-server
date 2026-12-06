@@ -2,6 +2,7 @@
 
 pub mod capability;
 pub mod capability_runtime_config;
+pub mod hook_probe;
 pub mod plugin_card_ingest;
 pub mod plugin_config_cipher_aes;
 pub mod plugin_event_grpc;

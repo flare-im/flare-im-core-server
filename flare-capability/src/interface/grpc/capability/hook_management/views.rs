@@ -1,23 +1,26 @@
-//! Convert the owning Hook service's results to the management contract.
+//! Hook 管理契约与应用层命令、查询、结果之间的转换。
 use std::collections::HashMap;
+use std::time::SystemTime;
 
 use flare_grpc_proto::capability::*;
+use flare_im_core_hooks::hooks::HookPointDescriptor;
 use flare_im_server_runtime_gateway::errors::GatewayError;
-use flare_proto::common::{Pagination, TimeRange};
 use tonic::{Code, Status};
+
+use crate::application::commands::hook_config::HookCommandOutcome;
+use crate::application::queries::hook_config::HookConfigPage;
+use crate::domain::aggregate::{
+    DeploymentHookSummary, HookConfigItem, HookDeploymentProfile, HookExecutionStatistics,
+    HookSelectorConfig, HookTransportConfig, HookTransportRequest, StoredHookConfig,
+    StoredHookExecution,
+};
+use crate::domain::ports::hook_probe::HookProbeReport;
 
 const DEFAULT_HOOK_PAGE: i32 = 100;
 const MAX_HOOK_PAGE: i32 = 1000;
-const SECRET_CONFIGURED_KEY: &str = "signing_secret_configured";
 
 fn invalid(code: &'static str, message: &str) -> Status {
     GatewayError::rpc_status(Code::InvalidArgument, code, message)
-}
-
-fn timestamp_ms(ts: &prost_types::Timestamp) -> i64 {
-    ts.seconds
-        .saturating_mul(1000)
-        .saturating_add(i64::from(ts.nanos) / 1_000_000)
 }
 
 pub fn hook_page_limit(requested: Option<i32>) -> Result<i32, Status> {
@@ -31,9 +34,31 @@ pub fn hook_page_limit(requested: Option<i32>) -> Result<i32, Status> {
     }
 }
 
-pub(super) fn transport_from_http(transport: HookTransportInput) -> HookTransport {
-    HookTransport {
-        r#type: transport.r#type,
+pub fn check_time_range(start: Option<i64>, end: Option<i64>) -> Result<(), Status> {
+    if let (Some(start), Some(end)) = (start, end)
+        && end < start
+    {
+        return Err(invalid(
+            "ADMIN_HOOK_TIME_RANGE_INVALID",
+            "end_time must not be earlier than start_time",
+        ));
+    }
+    Ok(())
+}
+
+pub fn require_probe_target(request: &ProbeManagedHookRequest) -> Result<(), Status> {
+    if request.hook_id.is_empty() && request.transport.is_none() {
+        return Err(invalid(
+            "ADMIN_HOOK_TARGET_REQUIRED",
+            "hook_id or transport is required",
+        ));
+    }
+    Ok(())
+}
+
+pub(super) fn transport_request(transport: HookTransportInput) -> HookTransportRequest {
+    HookTransportRequest {
+        kind: transport.r#type,
         service_name: transport.service_name,
         endpoint: transport.endpoint,
         registry_type: transport.registry_type,
@@ -46,89 +71,154 @@ pub(super) fn transport_from_http(transport: HookTransportInput) -> HookTranspor
     }
 }
 
-fn transport_to_http(transport: HookTransport) -> HookTransportView {
-    let secret_configured = transport
-        .metadata
-        .get(SECRET_CONFIGURED_KEY)
-        .is_some_and(|value| value == "true");
-    HookTransportView {
-        r#type: transport.r#type,
-        service_name: transport.service_name,
-        endpoint: transport.endpoint,
-        registry_type: transport.registry_type,
-        namespace: transport.namespace,
-        load_balance: transport.load_balance,
-        secret_configured: Some(secret_configured),
-        headers: HashMap::new(),
-        timeout_ms: transport.timeout_ms,
-        metadata: HashMap::new(),
-    }
-}
-
-fn selector_to_http(selector: HookSelector) -> HookScopeSelector {
-    HookScopeSelector {
+pub(super) fn selector_config(selector: HookScopeSelector) -> HookSelectorConfig {
+    HookSelectorConfig {
         apps: selector.apps,
         conversation_types: selector.conversation_types,
         message_types: selector.message_types,
     }
 }
 
-pub fn hook_http(config: HookConfig) -> ManagedHook {
+fn selector_view(selector: &HookSelectorConfig) -> HookScopeSelector {
+    HookScopeSelector {
+        apps: selector.apps.clone(),
+        conversation_types: selector.conversation_types.clone(),
+        message_types: selector.message_types.clone(),
+    }
+}
+
+/// 只写不读：签名密钥、自定义头与 gRPC metadata 的取值都不读回，只说明密钥是否已设置。
+fn transport_view(transport: &HookTransportConfig, timeout_ms: u64) -> HookTransportView {
+    let timeout_ms = timeout_ms as i32;
+    match transport {
+        HookTransportConfig::Grpc {
+            endpoint,
+            service_name,
+            registry_type,
+            namespace,
+            load_balance,
+            ..
+        } => HookTransportView {
+            r#type: "grpc".to_string(),
+            service_name: service_name.clone().unwrap_or_default(),
+            endpoint: endpoint.clone().unwrap_or_default(),
+            registry_type: registry_type.clone().unwrap_or_default(),
+            namespace: namespace.clone().unwrap_or_default(),
+            load_balance: load_balance
+                .as_ref()
+                .map(|lb| format!("{lb:?}"))
+                .unwrap_or_default(),
+            secret_configured: Some(false),
+            headers: HashMap::new(),
+            timeout_ms,
+            metadata: HashMap::new(),
+        },
+        HookTransportConfig::Webhook { endpoint, .. } => HookTransportView {
+            r#type: "webhook".to_string(),
+            service_name: String::new(),
+            endpoint: endpoint.clone(),
+            registry_type: String::new(),
+            namespace: String::new(),
+            load_balance: String::new(),
+            secret_configured: Some(transport.secret_configured()),
+            headers: HashMap::new(),
+            timeout_ms,
+            metadata: HashMap::new(),
+        },
+    }
+}
+
+fn hook_view(
+    hook_id: String,
+    app_id: String,
+    hook_type: String,
+    item: &HookConfigItem,
+) -> ManagedHook {
+    let now = chrono::Utc::now().timestamp_millis();
     ManagedHook {
-        hook_id: config.hook_id,
-        name: config.name,
-        hook_type: config.hook_type,
-        app_id: config.app_id,
-        order: config.order,
-        required: Some(config.required),
-        enabled: Some(config.enabled),
-        transport: config.transport.map(transport_to_http),
-        selector: config.selector.map(selector_to_http),
-        created_at: config.created_at.as_ref().map(timestamp_ms),
-        updated_at: config.updated_at.as_ref().map(timestamp_ms),
+        hook_id,
+        name: item.name.clone(),
+        hook_type,
+        app_id,
+        order: item.order,
+        required: Some(item.require_success),
+        enabled: Some(item.enabled),
+        transport: Some(transport_view(&item.transport, item.timeout_ms)),
+        selector: Some(selector_view(&item.selector)),
+        created_at: Some(now),
+        updated_at: Some(now),
     }
 }
 
-pub fn build_test_request(
-    request: ProbeManagedHookRequest,
-) -> Result<TestHookConfigRequest, Status> {
-    if request.hook_id.is_empty() && request.transport.is_none() {
-        return Err(invalid(
-            "ADMIN_HOOK_TARGET_REQUIRED",
-            "hook_id or transport is required",
-        ));
-    }
-    Ok(TestHookConfigRequest {
-        hook_id: request.hook_id,
-        hook_type: request.hook_type,
-        transport: request.transport.map(transport_from_http),
-    })
+pub fn hook_http(stored: StoredHookConfig) -> ManagedHook {
+    hook_view(
+        stored.id.to_string(),
+        stored.app_id.unwrap_or_default(),
+        stored.hook_type,
+        &stored.item,
+    )
 }
 
-pub fn test_http(response: TestHookConfigResponse) -> ManagedHookProbeResult {
+/// 命令结果编码成幂等回执；重放时入口按操作的应答类型解码。
+pub(super) fn encode_receipt(outcome: &HookCommandOutcome) -> Vec<u8> {
+    use prost::Message as _;
+    match outcome {
+        HookCommandOutcome::Saved {
+            id,
+            app_id,
+            hook_type,
+            item,
+        } => ManagedHookDetail {
+            hook: Some(hook_view(
+                id.to_string(),
+                app_id.clone(),
+                hook_type.clone(),
+                item,
+            )),
+        }
+        .encode_to_vec(),
+        HookCommandOutcome::Deleted { hook_id, deleted } => DeleteManagedHookResult {
+            hook_id: hook_id.clone(),
+            deleted: Some(*deleted),
+        }
+        .encode_to_vec(),
+        HookCommandOutcome::StatusSet {
+            hook_id,
+            enabled,
+            updated,
+        } => ManagedHookStatus {
+            hook_id: hook_id.clone(),
+            enabled: Some(*enabled),
+            updated: Some(*updated),
+        }
+        .encode_to_vec(),
+    }
+}
+
+pub fn test_http(report: HookProbeReport) -> ManagedHookProbeResult {
     ManagedHookProbeResult {
-        outcome: response.outcome,
-        latency_ms: response.latency_ms,
-        code: response.code,
+        outcome: report.outcome,
+        latency_ms: report.latency_ms,
+        code: report.code,
     }
 }
 
-fn point_http(point: HookPointEntry) -> ManagedHookPoint {
-    ManagedHookPoint {
-        id: point.id,
-        hook_type: point.hook_type,
-        summary: point.summary,
-    }
-}
-
-pub fn points_http(response: ListHookPointsResponse) -> ManagedHookPoints {
+pub fn points_http(points: &[HookPointDescriptor]) -> ManagedHookPoints {
     ManagedHookPoints {
-        points: response.points.into_iter().map(point_http).collect(),
+        points: points
+            .iter()
+            .map(|point| ManagedHookPoint {
+                id: point.id.to_string(),
+                hook_type: point.hook_type.to_string(),
+                summary: point.summary.to_string(),
+            })
+            .collect(),
     }
 }
 
-fn deployment_hook_http(hook: DeploymentHook) -> DeploymentHookView {
+fn deployment_hook_http(hook: DeploymentHookSummary) -> DeploymentHookView {
     DeploymentHookView {
+        selector: Some(selector_view(&hook.selector)),
         name: hook.name,
         hook_type: hook.hook_type,
         description: hook.description,
@@ -138,96 +228,42 @@ fn deployment_hook_http(hook: DeploymentHook) -> DeploymentHookView {
         timeout_ms: hook.timeout_ms,
         target_type: hook.target_type,
         target_endpoint: hook.target_endpoint,
-        selector: hook.selector.map(selector_to_http),
     }
 }
 
-fn profile_http(profile: HookProfile) -> ManagedHookProfile {
-    ManagedHookProfile {
-        service: profile.service,
-        source: profile.source,
-        instance_id: profile.instance_id,
-        loaded_at: profile.loaded_at.as_ref().map(timestamp_ms),
-        hooks: profile
-            .hooks
+pub fn profiles_http(profiles: Vec<HookDeploymentProfile>) -> ManagedHookProfiles {
+    ManagedHookProfiles {
+        profiles: profiles
             .into_iter()
-            .map(deployment_hook_http)
+            .map(|profile| ManagedHookProfile {
+                service: profile.service,
+                source: profile.source,
+                instance_id: profile.instance_id,
+                loaded_at: Some(profile.loaded_at_ms),
+                hooks: profile
+                    .hooks
+                    .into_iter()
+                    .map(deployment_hook_http)
+                    .collect(),
+            })
             .collect(),
     }
 }
 
-pub fn profiles_http(response: ListHookProfilesResponse) -> ManagedHookProfiles {
-    ManagedHookProfiles {
-        profiles: response.profiles.into_iter().map(profile_http).collect(),
-    }
-}
-
-pub fn build_list_request(
-    app_id: &str,
-    query: &ListManagedHooksRequest,
-) -> Result<(ListHookConfigsRequest, i32), Status> {
-    let limit = hook_page_limit(query.limit)?;
-    Ok((
-        ListHookConfigsRequest {
-            app_id: app_id.to_string(),
-            hook_type: query.hook_type.clone().unwrap_or_default(),
-            enabled_only: query.enabled_only.unwrap_or(false),
-            pagination: Some(Pagination {
-                limit,
-                ..Default::default()
-            }),
-        },
-        limit,
-    ))
-}
-
-pub fn hooks_page_http(response: ListHookConfigsResponse, limit: i32) -> ManagedHooksPage {
-    let (has_more, total) = response
-        .pagination
-        .as_ref()
-        .map(|pagination| (pagination.has_more, pagination.total_size))
-        .unwrap_or((
-            false,
-            i64::try_from(response.configs.len()).unwrap_or(i64::MAX),
-        ));
+pub fn hooks_page_http(page: HookConfigPage, limit: i32) -> ManagedHooksPage {
     ManagedHooksPage {
-        hooks: response.configs.into_iter().map(hook_http).collect(),
+        hooks: page.configs.into_iter().map(hook_http).collect(),
         limit,
-        has_more: Some(has_more),
-        total,
+        has_more: Some(page.has_more),
+        total: page.total,
     }
 }
 
-fn time_range(start: Option<i64>, end: Option<i64>) -> Result<Option<TimeRange>, Status> {
-    if let (Some(start), Some(end)) = (start, end)
-        && end < start
-    {
-        return Err(invalid(
-            "ADMIN_HOOK_TIME_RANGE_INVALID",
-            "end_time must not be earlier than start_time",
-        ));
-    }
-    Ok((start.is_some() || end.is_some()).then_some(TimeRange {
-        start_time: start,
-        end_time: end,
-    }))
-}
-
-pub fn build_statistics_request(
-    hook_id: &str,
-    query: &GetManagedHookStatisticsRequest,
-) -> Result<GetHookStatisticsRequest, Status> {
-    Ok(GetHookStatisticsRequest {
-        hook_id: hook_id.to_string(),
-        time_range: time_range(query.start_time, query.end_time)?,
-    })
-}
-
+/// 计数按采样权重估计；Hook 没有限流，限流次数为 0。
 pub fn statistics_http(
     hook_id: String,
-    statistics: Option<HookStatistics>,
+    statistics: HookExecutionStatistics,
 ) -> ManagedHookStatistics {
-    let statistics = statistics.unwrap_or_default();
     ManagedHookStatistics {
         hook_id,
         total_executions: statistics.total_executions,
@@ -235,62 +271,106 @@ pub fn statistics_http(
         failure_count: statistics.failure_count,
         avg_latency_ms: statistics.avg_latency_ms,
         p99_latency_ms: statistics.p99_latency_ms,
-        rate_limit_count: statistics.rate_limit_count,
-        circuit_break_count: statistics.circuit_break_count,
+        rate_limit_count: 0,
+        circuit_break_count: statistics.circuit_open_count,
         error_count_by_code: statistics.error_count_by_code,
     }
 }
 
-pub fn build_executions_request(
-    hook_id: &str,
-    query: &ListManagedHookExecutionsRequest,
-) -> Result<(QueryHookExecutionsRequest, i32), Status> {
-    let limit = hook_page_limit(query.limit)?;
-    Ok((
-        QueryHookExecutionsRequest {
-            hook_id: hook_id.to_string(),
-            message_id: query.message_id.clone().unwrap_or_default(),
-            success_only: query.success_only.unwrap_or(false),
-            time_range: time_range(query.start_time, query.end_time)?,
-            pagination: Some(Pagination {
-                limit,
-                ..Default::default()
-            }),
-        },
-        limit,
-    ))
-}
-
-fn execution_http(execution: HookExecution) -> ManagedHookExecution {
+/// `hook_id` 回请求里的写法。
+fn execution_http(hook_id: &str, execution: StoredHookExecution) -> ManagedHookExecution {
+    let executed_at = execution
+        .executed_at
+        .duration_since(SystemTime::UNIX_EPOCH)
+        .unwrap_or_default();
     ManagedHookExecution {
         execution_id: execution.execution_id,
-        hook_id: execution.hook_id,
-        message_id: execution.message_id,
+        hook_id: hook_id.to_string(),
+        message_id: execution.message_id.unwrap_or_default(),
         success: Some(execution.success),
-        latency_ms: execution.latency_ms,
-        error_code: execution.error_code,
-        error_message: execution.error_message,
-        executed_at: execution.executed_at.as_ref().map(timestamp_ms),
+        latency_ms: execution.latency_ms.unwrap_or_default(),
+        error_code: execution.error_code.unwrap_or_default(),
+        error_message: execution.error_message.unwrap_or_default(),
+        executed_at: Some(i64::try_from(executed_at.as_millis()).unwrap_or(i64::MAX)),
     }
 }
 
 pub fn executions_page_http(
     hook_id: String,
-    response: QueryHookExecutionsResponse,
+    executions: Vec<StoredHookExecution>,
+    has_more: bool,
     limit: i32,
 ) -> ManagedHookExecutionsPage {
-    let has_more = response
-        .pagination
-        .as_ref()
-        .is_some_and(|pagination| pagination.has_more);
     ManagedHookExecutionsPage {
-        hook_id,
-        executions: response
-            .executions
+        executions: executions
             .into_iter()
-            .map(execution_http)
+            .map(|execution| execution_http(&hook_id, execution))
             .collect(),
+        hook_id,
         limit,
         has_more: Some(has_more),
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use prost::Message as _;
+
+    const SECRET: &str = "w12w-never-read-back";
+    const HEADER_VALUE: &str = "Bearer w13h-header-never-read-back";
+    const METADATA_VALUE: &str = "w13h-metadata-never-read-back";
+
+    fn item(transport: HookTransportConfig) -> HookConfigItem {
+        HookConfigItem {
+            name: "wh".into(),
+            description: None,
+            enabled: true,
+            order: 900,
+            timeout_ms: 5_000,
+            require_success: true,
+            selector: HookSelectorConfig::default(),
+            transport,
+            metadata: HashMap::new(),
+        }
+    }
+
+    /// 读回的配置不带签名密钥、自定义头与 gRPC metadata 的取值（W11-S1 F5、W13H）：应答编码后的
+    /// 字节里也找不到它们，只说明密钥已设置。
+    #[test]
+    fn write_only_values_are_never_read_back() {
+        let webhook = |secret: Option<&str>| {
+            item(HookTransportConfig::Webhook {
+                endpoint: "http://127.0.0.1:9/hook".into(),
+                secret: secret.map(str::to_string),
+                headers: HashMap::from([("Authorization".into(), HEADER_VALUE.into())]),
+            })
+        };
+        let grpc = item(HookTransportConfig::Grpc {
+            endpoint: Some("http://127.0.0.1:9".into()),
+            service_name: None,
+            registry_type: None,
+            namespace: None,
+            load_balance: None,
+            metadata: HashMap::from([("x-api-key".into(), METADATA_VALUE.into())]),
+        });
+        for (item, configured) in [
+            (webhook(Some(SECRET)), true),
+            (webhook(None), false),
+            (grpc, false),
+        ] {
+            let view = hook_view("7".into(), "app-a".into(), "pre_send".into(), &item);
+            let transport = view.transport.as_ref().unwrap();
+            assert_eq!(transport.secret_configured, Some(configured));
+            let bytes = view.encode_to_vec();
+            for value in [SECRET, HEADER_VALUE, METADATA_VALUE] {
+                assert!(
+                    !bytes
+                        .windows(value.len())
+                        .any(|window| window == value.as_bytes()),
+                    "a write-only value is read back"
+                );
+            }
+        }
     }
 }

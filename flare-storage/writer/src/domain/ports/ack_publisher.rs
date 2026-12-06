@@ -6,11 +6,13 @@
 //!
 //! 典型实现：MQ（如 MqAckPublisher），消费端为网关或推送服务。
 
+use std::future::Future;
+
 use flare_im_core_contracts::Ctx;
 use flare_im_server_runtime::error::Result;
 
 use crate::domain::events::AckEvent;
 
 pub trait AckPublisher: Send + Sync {
-    async fn publish(&self, ctx: &Ctx, event: AckEvent<'_>) -> Result<()>;
+    fn publish(&self, ctx: &Ctx, event: AckEvent<'_>) -> impl Future<Output = Result<()>> + Send;
 }

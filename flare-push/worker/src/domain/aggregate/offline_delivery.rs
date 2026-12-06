@@ -9,6 +9,13 @@ pub fn task_disposition(envelope: &PushTask) -> Option<PushDisposition> {
     Some(envelope.disposition).filter(|disposition| *disposition != PushDisposition::Unspecified)
 }
 
+/// A task whose positive `expire_at` (ms) has passed at `now_ms`; such a task is terminal.
+pub fn is_expired(envelope: &PushTask, now_ms: i64) -> bool {
+    envelope
+        .expire_at
+        .is_some_and(|expire_at| expire_at > 0 && now_ms >= expire_at)
+}
+
 /// An offline task targets exactly one device and says what the notification must do there.
 /// A task missing either is rejected with a terminal error: falling back to "every device of
 /// the user, ringing" is precisely the behaviour per-device planning exists to remove.

@@ -2,6 +2,7 @@
 
 mod conversation_head;
 mod event;
+pub mod group_notice;
 mod message;
 pub mod plugin_card;
 mod storage_dtos;

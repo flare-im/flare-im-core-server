@@ -1,5 +1,6 @@
 //! 出站端口（防腐层）：由 `infrastructure` 实现，对接 Conversation / Storage Reader 等。
-#![allow(async_fn_in_trait)] // 内部端口，由具体类型实现并 `Send`；与仓库 Rust 2024 异步 trait 风格一致。
+
+use std::future::Future;
 
 use flare_im_core_contracts::Ctx;
 use flare_im_server_runtime::error::FlareError;
@@ -65,54 +66,57 @@ pub struct EnsureConversation {
 /// 会话域在同步编排中需要的**原子**能力（经 gRPC：`ConversationReadService` + `ConversationManageService::UpdateCursor`）。
 /// 消息按 seq 拉取、事件流等由 `StorageReadPort` / `ConversationEventReadPort` 承担，不经会话聚合 RPC。
 pub trait ConversationSyncPort: Send + Sync {
-    async fn conversation_bootstrap(
+    fn conversation_bootstrap(
         &self,
         ctx: &Ctx,
         scope: BootstrapScope,
-    ) -> Result<ConversationBootstrap, FlareError>;
+    ) -> impl Future<Output = Result<ConversationBootstrap, FlareError>> + Send;
 
-    async fn update_sync_cursor(&self, ctx: &Ctx, advance: CursorAdvance)
-    -> Result<(), FlareError>;
+    fn update_sync_cursor(
+        &self,
+        ctx: &Ctx,
+        advance: CursorAdvance,
+    ) -> impl Future<Output = Result<(), FlareError>> + Send;
 
-    async fn conversation_detail(
+    fn conversation_detail(
         &self,
         ctx: &Ctx,
         conversation_id: &str,
-    ) -> Result<Option<ConversationDetailPayload>, FlareError>;
+    ) -> impl Future<Output = Result<Option<ConversationDetailPayload>, FlareError>> + Send;
 
-    async fn list_conversation_participants(
+    fn list_conversation_participants(
         &self,
         ctx: &Ctx,
         query: ParticipantPageQuery,
-    ) -> Result<ParticipantPage, FlareError>;
+    ) -> impl Future<Output = Result<ParticipantPage, FlareError>> + Send;
 
-    async fn update_conversation_user_settings(
+    fn update_conversation_user_settings(
         &self,
         ctx: &Ctx,
         patch: UserSettingsPatch,
-    ) -> Result<Option<ConversationUserSettings>, FlareError>;
+    ) -> impl Future<Output = Result<Option<ConversationUserSettings>, FlareError>> + Send;
 
     /// 显式建群：服务端按请求(含 attributes["conversation_id"])创建/确保会话存在(幂等)。
-    async fn create_conversation(
+    fn create_conversation(
         &self,
         ctx: &Ctx,
         conversation: EnsureConversation,
-    ) -> Result<(), FlareError>;
+    ) -> impl Future<Output = Result<(), FlareError>> + Send;
 
     /// 调用者本人的用户级通知设置（会话服务的 `UserNotificationSettingsService`）。
     /// 同步编排不解释通知设置：返回编码好的客户端设置记录（不透明载荷）。
-    async fn get_user_notification_settings(
+    fn get_user_notification_settings(
         &self,
         ctx: &Ctx,
-    ) -> Result<Option<Vec<u8>>, FlareError>;
+    ) -> impl Future<Output = Result<Option<Vec<u8>>, FlareError>> + Send;
 
     /// 部分更新调用者本人的用户级通知设置：`patch` 是客户端发来的编码好的补丁，原样转给会话服务，
     /// 返回更新后的编码好的设置记录。
-    async fn update_user_notification_settings(
+    fn update_user_notification_settings(
         &self,
         ctx: &Ctx,
         patch: Vec<u8>,
-    ) -> Result<Option<Vec<u8>>, FlareError>;
+    ) -> impl Future<Output = Result<Option<Vec<u8>>, FlareError>> + Send;
 }
 
 /// 存储读侧返回的会话最新消息水位（`messages` 表，按 `seq` 最大的一行）
@@ -124,7 +128,7 @@ pub struct StorageConversationMessageHead {
 
 /// 存储读侧：按 seq 拉消息页 + 会话消息水位。
 pub trait StorageReadPort: Send + Sync {
-    async fn query_messages_by_seq(
+    fn query_messages_by_seq(
         &self,
         ctx: &Ctx,
         conversation_id: &str,
@@ -132,31 +136,31 @@ pub trait StorageReadPort: Send + Sync {
         before_seq: i64,
         limit: i32,
         user_id: &str,
-    ) -> Result<(Vec<Message>, i64), FlareError>;
+    ) -> impl Future<Output = Result<(Vec<Message>, i64), FlareError>> + Send;
 
-    async fn get_conversation_message_head(
+    fn get_conversation_message_head(
         &self,
         ctx: &Ctx,
         conversation_id: &str,
-    ) -> Result<StorageConversationMessageHead, FlareError>;
+    ) -> impl Future<Output = Result<StorageConversationMessageHead, FlareError>> + Send;
 
     /// 批量窗口：一次 RPC 取多个会话的消息窗口（冷启 bundle / multi catch-up 共用；
     /// 无默认实现——批量是本方法的性能契约，隐式逐会话回退会把 N+1 藏回接口后面）。
     /// `newest_window=true` 每会话取最新 limit 条；`false` 取 `seq > after_seq` 增量页。
-    async fn query_conversations_message_windows(
+    fn query_conversations_message_windows(
         &self,
         ctx: &Ctx,
         targets: &[(String, i64)],
         per_conversation_limit: i32,
         newest_window: bool,
         user_id: &str,
-    ) -> Result<Vec<(String, Vec<Message>, i64)>, FlareError>;
+    ) -> impl Future<Output = Result<Vec<(String, Vec<Message>, i64)>, FlareError>> + Send;
 }
 
 /// 会话级事件流（关键事件回放），经 Storage Reader `events` 表。
 pub trait ConversationEventReadPort: Send + Sync {
     #[allow(clippy::too_many_arguments)]
-    async fn query_events_page(
+    fn query_events_page(
         &self,
         ctx: &Ctx,
         conversation_id: &str,
@@ -165,7 +169,7 @@ pub trait ConversationEventReadPort: Send + Sync {
         limit: i32,
         event_types: &[i32],
         include_deleted: bool,
-    ) -> Result<QueryEventsPage, FlareError>;
+    ) -> impl Future<Output = Result<QueryEventsPage, FlareError>> + Send;
 }
 
 #[derive(Debug, Clone, Default, PartialEq, Eq)]
@@ -181,11 +185,11 @@ pub struct ConversationVersionChange {
 /// 写侧由消息/事件编排负责；同步编排只根据客户端已知版本查询差异，
 /// 用于大群 notify+pull 下的摘要修复提示。
 pub trait ConversationVersionIndexPort: Send + Sync {
-    async fn diff_known_conversation_versions(
+    fn diff_known_conversation_versions(
         &self,
         ctx: &Ctx,
         known: &[(String, u64)],
-    ) -> Result<Vec<ConversationVersionChange>, FlareError>;
+    ) -> impl Future<Output = Result<Vec<ConversationVersionChange>, FlareError>> + Send;
 }
 
 #[derive(Debug, Clone, Default)]
@@ -198,13 +202,21 @@ pub struct QueryEventsPage {
 
 /// 进程内 L1 游标缓存（可选）；权威仍以 Conversation / 未来 Redis 为准。
 pub trait SyncCursorCachePort: Send + Sync {
-    async fn get(&self, user_id: &str, conversation_id: &str) -> Option<SyncCursor>;
+    fn get(
+        &self,
+        user_id: &str,
+        conversation_id: &str,
+    ) -> impl Future<Output = Option<SyncCursor>> + Send;
 
     /// `user_id` 为认证上下文中的用户（`SyncCursor` 不再携带 user_id）。
-    async fn put(&self, user_id: &str, cursor: SyncCursor);
+    fn put(&self, user_id: &str, cursor: SyncCursor) -> impl Future<Output = ()> + Send;
 
     /// 返回更新前的 `last_conversation_seq`（若存在），用于单调性校验。
-    async fn previous_last_seq(&self, user_id: &str, conversation_id: &str) -> Option<i64>;
+    fn previous_last_seq(
+        &self,
+        user_id: &str,
+        conversation_id: &str,
+    ) -> impl Future<Output = Option<i64>> + Send;
 }
 
 /// 默认游标缓存容量上限。这是**可选 L1 缓存**（权威仍以 Conversation 为准），无界会随 (用户×会话) 缓慢泄漏。

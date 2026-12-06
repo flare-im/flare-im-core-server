@@ -1,6 +1,7 @@
 //! Production queue decoder and PG archive owner; controlled queue publication, not broker E2E.
 use super::*;
 use crate::domain::ArchiveStoreRepository;
+use crate::infrastructure::postgres_write::postgres_store::PostgresMessageStore;
 use ed25519_dalek::{
     SigningKey,
     pkcs8::{EncodePrivateKey, EncodePublicKey},
@@ -135,9 +136,9 @@ fn proof_binds_maps_content_actor_and_app_and_rejects_unsigned_machine_queue_mes
     }));
     assert!(verifier.verify(&token, "app-a", &changed).is_err());
     assert!(verifier.verify(&token, "app-b", &m).is_err());
-    assert!(MessageCreatedHandler::decode_store_message(&queued(&m, ""), Some(&verifier)).is_err());
-    assert!(MessageCreatedHandler::decode_store_message(&queued(&m, &token), None).is_err());
-    let decoded = MessageCreatedHandler::decode_store_message(&queued(&m, &token), Some(&verifier))
+    assert!(decode_store_message(&queued(&m, ""), Some(&verifier)).is_err());
+    assert!(decode_store_message(&queued(&m, &token), None).is_err());
+    let decoded = decode_store_message(&queued(&m, &token), Some(&verifier))
         .unwrap()
         .unwrap();
     assert!(!decoded.command.metadata.contains_key(HEADER));
@@ -198,7 +199,7 @@ async fn archive_claims_conversation_scoped_receipts_in_an_initializer_built_dat
     let pool = PgPool::connect_with(options.username("core_runtime"))
         .await
         .unwrap();
-    let store = ArchiveRepo::from_pool(pool.clone());
+    let store = PostgresMessageStore::from_pool(pool.clone());
     let (signer, verifier, ctx) = keys();
     let mut first = message("first-conversation");
     first.client_msg_id = "cli-reused".into();
@@ -208,10 +209,9 @@ async fn archive_claims_conversation_scoped_receipts_in_an_initializer_built_dat
     second.channel_id = "group-b".into();
     for m in [&first, &second, &first] {
         let token = signer.stamp(&ctx, m).unwrap();
-        let decoded =
-            MessageCreatedHandler::decode_store_message(&queued(m, &token), Some(&verifier))
-                .unwrap()
-                .unwrap();
+        let decoded = decode_store_message(&queued(m, &token), Some(&verifier))
+            .unwrap()
+            .unwrap();
         let domain = flare_im_core_contracts::message::message_from_proto(m);
         store.store_archive(&decoded.ctx, &domain).await.unwrap();
     }
@@ -268,12 +268,12 @@ async fn check_archive(pool: PgPool) {
             .await
             .unwrap();
     }
-    let store = ArchiveRepo::from_pool(pool.clone());
+    let store = PostgresMessageStore::from_pool(pool.clone());
     let (signer, verifier, ctx) = keys();
     let prepare = |id: &str| {
         let m = message(id);
         let token = signer.stamp(&ctx, &m).unwrap();
-        MessageCreatedHandler::decode_store_message(&queued(&m, &token), Some(&verifier))
+        decode_store_message(&queued(&m, &token), Some(&verifier))
             .unwrap()
             .unwrap()
     };

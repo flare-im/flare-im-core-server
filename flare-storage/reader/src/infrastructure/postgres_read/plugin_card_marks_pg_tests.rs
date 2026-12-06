@@ -140,7 +140,7 @@ async fn reads_mark_the_copies_of_a_bound_card_and_only_them() {
     let read_conversation = conversation.clone();
     let outcome = async move {
         let conversation = read_conversation;
-        let (page, _) = handler
+        let page = handler
             .handle_query_messages_by_seq(
                 &ctx,
                 QueryMessagesBySeqQuery {
@@ -155,6 +155,7 @@ async fn reads_mark_the_copies_of_a_bound_card_and_only_them() {
             .await
             .unwrap();
         let marks: Vec<(String, Option<String>)> = page
+            .messages
             .iter()
             .map(|m| {
                 (
@@ -184,7 +185,7 @@ async fn reads_mark_the_copies_of_a_bound_card_and_only_them() {
             .await
             .unwrap();
         let copy = windows[0]
-            .1
+            .messages
             .iter()
             .find(|m| m.server_id == "m-copy")
             .unwrap();

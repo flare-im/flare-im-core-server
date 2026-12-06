@@ -3,7 +3,6 @@
 mod admin_service;
 pub(crate) use admin_service::authenticated_inventory_service;
 mod convert;
-mod file_info_mapping;
 mod media_handler;
 #[cfg(test)]
 mod media_source_audit_pg_tests;

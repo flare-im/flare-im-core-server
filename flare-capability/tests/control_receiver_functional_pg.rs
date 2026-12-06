@@ -4,6 +4,8 @@ use ed25519_dalek::{
     SigningKey,
     pkcs8::{EncodePrivateKey, EncodePublicKey},
 };
+use flare_capability::application::handlers::command::app_projection::AppProjectionHandler;
+use flare_capability::application::handlers::query::app_projection::AppProjectionQueryHandler;
 use flare_capability::domain::read_repo::GatewayCredentialReader;
 use flare_capability::infrastructure::postgres_read::gateway_credentials::PostgresGatewayCredentialReader;
 use flare_capability::infrastructure::postgres_write::app_projection::PostgresAppProjectionRepository;
@@ -95,8 +97,10 @@ async fn exercise(pool: &PgPool) -> anyhow::Result<()> {
     let public = key.verifying_key().to_public_key_pem(Default::default())?;
     let signer =
         flare_im_server_runtime::TokenService::from_ed25519_private_key(&private, TEST_ISSUER, 60)?;
+    let repository = Arc::new(PostgresAppProjectionRepository::new(Arc::new(pool.clone())));
     let service = AppProjectionGrpcServer::new(
-        Arc::new(PostgresAppProjectionRepository::new(Arc::new(pool.clone()))),
+        Arc::new(AppProjectionHandler::new(Arc::clone(&repository))),
+        Arc::new(AppProjectionQueryHandler::new(repository)),
         Some(flare_im_core_service_kit::control_auth::fixtures::verifier(
             &public,
         )?),

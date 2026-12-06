@@ -8,12 +8,40 @@ use flare_im_server_runtime::{ErrorCode, FlareError, flare_err};
 use flare_proto::common::EventEnvelopeDeliveryMode;
 use prost::Message as _;
 
+use flare_im_core_contracts::domain::push_task::{PushTask, PushTaskPayloadKind};
+
 use crate::domain::aggregate::{
     CapabilityPush, DirectPush, DirectPushKind, EnvelopeDelivery, EventPush, MessagePush,
-    PushOptionsBlob,
+    OnlinePush, PushOptionsBlob,
 };
 
-pub(super) fn options_blob(options: &Option<PushOptions>) -> PushOptionsBlob {
+/// 在线任务的载荷按它的类型解成一种投递；解不开或类型未定的是终态错误。
+pub(super) fn online_push(task: &PushTask) -> Result<OnlinePush, FlareError> {
+    let bytes = task.push_payload.as_slice();
+    let direct = |kind| decode_direct_push(kind, bytes).map(OnlinePush::Direct);
+    match task.payload_kind {
+        PushTaskPayloadKind::Message => {
+            let request = decode::<PushMessageRequest>(bytes, "PushMessageRequest")?;
+            Ok(OnlinePush::Message {
+                recipients: request.user_ids.clone(),
+                push: MessagePush::from(request),
+            })
+        }
+        PushTaskPayloadKind::Event => decode_event_push(bytes).map(OnlinePush::Event),
+        PushTaskPayloadKind::Notification => direct(DirectPushKind::Notification),
+        PushTaskPayloadKind::Ack => direct(DirectPushKind::Ack),
+        PushTaskPayloadKind::Custom => direct(DirectPushKind::Custom),
+        PushTaskPayloadKind::Capability => {
+            decode_capability_push(bytes).map(OnlinePush::Capability)
+        }
+        PushTaskPayloadKind::Unspecified => Err(flare_err!(
+            ErrorCode::InvalidParameter,
+            "PushTaskPayloadKind unspecified"
+        )),
+    }
+}
+
+fn options_blob(options: &Option<PushOptions>) -> PushOptionsBlob {
     PushOptionsBlob(
         options
             .as_ref()
@@ -63,19 +91,12 @@ impl TryFrom<PushEventRequest> for EventPush {
     }
 }
 
-pub(super) fn decode_message_push(bytes: &[u8]) -> Result<MessagePush, FlareError> {
-    decode::<PushMessageRequest>(bytes, "PushMessageRequest").map(MessagePush::from)
-}
-
-pub(super) fn decode_event_push(bytes: &[u8]) -> Result<EventPush, FlareError> {
+fn decode_event_push(bytes: &[u8]) -> Result<EventPush, FlareError> {
     decode::<PushEventRequest>(bytes, "PushEventRequest").and_then(EventPush::try_from)
 }
 
 /// 直推包整包原样保留，只取出收件人。
-pub(super) fn decode_direct_push(
-    kind: DirectPushKind,
-    bytes: &[u8],
-) -> Result<DirectPush, FlareError> {
+fn decode_direct_push(kind: DirectPushKind, bytes: &[u8]) -> Result<DirectPush, FlareError> {
     let user_ids = match kind {
         DirectPushKind::Notification => {
             decode::<PushNotificationRequest>(bytes, "PushNotificationRequest")?.user_ids
@@ -91,7 +112,7 @@ pub(super) fn decode_direct_push(
 }
 
 /// 插件实时包整包原样保留，只取出人数和过期时间。
-pub(super) fn decode_capability_push(bytes: &[u8]) -> Result<CapabilityPush, FlareError> {
+fn decode_capability_push(bytes: &[u8]) -> Result<CapabilityPush, FlareError> {
     let request = decode::<PushCapabilityRequest>(bytes, "PushCapabilityRequest")?;
     Ok(CapabilityPush {
         user_count: request.user_ids.len(),

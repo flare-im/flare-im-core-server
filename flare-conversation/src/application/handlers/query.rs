@@ -12,7 +12,7 @@ use crate::application::queries::{
     SearchConversationsQuery, SyncMessagesQuery,
 };
 use crate::domain::ConversationDomainConfig;
-use crate::domain::ports::{MessageProvider, PresenceRepository};
+use crate::domain::ports::{MessageProvider, PresenceRepository, RosterPolicy};
 use crate::domain::read_repo::{
     ConversationReadRepository, ConversationRosterOwnerRepository,
     NotificationSettingsReadRepository,
@@ -21,6 +21,7 @@ use crate::domain::read_repo::{
 mod admin;
 mod conversations;
 mod members;
+mod roster;
 
 pub use admin::ConversationAdminQueryHandler;
 /// 会话查询处理器：只持读仓储与只读用到的端口（在线设备列表、消息源）。
@@ -29,6 +30,10 @@ pub struct ConversationQueryHandler<CR, PR, MP> {
     presence_repo: Arc<PR>,
     message_provider: Option<Arc<MP>>,
     config: ConversationDomainConfig,
+    /// 名册策略服务；没有时名单受管的群一律不给名单（fail closed）。
+    roster_policy: Option<Arc<dyn RosterPolicy>>,
+    /// 名单由业务系统管理的会话 business_type（`FLARE_CORE_EXTERNAL_ROSTER_BUSINESS_TYPES`）。
+    external_roster_business_types: Vec<String>,
 }
 
 impl<CR, PR, MP> ConversationQueryHandler<CR, PR, MP>
@@ -50,24 +55,20 @@ where
             presence_repo,
             message_provider,
             config,
+            roster_policy: None,
+            external_roster_business_types: Vec::new(),
         }
     }
 
-    pub(crate) async fn external_roster_channel(
-        &self,
-        ctx: &Context,
-        conversation_id: &str,
-        external_business_types: &[String],
-        provider_configured: bool,
-    ) -> Result<Option<(String, bool)>> {
-        self.conversation_repo
-            .external_roster_channel(
-                ctx,
-                conversation_id,
-                external_business_types,
-                provider_configured,
-            )
-            .await
+    /// 名册策略服务与名单由业务系统管理的会话 business_type。
+    pub fn with_roster_policy(
+        mut self,
+        policy: Arc<dyn RosterPolicy>,
+        external_business_types: Vec<String>,
+    ) -> Self {
+        self.roster_policy = Some(policy);
+        self.external_roster_business_types = external_business_types;
+        self
     }
 
     /// 处理列出会话查询
@@ -89,11 +90,12 @@ where
             "Handling list sessions query"
         );
 
-        let result = self
-            .list_conversations(ctx, query.cursor.as_deref(), query.limit)
+        let limit = if query.limit > 0 { query.limit } else { 20 };
+        let (mut summaries, next_cursor, has_more) = self
+            .list_conversations(ctx, query.cursor.as_deref(), limit)
             .await?;
-
-        Ok(result)
+        self.protect_member_previews(ctx, &mut summaries).await;
+        Ok((summaries, next_cursor, has_more))
     }
 
     /// 单会话详情：必须已认证，且当前用户须为参与者（非成员与不存在统一返回 NOT_FOUND 语义错误码由 gRPC 层映射）。
@@ -145,16 +147,25 @@ where
             .build_error());
         }
 
-        self.list_conversation_participants(
-            ctx,
-            query.conversation_id.trim(),
-            query.cursor.as_deref(),
-            query.limit,
-            query.include_removed,
-            query.skip_metadata,
-            query.scope,
-        )
-        .await
+        let conversation_id = query.conversation_id.trim();
+        let limit = if query.limit > 0 { query.limit } else { 200 };
+        let mut page = self
+            .list_conversation_participants(
+                ctx,
+                conversation_id,
+                query.cursor.as_deref(),
+                limit,
+                query.include_removed,
+                query.skip_metadata,
+                query.scope,
+            )
+            .await?;
+        if !self.can_disclose_roster(ctx, &page.conversation_id).await? {
+            page.participants.clear();
+            page.next_cursor = None;
+            page.has_more = false;
+        }
+        Ok(page)
     }
 
     /// 处理按 id 查成员（未退出；隐藏了会话的也算）：id 须非空、互不相同、不超过
@@ -166,8 +177,13 @@ where
         query: crate::application::queries::FindConversationMembersQuery,
     ) -> Result<Vec<crate::domain::ConversationParticipant>> {
         let conversation_id = valid_lookup(&query)?;
-        self.find_conversation_members(ctx, conversation_id, &query.user_ids)
-            .await
+        let mut members = self
+            .find_conversation_members(ctx, conversation_id, &query.user_ids)
+            .await?;
+        if !self.can_disclose_roster(ctx, conversation_id).await? {
+            members.clear();
+        }
+        Ok(members)
     }
 
     /// 处理「某用户有新未读消息的会话」查询：`user_id` 非空且不带首尾空白；`since_ms` 须是可
@@ -273,15 +289,22 @@ where
             )
             .build_error());
         };
-        self.message_readers(
-            ctx,
-            conversation_id,
-            server_msg_id,
-            query.state,
-            query.cursor.trim(),
-            limit,
-        )
-        .await
+        let mut page = self
+            .message_readers(
+                ctx,
+                conversation_id,
+                server_msg_id,
+                query.state,
+                query.cursor.trim(),
+                limit,
+            )
+            .await?;
+        if !self.can_disclose_roster(ctx, conversation_id).await? {
+            page.user_ids.clear();
+            page.next_cursor.clear();
+            page.has_more = false;
+        }
+        Ok(page)
     }
 
     /// 处理搜索会话查询
@@ -297,11 +320,11 @@ where
             "Handling search conversations query"
         );
 
-        let result = self
+        let (mut summaries, total) = self
             .search_conversations(ctx, query.filters, query.sort, query.limit, query.offset)
             .await?;
-
-        Ok(result)
+        self.protect_member_previews(ctx, &mut summaries).await;
+        Ok((summaries, total))
     }
 
     /// 处理会话引导查询
@@ -318,7 +341,7 @@ where
             "Handling session bootstrap query"
         );
 
-        let result = self
+        let mut result = self
             .bootstrap_conversation(
                 ctx,
                 query.client_cursor,
@@ -328,7 +351,8 @@ where
                 query.max_conversations,
             )
             .await?;
-
+        self.protect_member_previews(ctx, &mut result.summaries)
+            .await;
         Ok(result)
     }
 

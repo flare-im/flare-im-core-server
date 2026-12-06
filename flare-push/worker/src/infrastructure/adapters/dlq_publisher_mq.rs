@@ -36,6 +36,13 @@ impl DlqPublisher {
     }
 }
 
+#[async_trait::async_trait]
+impl crate::domain::ports::PushDeadLetterPort for DlqPublisher {
+    async fn publish(&self, ctx: &Ctx, key: Option<&str>, payload: Vec<u8>) -> Result<()> {
+        DlqPublisher::publish(self, ctx, key, payload).await
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;

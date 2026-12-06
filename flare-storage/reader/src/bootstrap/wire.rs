@@ -5,10 +5,11 @@ use sqlx::ConnectOptions;
 use sqlx::postgres::PgConnectOptions;
 use sqlx::postgres::PgPoolOptions;
 
-use crate::application::handlers::MessageStorageQueryHandler;
+use crate::application::handlers::{MessageExportCommandHandler, MessageStorageQueryHandler};
 use crate::bootstrap::config::StorageReaderConfig;
 use crate::domain::read_repo::MessageStorage;
 use crate::infrastructure::adapters::message_cache_redis::{RedisCacheConfig, RedisMessageCache};
+use crate::infrastructure::adapters::roster_policy_grpc::GrpcRosterPolicy;
 use crate::infrastructure::postgres_read::PgMessageStorage;
 use crate::infrastructure::postgres_read::base::PostgresBaseStorage;
 use crate::interface::grpc::StorageReaderGrpcHandler;
@@ -104,8 +105,20 @@ pub async fn initialize(
     ));
     tracing::info!("Using PostgreSQL storage with optimizations");
 
-    // 4. 构建查询处理器（直接使用存储层）
-    let query_handler: Arc<QueryHandlerType> = Arc::new(QueryHandlerType::new(storage));
+    // 4. 查询处理器（群通知身份经名册策略服务裁剪）与导出任务命令处理器。
+    let roster_policy = GrpcRosterPolicy::new(
+        // 进程级 gRPC 通道解析器。
+        Arc::new(
+            flare_im_core_service_kit::discovery::GrpcChannelResolver::new(
+                consul.clone(),
+                &config.registry,
+            ),
+        ),
+        config.roster_policy_endpoint.clone(),
+    );
+    let command_handler = Arc::new(MessageExportCommandHandler::new(storage.clone()));
+    let query_handler: Arc<QueryHandlerType> =
+        Arc::new(QueryHandlerType::new(storage).with_roster_policy(Arc::new(roster_policy)));
 
     // 管理检索只信管理网关的专用签名密钥。
     let keys_spec = config.internal_ctx_public_keys.as_ref().map(|k| k.expose());
@@ -127,25 +140,13 @@ pub async fn initialize(
         staff_verifier.clone(),
     )?;
     // 会话头读（seq floor、同步、业务集成受理时读 max_seq）只认验过签的上下文。
-    let grpc_handler: GrpcHandlerType = GrpcHandlerType::new(
-        query_handler.clone(),
-        Some(staff_verifier),
-        // 进程级 gRPC 通道解析器。
-        Arc::new(
-            flare_im_core_service_kit::discovery::GrpcChannelResolver::new(
-                consul.clone(),
-                &config.registry,
-            ),
-        ),
-    )
-    .await?
-    .with_head_readers(
-        head_verifier,
+    let trusted_integrations =
         flare_im_core_service_kit::trusted_integration::TrustedIntegrationPrincipals::from_list(
             &config.trusted_integration_principals,
-        ),
-    )
-    .with_roster_policy_endpoint(config.roster_policy_endpoint.clone());
+        );
+    let grpc_handler: GrpcHandlerType =
+        GrpcHandlerType::new(query_handler, command_handler, Some(staff_verifier))
+            .with_head_readers(head_verifier, trusted_integrations);
     Ok(ApplicationContext {
         handler: grpc_handler,
         admin_context,

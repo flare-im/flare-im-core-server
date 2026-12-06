@@ -2,6 +2,7 @@ pub mod command;
 pub mod query;
 
 pub use command::{
-    InitiateDirectUploadCommand, MediaCommandHandler, ProcessMediaCommand, ProcessedMediaResult,
+    AttachReferenceCommand, InitiateDirectUploadCommand, MediaCommandHandler, ProcessMediaCommand,
+    ProcessedMediaResult, UploadedFile,
 };
 pub use query::{FileUrlQuery, MediaQueryHandler};

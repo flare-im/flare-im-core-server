@@ -55,3 +55,14 @@ pub struct HandleTemporaryMessageCommand {
     /// 消息（proto 类型）
     pub message: Message,
 }
+
+/// 可信集成发给用户收件箱的通知：每个收件人一条 Notification 消息。
+/// 收件人已去重、校验，`sender_id` 已按调用方身份补齐。
+#[derive(Debug, Clone)]
+pub struct SendNotificationCommand {
+    pub sender_id: String,
+    pub user_ids: Vec<String>,
+    /// 空表示每条消息各取一个随机 `client_msg_id`。
+    pub idempotency_key: String,
+    pub notification: flare_proto::common::NotificationContent,
+}

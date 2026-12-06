@@ -2,45 +2,31 @@
 
 use flare_grpc_proto::conversation::conversation_manage_service_server::ConversationManageService;
 use flare_grpc_proto::conversation::{
-    CreateConversationRequest, CreateConversationResponse, DeleteConversationRequest,
-    ForceConversationSyncRequest, ManageParticipantsRequest, ManageParticipantsResponse,
-    MarkConversationAsReadRequest, PurgeConversationHistoryRequest,
-    PurgeConversationHistoryResponse, SearchConversationsRequest, SearchConversationsResponse,
-    UpdateConversationRequest, UpdateConversationResponse, UpdateConversationUserSettingsRequest,
-    UpdateConversationUserSettingsResponse, UpdateCursorRequest, UpdatePresenceRequest,
+    ClearConversationHistoryRequest, ClearConversationHistoryResponse, CreateConversationRequest,
+    CreateConversationResponse, DeleteConversationRequest, ForceConversationSyncRequest,
+    ManageParticipantsRequest, ManageParticipantsResponse, MarkConversationAsReadRequest,
+    PurgeConversationHistoryRequest, PurgeConversationHistoryResponse, SearchConversationsRequest,
+    SearchConversationsResponse, UpdateConversationRequest, UpdateConversationResponse,
+    UpdateConversationUserSettingsRequest, UpdateConversationUserSettingsResponse,
+    UpdateCursorRequest, UpdatePresenceRequest,
 };
 use flare_im_core_contracts::app::normalize_app_id;
 use flare_im_core_service_kit::trusted_integration::TrustedIntegrationPrincipals;
 use flare_im_server_runtime::auth::{SignedActorType, SignedContextVerifier};
 use flare_im_server_runtime::context::Ctx;
 use flare_im_server_runtime::error::grpc::IntoGrpc;
+use flare_im_server_runtime::error::{ErrorBuilder, ErrorCode};
 use flare_im_server_runtime::grpc::middleware::signed_context::{
     VerifiedContext, verify_signed_context_metadata,
 };
 use flare_im_server_runtime::require_ctx_from_request;
-use flare_proto::common::DeviceState as ProtoDeviceState;
 use tonic::metadata::MetadataMap;
 use tonic::{Request, Response, Status};
 
-use crate::application::commands::{
-    CreateConversationCommand, DeleteConversationCommand, ForceConversationSyncCommand,
-    ManageParticipantsCommand, MarkConversationAsReadCommand, PurgeConversationHistoryCommand,
-    UpdateConversationCommand, UpdateConversationUserSettingsCommand, UpdateCursorCommand,
-    UpdatePresenceCommand,
-};
-use crate::application::queries::SearchConversationsQuery;
-use crate::domain::{
-    ConflictResolutionPolicy, ConversationLifecycleState, ConversationType, ConversationVisibility,
-    DeviceState,
-};
-use flare_im_server_runtime::error::{ErrorBuilder, ErrorCode};
-
 use super::ConversationGrpcHandler;
-use super::shared::{
-    domain_to_proto_conversation, participant_domain_to_proto, participant_proto_to_domain,
-    proto_summary,
-};
+use super::convert::search_pagination;
 use crate::application::handlers::ConversationAdapters;
+use crate::application::queries::SearchConversationsQuery;
 
 /// 受信业务集成的逐 RPC 验签：`PurgeConversationHistory`、`ClearConversationHistory`（REL-03 会话
 /// 管理验签第 ② 步）与带 `external_key` 的 `CreateConversation`。
@@ -75,37 +61,13 @@ pub(crate) fn authorize_trusted_integration(
     Ok(ctx)
 }
 
-/// The Core conversation id of a business key: the type's own CID derivation of the key, so one
-/// key always names one conversation of the app (conversations are keyed by app and id), and
-/// the existing get-or-create path (`attributes["conversation_id"]`, `ON CONFLICT DO NOTHING`)
-/// makes the create idempotent. A group's key is also its `channel_id`, the route roster policy
-/// and group ids already use. Single chats, channels and broadcasts have keys of their own; temp
-/// and AI ids are not stable, so they take none.
-pub(crate) fn external_conversation_id(
-    conversation_type: ConversationType,
-    key: &str,
-) -> Option<String> {
-    if key.trim() != key || key.is_empty() || key.len() > 128 || key.chars().any(char::is_control) {
-        return None;
-    }
-    use flare_im_transport::conversation::{
-        generate_customer_conversation_id, generate_group_conversation_id,
-        generate_system_conversation_id,
-    };
-    match conversation_type {
-        ConversationType::Group => Some(generate_group_conversation_id(key)),
-        ConversationType::System => Some(generate_system_conversation_id(key, None)),
-        ConversationType::Customer => Some(generate_customer_conversation_id(key, "0")),
-        _ => None,
-    }
-}
-
 #[tonic::async_trait]
 impl<A: ConversationAdapters> ConversationManageService for ConversationGrpcHandler<A> {
     async fn create_conversation(
         &self,
         request: Request<CreateConversationRequest>,
     ) -> Result<Response<CreateConversationResponse>, Status> {
+        // 带业务键的建会话决定会话 ID，只有受信业务集成能调。
         let ctx = if request.get_ref().external_key.is_empty() {
             require_ctx_from_request(&request)?
         } else {
@@ -115,55 +77,13 @@ impl<A: ConversationAdapters> ConversationManageService for ConversationGrpcHand
                 &self.trusted_integrations,
             )?
         };
-        let mut req = request.into_inner();
-        if !req.external_key.is_empty() {
-            if req.attributes.contains_key("conversation_id") {
-                return Err(Status::invalid_argument(
-                    "external_key and attributes.conversation_id are exclusive",
-                ));
-            }
-            let conversation_type = ConversationType::from_int(req.conversation_type);
-            let conversation_id = external_conversation_id(conversation_type, &req.external_key)
-                .ok_or_else(|| {
-                    Status::invalid_argument(
-                        "external_key needs a GROUP, SYSTEM or CUSTOMER conversation and at most 128 printable bytes",
-                    )
-                })?;
-            if conversation_type == ConversationType::Group {
-                if req.channel_id.is_empty() {
-                    req.channel_id = req.external_key.clone();
-                } else if req.channel_id != req.external_key {
-                    return Err(Status::invalid_argument(
-                        "a keyed group's channel_id is its external_key",
-                    ));
-                }
-            }
-            req.attributes
-                .insert("conversation_id".into(), conversation_id);
-        }
-        let participants: Vec<_> = req
-            .participants
-            .into_iter()
-            .map(participant_proto_to_domain)
-            .collect();
-        let visibility = ConversationVisibility::from_code(req.visibility);
         let conv = self
             .command_handler
-            .handle_create_conversation(
-                &ctx,
-                CreateConversationCommand {
-                    conversation_type: ConversationType::from_int(req.conversation_type),
-                    business_type: req.business_type,
-                    participants,
-                    attributes: req.attributes,
-                    visibility,
-                    channel_id: req.channel_id,
-                },
-            )
+            .handle_create_conversation(&ctx, request.into_inner().into())
             .await
             .into_grpc()?;
         Ok(Response::new(CreateConversationResponse {
-            conversation: Some(domain_to_proto_conversation(conv)),
+            conversation: Some(conv.into()),
         }))
     }
 
@@ -172,43 +92,13 @@ impl<A: ConversationAdapters> ConversationManageService for ConversationGrpcHand
         request: Request<UpdateConversationRequest>,
     ) -> Result<Response<UpdateConversationResponse>, Status> {
         let ctx = require_ctx_from_request(&request)?;
-        let req = request.into_inner();
-        let display_name = if req.display_name.is_empty() {
-            None
-        } else {
-            Some(req.display_name)
-        };
-        let attributes = if req.attributes.is_empty() {
-            None
-        } else {
-            Some(req.attributes)
-        };
-        let visibility = if req.visibility == 0 {
-            None
-        } else {
-            Some(ConversationVisibility::from_code(req.visibility))
-        };
-        let lifecycle_state = if req.lifecycle_state == 0 {
-            None
-        } else {
-            Some(ConversationLifecycleState::from_code(req.lifecycle_state))
-        };
         let conv = self
             .command_handler
-            .handle_update_conversation(
-                &ctx,
-                UpdateConversationCommand {
-                    conversation_id: req.conversation_id,
-                    display_name,
-                    attributes,
-                    visibility,
-                    lifecycle_state,
-                },
-            )
+            .handle_update_conversation(&ctx, request.into_inner().into())
             .await
             .into_grpc()?;
         Ok(Response::new(UpdateConversationResponse {
-            conversation: Some(domain_to_proto_conversation(conv)),
+            conversation: Some(conv.into()),
         }))
     }
 
@@ -217,15 +107,8 @@ impl<A: ConversationAdapters> ConversationManageService for ConversationGrpcHand
         request: Request<DeleteConversationRequest>,
     ) -> Result<Response<()>, Status> {
         let ctx = require_ctx_from_request(&request)?;
-        let req = request.into_inner();
         self.command_handler
-            .handle_delete_conversation(
-                &ctx,
-                DeleteConversationCommand {
-                    conversation_id: req.conversation_id,
-                    hard_delete: req.hard_delete,
-                },
-            )
+            .handle_delete_conversation(&ctx, request.into_inner().into())
             .await
             .into_grpc()?;
         Ok(Response::new(()))
@@ -240,18 +123,9 @@ impl<A: ConversationAdapters> ConversationManageService for ConversationGrpcHand
             self.purge_verifier.as_ref(),
             &self.trusted_integrations,
         )?;
-        let req = request.into_inner();
         let purged = self
             .command_handler
-            .handle_purge_conversation_history(
-                &ctx,
-                PurgeConversationHistoryCommand {
-                    conversation_id: req.conversation_id,
-                    before_ms: req.before_ms,
-                    epoch_attribute: req.epoch_attribute,
-                    before_epoch: req.before_epoch,
-                },
-            )
+            .handle_purge_conversation_history(&ctx, request.into_inner().into())
             .await
             .into_grpc()?;
         Ok(Response::new(PurgeConversationHistoryResponse {
@@ -262,10 +136,8 @@ impl<A: ConversationAdapters> ConversationManageService for ConversationGrpcHand
 
     async fn clear_conversation_history(
         &self,
-        request: Request<flare_grpc_proto::conversation::ClearConversationHistoryRequest>,
-    ) -> Result<Response<flare_grpc_proto::conversation::ClearConversationHistoryResponse>, Status>
-    {
-        use flare_grpc_proto::conversation::ClearConversationHistoryResponse;
+        request: Request<ClearConversationHistoryRequest>,
+    ) -> Result<Response<ClearConversationHistoryResponse>, Status> {
         let ctx = authorize_trusted_integration(
             request.metadata(),
             self.purge_verifier.as_ref(),
@@ -287,35 +159,13 @@ impl<A: ConversationAdapters> ConversationManageService for ConversationGrpcHand
         request: Request<ManageParticipantsRequest>,
     ) -> Result<Response<ManageParticipantsResponse>, Status> {
         let ctx = require_ctx_from_request(&request)?;
-        let req = request.into_inner();
-        let to_add: Vec<_> = req
-            .to_add
-            .into_iter()
-            .map(participant_proto_to_domain)
-            .collect();
-        let role_updates: Vec<(String, Vec<String>)> = req
-            .role_updates
-            .into_iter()
-            .map(|u| (u.user_id, u.roles))
-            .collect();
         let participants = self
             .command_handler
-            .handle_manage_participants(
-                &ctx,
-                ManageParticipantsCommand {
-                    conversation_id: req.conversation_id,
-                    to_add,
-                    to_remove: req.to_remove,
-                    role_updates,
-                },
-            )
+            .handle_manage_participants(&ctx, request.into_inner().into())
             .await
             .into_grpc()?;
         Ok(Response::new(ManageParticipantsResponse {
-            participants: participants
-                .into_iter()
-                .map(participant_domain_to_proto)
-                .collect(),
+            participants: participants.into_iter().map(Into::into).collect(),
         }))
     }
 
@@ -324,41 +174,15 @@ impl<A: ConversationAdapters> ConversationManageService for ConversationGrpcHand
         request: Request<SearchConversationsRequest>,
     ) -> Result<Response<SearchConversationsResponse>, Status> {
         let ctx = require_ctx_from_request(&request)?;
-        let req = request.into_inner();
-        let limit = req
-            .pagination
-            .as_ref()
-            .map(|p| p.limit.max(1) as usize)
-            .unwrap_or(20);
-        let offset = req
-            .pagination
-            .as_ref()
-            .and_then(|p| p.cursor.parse::<usize>().ok())
-            .unwrap_or(0);
-        let (mut summaries, total) = self
+        let query = SearchConversationsQuery::from(request.into_inner());
+        let (summaries, total) = self
             .query_handler
-            .handle_search_conversations(
-                &ctx,
-                SearchConversationsQuery {
-                    filters: vec![],
-                    sort: vec![],
-                    limit,
-                    offset,
-                },
-            )
+            .handle_search_conversations(&ctx, query.clone())
             .await
             .into_grpc()?;
-        self.protect_member_previews(&ctx, &mut summaries).await;
-        let conversations: Vec<_> = summaries.into_iter().map(proto_summary).collect();
         Ok(Response::new(SearchConversationsResponse {
-            conversations,
-            pagination: Some(flare_proto::common::Pagination {
-                cursor: offset.saturating_add(limit).to_string(),
-                limit: limit as i32,
-                has_more: offset + limit < total,
-                previous_cursor: String::new(),
-                total_size: total as i64,
-            }),
+            conversations: summaries.into_iter().map(Into::into).collect(),
+            pagination: Some(search_pagination(&query, total)),
         }))
     }
 
@@ -367,18 +191,10 @@ impl<A: ConversationAdapters> ConversationManageService for ConversationGrpcHand
         request: Request<UpdateCursorRequest>,
     ) -> Result<Response<()>, Status> {
         let ctx = require_ctx_from_request(&request)?;
-        let req = request.into_inner();
         self.command_handler
-            .handle_update_cursor(
-                &ctx,
-                UpdateCursorCommand {
-                    conversation_id: req.conversation_id.clone(),
-                    sync_seq: req.sync_seq,
-                },
-            )
+            .handle_update_cursor(&ctx, request.into_inner().into())
             .await
             .into_grpc()?;
-
         Ok(Response::new(()))
     }
 
@@ -387,15 +203,8 @@ impl<A: ConversationAdapters> ConversationManageService for ConversationGrpcHand
         request: Request<MarkConversationAsReadRequest>,
     ) -> Result<Response<()>, Status> {
         let ctx = require_ctx_from_request(&request)?;
-        let req = request.into_inner();
         self.command_handler
-            .handle_mark_conversation_as_read(
-                &ctx,
-                MarkConversationAsReadCommand {
-                    conversation_id: req.conversation_id,
-                    read_seq: req.read_seq,
-                },
-            )
+            .handle_mark_conversation_as_read(&ctx, request.into_inner().into())
             .await
             .into_grpc()?;
         Ok(Response::new(()))
@@ -406,37 +215,13 @@ impl<A: ConversationAdapters> ConversationManageService for ConversationGrpcHand
         request: Request<UpdateConversationUserSettingsRequest>,
     ) -> Result<Response<UpdateConversationUserSettingsResponse>, Status> {
         let ctx = require_ctx_from_request(&request)?;
-        let req = request.into_inner();
         let settings = self
             .command_handler
-            .handle_update_conversation_user_settings(
-                &ctx,
-                UpdateConversationUserSettingsCommand {
-                    conversation_id: req.conversation_id,
-                    is_mention_only: req.is_mention_only,
-                    is_pinned: req.is_pinned,
-                    is_muted: req.is_muted,
-                    is_archived: req.is_archived,
-                    draft: req.draft,
-                    base_settings_version: req.base_settings_version,
-                    clear_history_through_seq: req.clear_history_through_seq,
-                    notify_all: req.notify_all,
-                },
-            )
+            .handle_update_conversation_user_settings(&ctx, request.into_inner().into())
             .await
             .into_grpc()?;
         Ok(Response::new(UpdateConversationUserSettingsResponse {
-            settings: Some(flare_proto::common::ConversationUserSettings {
-                is_pinned: settings.is_pinned,
-                is_muted: settings.is_muted,
-                is_archived: settings.is_archived,
-                mute_until: None,
-                draft: settings.draft.unwrap_or_default(),
-                settings_version: settings.settings_version,
-                is_mention_only: settings.is_mention_only,
-                history_cleared_through_seq: Some(settings.history_cleared_through_seq),
-                notify_all: settings.notify_all,
-            }),
+            settings: Some(settings.into()),
         }))
     }
 
@@ -445,44 +230,10 @@ impl<A: ConversationAdapters> ConversationManageService for ConversationGrpcHand
         request: Request<UpdatePresenceRequest>,
     ) -> Result<Response<()>, Status> {
         let ctx = require_ctx_from_request(&request)?;
-        let req = request.into_inner();
-        let state = match ProtoDeviceState::try_from(req.state).ok() {
-            Some(ProtoDeviceState::Unspecified) | None => DeviceState::Unspecified,
-            Some(ProtoDeviceState::Online) => DeviceState::Online,
-            Some(ProtoDeviceState::Offline) => DeviceState::Offline,
-            Some(ProtoDeviceState::Conflict) => DeviceState::Conflict,
-        };
-
-        let resolution = ConflictResolutionPolicy::from_code(req.resolution);
-        let resolution = if resolution == ConflictResolutionPolicy::Unspecified {
-            None
-        } else {
-            Some(resolution)
-        };
-
         self.command_handler
-            .handle_update_presence(
-                &ctx,
-                UpdatePresenceCommand {
-                    device_id: req.device_id.clone(),
-                    device_platform: if req.device_platform.is_empty() {
-                        None
-                    } else {
-                        Some(req.device_platform)
-                    },
-                    state,
-                    conflict_resolution: resolution,
-                    notify_conflict: req.notify_conflict,
-                    conflict_reason: if req.conflict_reason.is_empty() {
-                        None
-                    } else {
-                        Some(req.conflict_reason)
-                    },
-                },
-            )
+            .handle_update_presence(&ctx, request.into_inner().into())
             .await
             .into_grpc()?;
-
         Ok(Response::new(()))
     }
 
@@ -491,20 +242,9 @@ impl<A: ConversationAdapters> ConversationManageService for ConversationGrpcHand
         request: Request<ForceConversationSyncRequest>,
     ) -> Result<Response<()>, Status> {
         let ctx = require_ctx_from_request(&request)?;
-        let req = request.into_inner();
         let missing = self
             .command_handler
-            .handle_force_conversation_sync(
-                &ctx,
-                ForceConversationSyncCommand {
-                    conversation_ids: req.conversation_ids.clone(),
-                    reason: if req.reason.is_empty() {
-                        None
-                    } else {
-                        Some(req.reason)
-                    },
-                },
-            )
+            .handle_force_conversation_sync(&ctx, request.into_inner().into())
             .await
             .into_grpc()?;
 
@@ -518,54 +258,6 @@ impl<A: ConversationAdapters> ConversationManageService for ConversationGrpcHand
         }
 
         Ok(Response::new(()))
-    }
-}
-
-#[cfg(test)]
-mod external_key_tests {
-    use super::*;
-    use flare_im_transport::conversation::{
-        generate_group_conversation_id, validate_conversation_id,
-    };
-
-    #[test]
-    fn one_key_names_one_conversation_of_its_type() {
-        let group = external_conversation_id(ConversationType::Group, "g-42").unwrap();
-        assert_eq!(group, generate_group_conversation_id("g-42"));
-        assert_eq!(
-            external_conversation_id(ConversationType::Group, "g-42").as_deref(),
-            Some(group.as_str())
-        );
-        let system = external_conversation_id(ConversationType::System, "g-42").unwrap();
-        let customer = external_conversation_id(ConversationType::Customer, "g-42").unwrap();
-        for id in [&group, &system, &customer] {
-            validate_conversation_id(id).unwrap();
-        }
-        assert!(group != system && system != customer);
-        assert_ne!(
-            external_conversation_id(ConversationType::Group, "g-43").unwrap(),
-            group
-        );
-    }
-
-    #[test]
-    fn unkeyable_types_and_bad_keys_are_refused() {
-        for conversation_type in [
-            ConversationType::Single,
-            ConversationType::Temp,
-            ConversationType::Ai,
-            ConversationType::Channel,
-            ConversationType::Broadcast,
-            ConversationType::Unspecified,
-        ] {
-            assert!(external_conversation_id(conversation_type, "k").is_none());
-        }
-        for key in ["", " k", "k\n", &"k".repeat(129)] {
-            assert!(
-                external_conversation_id(ConversationType::Group, key).is_none(),
-                "{key:?}"
-            );
-        }
     }
 }
 

@@ -6,6 +6,8 @@ use std::time::{SystemTime, UNIX_EPOCH};
 
 use flare_im_core_contracts::domain::push_task::PushTask;
 
+use crate::domain::ports::OfflineParkingPort;
+
 #[allow(dead_code)]
 #[derive(Clone)]
 struct ParkedOfflinePush {
@@ -19,20 +21,22 @@ struct ParkedOfflinePush {
 }
 
 /// 未配置离线投递后端时暂存的离线推送（有上限，满了由调用方改走死信）。
-pub(crate) struct OfflineParkingLot {
+pub struct OfflineParkingLot {
     capacity: usize,
     queue: Mutex<VecDeque<ParkedOfflinePush>>,
 }
 
 impl OfflineParkingLot {
-    pub(crate) fn new(capacity: usize) -> Self {
+    pub fn new(capacity: usize) -> Self {
         Self {
             capacity: capacity.max(1),
             queue: Mutex::new(VecDeque::with_capacity(capacity.min(1024))),
         }
     }
+}
 
-    pub(crate) fn park(&self, envelope: &PushTask, payload_len: usize) -> bool {
+impl OfflineParkingPort for OfflineParkingLot {
+    fn park(&self, envelope: &PushTask, payload_len: usize) -> bool {
         let Ok(mut queue) = self.queue.lock() else {
             return false;
         };
@@ -54,11 +58,11 @@ impl OfflineParkingLot {
         true
     }
 
-    pub(crate) fn capacity(&self) -> usize {
+    fn capacity(&self) -> usize {
         self.capacity
     }
 
-    pub(crate) fn len(&self) -> usize {
+    fn parked(&self) -> usize {
         self.queue
             .lock()
             .map(|queue| queue.len())

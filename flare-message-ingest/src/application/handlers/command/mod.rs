@@ -3,6 +3,7 @@
 mod conversation_ensure;
 mod ingest_service;
 mod message_ingest;
+mod notification;
 mod wal_replay;
 
 pub use conversation_ensure::{

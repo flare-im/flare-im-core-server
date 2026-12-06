@@ -5,12 +5,14 @@
 //!
 //! 典型实现：Redis（如 RedisWalCleanupRepository）。
 
+use std::future::Future;
+
 use flare_im_core_contracts::Ctx;
 
 pub trait WalCleanupRepository: Send + Sync {
-    async fn remove(
+    fn remove(
         &self,
         ctx: &Ctx,
         message_id: &str,
-    ) -> flare_im_server_runtime::error::Result<()>;
+    ) -> impl Future<Output = flare_im_server_runtime::error::Result<()>> + Send;
 }

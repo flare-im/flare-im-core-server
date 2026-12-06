@@ -13,21 +13,48 @@ use tonic::{Request, Response, Status};
 
 use crate::application::handlers::SyncOrchestrationHandler;
 use crate::application::queries::sync::SyncRequest;
-use crate::infrastructure::adapters::GrpcSyncAdapters;
+use crate::domain::ports::{
+    ConversationEventReadPort, ConversationSyncPort, ConversationVersionIndexPort, StorageReadPort,
+};
 
-/// gRPC 入口：`user_id` 仅从认证上下文读取。
-pub struct SyncOrchestratorGrpcHandler {
-    inner: Arc<SyncOrchestrationHandler<GrpcSyncAdapters>>,
+/// gRPC 入口：`user_id` 仅从认证上下文读取；具体适配器由 bootstrap 选定。
+pub struct SyncOrchestratorGrpcHandler<I>
+where
+    I: ConversationSyncPort
+        + StorageReadPort
+        + ConversationEventReadPort
+        + ConversationVersionIndexPort
+        + Send
+        + Sync,
+{
+    inner: Arc<SyncOrchestrationHandler<I>>,
 }
 
-impl SyncOrchestratorGrpcHandler {
-    pub fn new(inner: Arc<SyncOrchestrationHandler<GrpcSyncAdapters>>) -> Self {
+impl<I> SyncOrchestratorGrpcHandler<I>
+where
+    I: ConversationSyncPort
+        + StorageReadPort
+        + ConversationEventReadPort
+        + ConversationVersionIndexPort
+        + Send
+        + Sync,
+{
+    pub fn new(inner: Arc<SyncOrchestrationHandler<I>>) -> Self {
         Self { inner }
     }
 }
 
 #[tonic::async_trait]
-impl SyncService for SyncOrchestratorGrpcHandler {
+impl<I> SyncService for SyncOrchestratorGrpcHandler<I>
+where
+    I: ConversationSyncPort
+        + StorageReadPort
+        + ConversationEventReadPort
+        + ConversationVersionIndexPort
+        + Send
+        + Sync
+        + 'static,
+{
     async fn execute_sync(&self, request: Request<WireSync>) -> Result<Response<SyncRes>, Status> {
         // Only the verified context the read boundary attached; no fallback to a root context.
         let ctx = extract_ctx_from_request_opt(&request)

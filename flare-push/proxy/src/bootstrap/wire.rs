@@ -14,7 +14,7 @@ use flare_im_server_runtime::mq::kafka::KafkaProducerBuilder;
 use flare_im_server_runtime::mq::nats::NatsProducerBuilder;
 use flare_im_server_runtime::mq::producer::Producer;
 
-use crate::application::{PushProxyCommandHandler, PushTaskStatusQuery};
+use crate::application::{PushProxyCommandHandler, PushProxyQueryHandler};
 use crate::bootstrap::config::PushProxyConfig;
 use crate::infrastructure::adapters::{
     PushProxyMqPublisher, PushProxyTopics, PushTraceStore, RedisDeviceTokenRegistry,
@@ -45,24 +45,22 @@ pub async fn initialize(config: PushProxyConfig) -> Result<ApplicationContext> {
         &config.device_token_redis_url,
         config.device_token_key_prefix.clone(),
     )?);
-    let command_handler = Arc::new(PushProxyCommandHandler::new(publisher));
-    let status_query = Arc::new(PushTaskStatusQuery::new(store.clone()));
-
     // 推送决策链与设备绑定在同一个推送 Redis：到达回执写进去，管理员从这里读。
     let push_redis = Arc::new(SharedRedisConnection::new(
         redis::Client::open(config.device_token_redis_url.as_str())?,
         RedisConnectionLimits::default(),
     ));
     let trace = PushTraceRecorder::spawn(push_redis.clone(), config.trace.clone());
-    let handler = PushServiceHandler::new(
-        command_handler,
-        status_query,
+    let command_handler = Arc::new(
+        PushProxyCommandHandler::new(publisher, store.clone(), device_tokens)
+            .with_receipts(trace, Arc::new(PushProxyMetrics::new())),
+    );
+    let query_handler = Arc::new(PushProxyQueryHandler::new(
         store,
-        device_tokens,
-        delivery_refusal,
-    )
-    .with_receipts(trace, Arc::new(PushProxyMetrics::new()));
-    let admin_handler = PushAdminHandler::new(Some(Arc::new(PushTraceStore::new(push_redis))));
+        Arc::new(PushTraceStore::new(push_redis)),
+    ));
+    let handler = PushServiceHandler::new(command_handler, query_handler.clone(), delivery_refusal);
+    let admin_handler = PushAdminHandler::new(query_handler);
     let keys = KeySet::from_sources(
         config
             .internal_ctx_public_keys

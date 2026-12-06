@@ -101,3 +101,14 @@ pub trait PluginEventDeliveryPort: Send + Sync {
         timeout: Duration,
     ) -> std::result::Result<(), PluginEventDeliveryError>;
 }
+
+/// The ordered in-process dispatch routes (composition root registers them).
+#[async_trait::async_trait]
+pub trait DispatchRouteSource: Send + Sync {
+    async fn dispatch_routes(&self) -> Vec<std::sync::Arc<dyn CapabilityDispatchRoute>>;
+}
+
+/// Per-app, per-user `Dispatch` admission (abuse guard). `false`: over the quota.
+pub trait DispatchAdmission: Send + Sync {
+    fn admit(&self, app_id: &str, user_id: &str) -> bool;
+}

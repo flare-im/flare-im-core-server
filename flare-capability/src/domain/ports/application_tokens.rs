@@ -35,6 +35,32 @@ pub struct VerificationKey {
     pub public_key: [u8; 32],
 }
 
+/// Why a published Ed25519 verification key is refused.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum VerificationKeyError {
+    /// Not 32 bytes, or not a point on the curve.
+    Invalid,
+    /// A small-order point: any signature would verify.
+    Weak,
+}
+
+impl VerificationKey {
+    /// The 32-byte Ed25519 public key a publisher may register: a valid, non-weak curve point.
+    pub fn ed25519_public_key(
+        bytes: Vec<u8>,
+    ) -> std::result::Result<[u8; 32], VerificationKeyError> {
+        let public_key: [u8; 32] = bytes
+            .try_into()
+            .map_err(|_| VerificationKeyError::Invalid)?;
+        let key = ed25519_dalek::VerifyingKey::from_bytes(&public_key)
+            .map_err(|_| VerificationKeyError::Invalid)?;
+        if key.is_weak() {
+            return Err(VerificationKeyError::Weak);
+        }
+        Ok(public_key)
+    }
+}
+
 pub struct ApplicationMaterial {
     pub version: u64,
     pub keys: Vec<VerificationKey>,
@@ -74,4 +100,31 @@ pub trait ApplicationTokenStore: Send + Sync {
 #[async_trait::async_trait]
 pub trait ApplicationTokenRevocationNotice: Send + Sync {
     async fn notify(&self, app_id: &str, user_id: &str) -> Result<()>;
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn only_a_strong_32_byte_point_is_a_verification_key() {
+        let strong = ed25519_dalek::SigningKey::from_bytes(&[7; 32])
+            .verifying_key()
+            .to_bytes();
+        assert_eq!(
+            VerificationKey::ed25519_public_key(strong.to_vec()),
+            Ok(strong)
+        );
+        assert_eq!(
+            VerificationKey::ed25519_public_key(vec![1; 31]),
+            Err(VerificationKeyError::Invalid)
+        );
+        // The identity point has order one.
+        let mut identity = [0u8; 32];
+        identity[0] = 1;
+        assert_eq!(
+            VerificationKey::ed25519_public_key(identity.to_vec()),
+            Err(VerificationKeyError::Weak)
+        );
+    }
 }

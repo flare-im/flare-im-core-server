@@ -19,6 +19,7 @@ use flare_storage_writer::domain::aggregate::{
 use flare_storage_writer::infrastructure::mapping::proto as writer_convert;
 use flare_storage_writer::infrastructure::postgres_write::event_stream::event_to_insert_row;
 use flare_storage_writer::infrastructure::postgres_write::operation_store::operation_type_name;
+use flare_storage_writer::interface::consumer::convert as writer_inbound;
 
 /// Writer 领域 `EventType` 的全部变体。新增变体时 `writer_variant_list_is_exhaustive` 的 match 不再
 /// 编译，提醒把它加进来。
@@ -282,11 +283,7 @@ fn events_rows_round_trip_from_writer_to_reader_for_every_event_type() {
             expected_reader_type_name(event_type),
             "{event_type:?}"
         );
-        assert_eq!(
-            reader_convert::event_type_to_proto_i32(reader_type),
-            row.event_type,
-            "{event_type:?}"
-        );
+        assert_eq!(reader_type.wire(), row.event_type, "{event_type:?}");
         proto_types_written.push(row.event_type);
     }
 
@@ -362,11 +359,7 @@ fn operation_history_type_names_round_trip_for_every_event_type() {
     for proto in proto_event_types() {
         let name = operation_type_name(proto as i32);
         let reader_type = event_type_from_operation_type(name);
-        assert_eq!(
-            reader_convert::event_type_to_proto_i32(reader_type),
-            proto as i32,
-            "{name}"
-        );
+        assert_eq!(reader_type.wire(), proto as i32, "{name}");
     }
 
     for event_type in WRITER_EVENT_TYPES {
@@ -384,7 +377,7 @@ fn operation_history_type_names_round_trip_for_every_event_type() {
 #[test]
 fn writer_proto_mapping_is_its_own_inverse_for_every_proto_type() {
     for proto in proto_event_types() {
-        let event = writer_convert::event_from_proto(&common::Event {
+        let event = writer_inbound::event_from_proto(&common::Event {
             conversation_id: "conv-a".to_string(),
             conversation_seq: 1,
             r#type: proto as i32,

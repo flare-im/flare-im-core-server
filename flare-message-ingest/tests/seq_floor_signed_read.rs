@@ -23,7 +23,9 @@ use flare_im_server_runtime::{
     SignedActorType, SignedContextIdentity, SignedContextSigner, SignedContextVerifier,
     SignedIdentityLayer, set_signed_context_token,
 };
-use flare_storage_reader::application::handlers::MessageStorageQueryHandler;
+use flare_storage_reader::application::handlers::{
+    MessageExportCommandHandler, MessageStorageQueryHandler,
+};
 use flare_storage_reader::infrastructure::postgres_read::PgMessageStorage;
 use flare_storage_reader::infrastructure::postgres_read::base::PostgresBaseStorage;
 use flare_storage_reader::interface::grpc::{StorageReaderGrpcHandler, signed_read_service};
@@ -55,12 +57,10 @@ async fn reader(verifier: SignedContextVerifier) -> Channel {
         None,
     ));
     let handler = StorageReaderGrpcHandler::new(
-        Arc::new(MessageStorageQueryHandler::new(storage)),
+        Arc::new(MessageStorageQueryHandler::new(storage.clone())),
+        Arc::new(MessageExportCommandHandler::new(storage)),
         None,
-        Default::default(),
     )
-    .await
-    .unwrap()
     .with_head_readers(Some(verifier.clone()), Default::default());
     let layer = SignedIdentityLayer::new(verifier);
     let incoming = TcpIncoming::bind("127.0.0.1:0".parse().unwrap()).unwrap();

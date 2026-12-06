@@ -3,10 +3,12 @@
 //! as transport metadata, its absence forwards none, and a malformed or repeated one is refused as
 //! UNAUTHENTICATED before any plugin is called.
 use super::*;
-use crate::application::handlers::command::admin_dispatch::AdminPluginResult;
-use crate::application::handlers::command::admin_dispatch::tests::{
-    ALLOW_EVIDENCE, Harness, READ, harness,
+use crate::application::handlers::command::admin_dispatch::tests::{Harness, READ, harness};
+use crate::application::handlers::command::capability_dispatch::{
+    CapabilityInvocationMetrics, DispatchLimits,
 };
+use crate::domain::ports::capability::{CapabilityDispatchRoute, DispatchRouteSource};
+use crate::domain::ports::capability_audit::{CapabilityAuditLog, PolicyAuditEvent, StaffIntent};
 use crate::infrastructure::adapters::capability::InMemoryCapabilityGrants;
 use crate::test_support::staff_context_metadata_for_kid;
 use flare_im_core_capability_core::plugin::staff_reauth::{
@@ -17,22 +19,57 @@ use tonic::Code;
 
 const PROOF: &str = "header.payload.signature";
 
-/// The Capability service as deployed without a database, Staff verified by the gateway key the
-/// signed context of [`admin_query`] uses, plugins routed through the harness projection.
+/// Evidence that is always written: the Postgres audit store stands outside these tests.
+struct AcceptingAudit;
+
+#[async_trait::async_trait]
+impl CapabilityAuditLog for AcceptingAudit {
+    async fn record_policy_event(&self, _: PolicyAuditEvent<'_>) {}
+    async fn record_staff_intent(&self, _: StaffIntent<'_>) -> Result<(), String> {
+        Ok(())
+    }
+    async fn record_staff_effect(
+        &self,
+        _: &str,
+        _: &'static str,
+        _: &str,
+        _: &'static str,
+    ) -> Result<(), String> {
+        Ok(())
+    }
+}
+
+struct NoRoutes;
+
+#[async_trait::async_trait]
+impl DispatchRouteSource for NoRoutes {
+    async fn dispatch_routes(&self) -> Vec<Arc<dyn CapabilityDispatchRoute>> {
+        Vec::new()
+    }
+}
+
+/// The Capability service, Staff verified by the gateway key the signed context of
+/// [`admin_query`] uses, plugins routed through the harness projection.
 fn server(h: &Harness, verifier: SignedContextVerifier) -> CapabilityGrpcServer {
+    let audit: Arc<dyn CapabilityAuditLog> = Arc::new(AcceptingAudit);
     CapabilityGrpcServer::new(
-        CapabilityExtensionRegistry::new(),
-        Arc::new(InMemoryCapabilityGrants::new()),
-        Arc::new(CapabilityRuntimeConfig {
-            max_payload_json_bytes: 64 * 1024,
-            dispatch_timeout: Duration::from_secs(5),
-            dispatch_max_per_minute: None,
-            plugin_call_timeout: Duration::from_secs(2),
-        }),
-        None,
-        None,
-        Arc::new(CapabilityInvocationMetrics::default()),
-        h.routes.clone(),
+        Arc::new(CapabilityDispatchHandler::new(
+            Arc::new(NoRoutes),
+            h.routes.clone(),
+            Arc::new(InMemoryCapabilityGrants::new()),
+            None,
+            DispatchLimits {
+                max_payload_json_bytes: 64 * 1024,
+                dispatch_timeout: Duration::from_secs(5),
+                plugin_call_timeout: Duration::from_secs(2),
+            },
+            Arc::new(CapabilityInvocationMetrics::default()),
+        )),
+        Arc::new(PluginAdminHandler::new(
+            h.routes.clone(),
+            Some(audit),
+            Duration::from_secs(2),
+        )),
         None,
         Some(verifier),
     )
@@ -66,26 +103,12 @@ fn admin_query(proofs: &[&str]) -> (Request<PluginAdminCall>, SignedContextVerif
     (request, verifier)
 }
 
-/// The Staff identity `administer_plugin` builds from the gRPC request, dispatched as it dispatches
-/// it. The RPC's own evidence writes to the Postgres audit store and refuses to call the plugin
-/// without one, so the always-written evidence of the handler tests stands in for it.
-async fn administer_with_written_evidence(
+/// The RPC as tonic hands it over.
+async fn administer(
     server: &CapabilityGrpcServer,
     request: Request<PluginAdminCall>,
-) -> Result<AdminPluginResult, Status> {
-    let call = AdminCall::Query;
-    let staff = server.plugin_staff(&request)?;
-    let admin = plugin_admin_input(request, call)?;
-    dispatch_admin(
-        &staff,
-        &server.plugin_routes,
-        call,
-        admin,
-        server.runtime.plugin_call_timeout,
-        &ALLOW_EVIDENCE,
-    )
-    .await
-    .map_err(capability_error_to_status)
+) -> Result<PluginAdminAnswer, Status> {
+    server.query(request).await.map(Response::into_inner)
 }
 
 #[tokio::test]
@@ -97,10 +120,8 @@ async fn plugin_admin_rpc_forwards_the_staff_reauthentication_proof_to_the_plugi
     let staff = capability.plugin_staff(&request).unwrap();
     assert_eq!(staff.reauthentication_proof(), Some(PROOF));
     assert!(!format!("{staff:?} {:?}", staff.ctx).contains(PROOF));
-    let answer = administer_with_written_evidence(&capability, request)
-        .await
-        .unwrap();
-    assert!(answer.success);
+    let answer = administer(&capability, request).await.unwrap();
+    assert_eq!(answer.success, Some(true));
 
     let calls = h.plugin.calls();
     assert_eq!(calls.len(), 1);
@@ -121,11 +142,9 @@ async fn plugin_admin_rpc_without_a_proof_forwards_none() {
     let h = harness().await;
     let (request, verifier) = admin_query(&[]);
     let capability = server(&h, verifier);
-    assert!(
-        administer_with_written_evidence(&capability, request)
-            .await
-            .unwrap()
-            .success
+    assert_eq!(
+        administer(&capability, request).await.unwrap().success,
+        Some(true)
     );
     let calls = h.plugin.calls();
     assert_eq!(calls.len(), 1);
@@ -146,13 +165,7 @@ async fn plugin_admin_rpc_refuses_a_malformed_or_repeated_proof_before_the_plugi
     for proofs in refused {
         let (request, verifier) = admin_query(proofs);
         let capability = server(&h, verifier);
-        // The RPC itself, as tonic hands it over.
-        let status = capability.query(request).await.unwrap_err();
-        assert_eq!(status.code(), Code::Unauthenticated, "{proofs:?}");
-        let (request, _) = admin_query(proofs);
-        let status = administer_with_written_evidence(&capability, request)
-            .await
-            .unwrap_err();
+        let status = administer(&capability, request).await.unwrap_err();
         assert_eq!(status.code(), Code::Unauthenticated, "{proofs:?}");
     }
     assert!(h.plugin.calls().is_empty());

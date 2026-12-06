@@ -235,6 +235,80 @@ pub(crate) fn generate_conversation_id(
     Ok(conversation_id)
 }
 
+/// The Core conversation id of a business key: the type's own CID derivation of the key, so one
+/// key always names one conversation of the app (conversations are keyed by app and id), and the
+/// get-or-create path makes the create idempotent. Single chats, channels and broadcasts have keys
+/// of their own; temp and AI ids are not stable, so they take none.
+fn external_conversation_id(conversation_type: ConversationType, key: &str) -> Option<String> {
+    if key.trim() != key || key.is_empty() || key.len() > 128 || key.chars().any(char::is_control) {
+        return None;
+    }
+    match conversation_type {
+        ConversationType::Group => Some(generate_group_conversation_id(key)),
+        ConversationType::System => Some(generate_system_conversation_id(key, None)),
+        ConversationType::Customer => Some(generate_customer_conversation_id(key, "0")),
+        _ => None,
+    }
+}
+
+/// A keyed create: the conversation id the key names, and the stored `channel_id`. A group's key
+/// is also its `channel_id`, the route roster policy and group ids already use: an empty one takes
+/// the key, any other is refused. A caller-chosen id cannot go with a key.
+pub(crate) fn keyed_conversation(
+    conversation_type: ConversationType,
+    key: &str,
+    channel_id: String,
+    requested_conversation_id: bool,
+) -> Result<(String, String)> {
+    let invalid =
+        |message: &str| ErrorBuilder::new(ErrorCode::InvalidParameter, message).build_error();
+    if requested_conversation_id {
+        return Err(invalid(
+            "external_key and attributes.conversation_id are exclusive",
+        ));
+    }
+    let conversation_id = external_conversation_id(conversation_type, key).ok_or_else(|| {
+        invalid(
+            "external_key needs a GROUP, SYSTEM or CUSTOMER conversation and at most 128 printable bytes",
+        )
+    })?;
+    let channel_id = match conversation_type {
+        ConversationType::Group if channel_id.is_empty() => key.to_string(),
+        ConversationType::Group if channel_id != key => {
+            return Err(invalid("a keyed group's channel_id is its external_key"));
+        }
+        _ => channel_id,
+    };
+    Ok((conversation_id, channel_id))
+}
+
+/// The message an event takes away from everyone: a recall, or a delete for the whole
+/// conversation (a hard delete without a scope is one). A delete for one user's own view changes
+/// nobody's unread and is not a retraction.
+pub fn retracted_message(event: &flare_proto::common::Event) -> Option<&str> {
+    use flare_proto::common::event::Payload;
+    use flare_proto::common::{DeleteScope, DeleteType};
+    match event.payload.as_ref()? {
+        Payload::Recall(recall) => Some(recall.server_msg_id.as_str()),
+        Payload::Delete(delete) => {
+            let hard = delete.delete_type == Some(DeleteType::Hard as i32);
+            let global = match delete.scope {
+                Some(scope) => scope == DeleteScope::ConversationGlobal as i32,
+                None => hard,
+            };
+            global.then_some(delete.server_msg_id.as_str())
+        }
+        _ => None,
+    }
+}
+
+/// A group conversation whose stored route names it. Legacy rows can carry a missing or
+/// mismatched route; a roster-policy answer about another group's channel does not authorize
+/// this conversation.
+pub(crate) fn canonical_group_route(conversation_id: &str, channel_id: &str) -> bool {
+    !channel_id.is_empty() && generate_group_conversation_id(channel_id) == conversation_id
+}
+
 /// 用存储里取到的最后一条消息补全会话摘要。
 pub(crate) fn apply_last_message(summary: &mut ConversationSummary, last_msg: &Message) {
     summary.last_message_id = Some(last_msg.server_id.clone());
@@ -360,8 +434,14 @@ pub(crate) fn parse_cursor(cursor: Option<&str>) -> (Option<i64>, String) {
 mod tests {
     use std::collections::HashMap;
 
-    use super::{participants_for_ensure, required_route_id, valid_conversation_summary_id};
-    use crate::domain::ConversationParticipant;
+    use super::{
+        external_conversation_id, keyed_conversation, participants_for_ensure, required_route_id,
+        valid_conversation_summary_id,
+    };
+    use crate::domain::{ConversationParticipant, ConversationType};
+    use flare_im_transport::conversation::{
+        generate_group_conversation_id, validate_conversation_id,
+    };
 
     fn participant(id: &str) -> ConversationParticipant {
         ConversationParticipant {
@@ -414,5 +494,62 @@ mod tests {
             "stored"
         );
         assert!(required_route_id(&HashMap::new(), "channel_id", None, "channel").is_err());
+    }
+
+    #[test]
+    fn one_key_names_one_conversation_of_its_type() {
+        let group = external_conversation_id(ConversationType::Group, "g-42").unwrap();
+        assert_eq!(group, generate_group_conversation_id("g-42"));
+        let system = external_conversation_id(ConversationType::System, "g-42").unwrap();
+        let customer = external_conversation_id(ConversationType::Customer, "g-42").unwrap();
+        for id in [&group, &system, &customer] {
+            validate_conversation_id(id).unwrap();
+        }
+        assert!(group != system && system != customer);
+        assert_ne!(
+            external_conversation_id(ConversationType::Group, "g-43").unwrap(),
+            group
+        );
+    }
+
+    #[test]
+    fn unkeyable_types_and_bad_keys_are_refused() {
+        for conversation_type in [
+            ConversationType::Single,
+            ConversationType::Temp,
+            ConversationType::Ai,
+            ConversationType::Channel,
+            ConversationType::Broadcast,
+            ConversationType::Unspecified,
+        ] {
+            assert!(external_conversation_id(conversation_type, "k").is_none());
+        }
+        for key in ["", " k", "k\n", &"k".repeat(129)] {
+            assert!(
+                external_conversation_id(ConversationType::Group, key).is_none(),
+                "{key:?}"
+            );
+        }
+    }
+
+    #[test]
+    fn a_missing_or_mismatched_route_cannot_use_the_provider() {
+        let conversation_id = generate_group_conversation_id("route");
+        assert!(super::canonical_group_route(&conversation_id, "route"));
+        assert!(!super::canonical_group_route(&conversation_id, "other"));
+        assert!(!super::canonical_group_route(&conversation_id, ""));
+    }
+
+    #[test]
+    fn a_keyed_group_routes_by_its_key() {
+        let (id, channel) =
+            keyed_conversation(ConversationType::Group, "g-1", String::new(), false).unwrap();
+        assert_eq!(id, generate_group_conversation_id("g-1"));
+        assert_eq!(channel, "g-1");
+        assert!(keyed_conversation(ConversationType::Group, "g-1", "g-2".into(), false).is_err());
+        assert!(keyed_conversation(ConversationType::Group, "g-1", String::new(), true).is_err());
+        let (_, channel) =
+            keyed_conversation(ConversationType::System, "s-1", "route".into(), false).unwrap();
+        assert_eq!(channel, "route");
     }
 }

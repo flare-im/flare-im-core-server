@@ -164,8 +164,9 @@ impl ApplicationBootstrap {
 
         let runtime = spawn_event_consumers(
             runtime,
-            context.read_receipt_consumer,
-            context.conversation_ensure_consumer,
+            context.event_handler,
+            context.read_receipt_feed,
+            context.conversation_ensure_feed,
         );
 
         // 运行服务（带服务注册）
@@ -189,47 +190,55 @@ impl ApplicationBootstrap {
     }
 }
 
-/// 把已初始化的 JetStream 消费者纳入 Runtime 管理。
+/// 把已初始化的 JetStream 订阅接到会话事件处理上，纳入 Runtime 管理；停机信号到达即退出循环，
+/// 不再等运行时的任务停机超时。
 fn spawn_event_consumers(
     mut runtime: ServiceRuntime,
-    read_receipt_consumer: Option<wire::ProductionReadReceiptConsumer>,
-    conversation_ensure_consumer: Option<wire::ProductionConversationEnsureConsumer>,
+    handler: std::sync::Arc<wire::ProductionEventHandler>,
+    read_receipt_feed: Option<crate::infrastructure::adapters::event_feed_mq::MqEventFeed>,
+    conversation_ensure_feed: Option<crate::infrastructure::adapters::event_feed_mq::MqEventFeed>,
 ) -> ServiceRuntime {
-    // 将 ReadReceipt JetStream 消费者纳入 Runtime 管理；停机信号到达即退出循环，
-    // 不再等运行时的任务停机超时。
-    if let Some(consumer) = read_receipt_consumer {
+    if let Some(feed) = read_receipt_feed {
+        let handler = std::sync::Arc::clone(&handler);
         runtime =
             runtime.add_spawn_with_shutdown("read-receipt-consumer", |shutdown_rx| async move {
-                consumer
-                    .run_until(async {
+                feed.run_until(
+                    async {
                         let _ = shutdown_rx.await;
-                    })
-                    .await
-                    .map_err(|e| -> Box<dyn std::error::Error + Send + Sync> {
-                        Box::new(std::io::Error::other(format!(
-                            "read-receipt-consumer error: {}",
-                            e
-                        )))
-                    })
+                    },
+                    |payload, transport_app| {
+                        let handler = std::sync::Arc::clone(&handler);
+                        async move {
+                            handler
+                                .handle_message_event(&payload, transport_app.as_deref())
+                                .await
+                        }
+                    },
+                )
+                .await;
+                Ok(())
             });
     }
 
-    // 将 ConversationEnsure JetStream 消费者纳入 Runtime 管理
-    if let Some(consumer) = conversation_ensure_consumer {
+    if let Some(feed) = conversation_ensure_feed {
         runtime = runtime.add_spawn_with_shutdown(
             "conversation-ensure-consumer",
             |shutdown_rx| async move {
-                consumer
-                    .run_until(async {
+                feed.run_until(
+                    async {
                         let _ = shutdown_rx.await;
-                    })
-                    .await
-                    .map_err(|e| -> Box<dyn std::error::Error + Send + Sync> {
-                        Box::new(std::io::Error::other(format!(
-                            "conversation-ensure-consumer error: {}",
-                            e
-                        )))
-                    })
+                    },
+                    |payload, transport_app| {
+                        let handler = std::sync::Arc::clone(&handler);
+                        async move {
+                            handler
+                                .handle_conversation_ensure(&payload, transport_app.as_deref())
+                                .await
+                        }
+                    },
+                )
+                .await;
+                Ok(())
             },
         );
     }

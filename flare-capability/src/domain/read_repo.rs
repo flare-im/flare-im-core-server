@@ -110,3 +110,40 @@ pub trait HookExecutionRepository: Send + Sync {
         filter: &crate::domain::aggregate::HookExecutionFilter,
     ) -> flare_im_server_runtime::error::Result<Vec<crate::domain::aggregate::StoredHookExecution>>;
 }
+
+/// Hook 配置的读端口（`hook_configs` 与部署摘要）。
+#[async_trait::async_trait]
+pub trait HookConfigReadRepository: Send + Sync {
+    async fn get_by_id(
+        &self,
+        id: i64,
+    ) -> flare_im_server_runtime::error::Result<Option<crate::domain::aggregate::StoredHookConfig>>;
+
+    /// `scope` 为 `None` 时找平台行。
+    async fn get_by_name(
+        &self,
+        scope: Option<&str>,
+        hook_type: &str,
+        name: &str,
+    ) -> flare_im_server_runtime::error::Result<Option<crate::domain::aggregate::StoredHookConfig>>;
+
+    /// 这个类型、这个名字有没有被平台行（停用的也算）或部署摘要里的 Hook 占用。
+    async fn global_name_exists(
+        &self,
+        hook_type: &str,
+        name: &str,
+    ) -> flare_im_server_runtime::error::Result<bool>;
+
+    /// 一个范围自己的 Hook（`None` 为平台），按类型、先后、id 排序。
+    async fn list(
+        &self,
+        scope: Option<&str>,
+        hook_type: Option<&str>,
+        enabled_only: bool,
+    ) -> flare_im_server_runtime::error::Result<Vec<crate::domain::aggregate::StoredHookConfig>>;
+
+    /// 部署摘要，每个服务一行。
+    async fn deployment_profiles(
+        &self,
+    ) -> flare_im_server_runtime::error::Result<Vec<crate::domain::aggregate::HookDeploymentProfile>>;
+}

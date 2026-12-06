@@ -4,15 +4,17 @@ use std::collections::HashMap;
 
 use flare_grpc_proto::signaling::online::{
     DeviceConflictStrategy as ProtoStrategy, DeviceInfo, GetOnlineStatusRequest,
-    GetOnlineStatusResponse, HeartbeatRequest, KickDeviceRequest, LoginRequest, LoginResponse,
-    LogoutRequest, OnlineStatus, ReportDeviceStateRequest, UserPresence as ProtoUserPresence,
+    GetOnlineStatusResponse, HeartbeatRequest, KickAppRequest, KickAppResponse, KickDeviceRequest,
+    LoginRequest, LoginResponse, LogoutRequest, OnlineStatus, ReportDeviceStateRequest,
+    UserPresence as ProtoUserPresence, UserPresenceEvent,
 };
 use flare_proto::common::{
     DeviceAppState as ProtoDeviceAppState, DeviceAttention as ProtoDeviceAttention,
 };
 
 use crate::application::commands::{
-    HeartbeatCommand, LoginCommand, LogoutCommand, ReportDeviceStateCommand,
+    HeartbeatCommand, KickAppCommand, LoginCommand, LogoutCommand, ReportDeviceStateCommand,
+    RevokeIdentitySessionsCommand,
 };
 use crate::application::handlers::command::DeviceKick;
 use crate::application::queries::GetOnlineStatusQuery;
@@ -22,7 +24,16 @@ use crate::domain::aggregate::{
     DeviceStateUpdate, TokenVersion,
 };
 use crate::domain::aggregate::{LoginAttempt, LoginOutcome, OnlineStatusRecord, UserPresence};
-use crate::infrastructure::adapters::presence_conversion::timestamp;
+use crate::domain::ports::presence::PresenceChangeEvent;
+use crate::domain::ports::{AppKickFenceError, SessionRevocation};
+
+/// 领域时刻转线上时间戳。
+fn timestamp(at: chrono::DateTime<chrono::Utc>) -> prost_types::Timestamp {
+    prost_types::Timestamp {
+        seconds: at.timestamp(),
+        nanos: i32::try_from(at.timestamp_subsec_nanos()).unwrap_or(i32::MAX),
+    }
+}
 
 /// 未指定（或本版本不认识）的策略为空，由登录用例拒绝。
 fn conflict_strategy(strategy: ProtoStrategy) -> Option<DeviceConflictStrategy> {
@@ -228,6 +239,72 @@ impl From<UserPresence> for ProtoUserPresence {
             devices: devices(&presence.devices),
             last_seen: Some(timestamp(presence.last_seen)),
         }
+    }
+}
+
+impl TryFrom<KickAppRequest> for KickAppCommand {
+    type Error = tonic::Status;
+
+    fn try_from(request: KickAppRequest) -> Result<Self, Self::Error> {
+        Ok(Self {
+            expected_app_version: request.expected_app_version.ok_or_else(|| {
+                tonic::Status::invalid_argument("scheduler kick requires app version")
+            })?,
+            app_id: request.app_id,
+            reason: request.reason,
+        })
+    }
+}
+
+impl From<AppKickFenceError> for tonic::Status {
+    fn from(error: AppKickFenceError) -> Self {
+        match error {
+            AppKickFenceError::InvalidArgument(reason) => Self::invalid_argument(reason),
+            AppKickFenceError::Busy(reason) => Self::resource_exhausted(reason),
+            AppKickFenceError::Unavailable(reason) => Self::unavailable(reason),
+            AppKickFenceError::NotReady(reason) => Self::failed_precondition(reason),
+            AppKickFenceError::Deadline(reason) => Self::deadline_exceeded(reason),
+            AppKickFenceError::Kick(error) => error.into(),
+        }
+    }
+}
+
+/// `None` 表示应用版本已被取代，没有踢线。
+pub fn kick_app_response(kicked: Option<u32>) -> KickAppResponse {
+    KickAppResponse {
+        kicked: kicked.unwrap_or(0),
+        superseded: kicked.is_none(),
+    }
+}
+
+/// 订阅流里的单条在线状态变化。
+pub fn user_presence_event(event: PresenceChangeEvent) -> UserPresenceEvent {
+    UserPresenceEvent {
+        user_id: event.user_id,
+        is_online: event.status.online,
+        device_id: event.status.device_id.unwrap_or_default(),
+        timestamp: Some(timestamp(event.occurred_at)),
+    }
+}
+
+/// 已复核的吊销请求：应用、请求与签名方取自签名上下文。
+pub fn revoke_identity_sessions_command(
+    input: flare_grpc_proto::auth_revoke::RevokeIdentitySessionsRequest,
+    claims: flare_im_server_runtime::auth::SignedContextClaims,
+    signed_context: String,
+) -> RevokeIdentitySessionsCommand {
+    RevokeIdentitySessionsCommand {
+        revocation: SessionRevocation {
+            app_id: claims.app_id,
+            user_id: input.user_id,
+            revocation_id: input.revocation_id,
+            session_ids: input.session_ids,
+            cutoff_ms: input.cutoff_ms,
+            signed_context,
+        },
+        request_id: claims.request_id,
+        actor_id: claims.actor_id,
+        signing_key_id: claims.kid,
     }
 }
 

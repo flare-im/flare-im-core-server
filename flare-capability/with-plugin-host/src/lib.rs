@@ -12,7 +12,9 @@ use flare_capability::capability_core::plugin::{
 use flare_capability::domain::ports::service_dispatch::{
     PluginServiceDispatch, ServiceDispatchError,
 };
-use flare_capability::interface::grpc::service_directory::ServiceDirectory;
+use flare_capability::application::handlers::query::service_directory::{
+    ServiceAdmissionError, ServiceDirectory,
+};
 use flare_im_plugin_host::service::PluginServiceRouter;
 use std::sync::Arc;
 use tonic::{Code, Status};
@@ -71,20 +73,34 @@ fn dispatch_error(status: &Status) -> ServiceDispatchError {
 
 struct Directory(Arc<ServiceDirectory>);
 
+fn admission_status(error: ServiceAdmissionError) -> Status {
+    match error {
+        ServiceAdmissionError::Unavailable(message) => Status::unavailable(message),
+        ServiceAdmissionError::Denied(message) => Status::permission_denied(message),
+        ServiceAdmissionError::Exhausted(message) => Status::resource_exhausted(message),
+    }
+}
+
 #[tonic::async_trait]
 impl flare_im_plugin_host::service::ServiceDirectory for Directory {
     async fn snapshot(&self, app: &str) -> Result<Arc<PluginRuntimeSnapshot>, Status> {
-        self.0.snapshot(app).await
+        self.0.snapshot(app).await.map_err(admission_status)
     }
     async fn check_policy(&self, app: &str, operation: &str) -> Result<(), Status> {
-        self.0.check_policy(app, operation).await
+        self.0
+            .check_policy(app, operation)
+            .await
+            .map_err(admission_status)
     }
     async fn reserve_service(
         &self,
         claims: &PluginServiceClaims,
         origin_request: &str,
     ) -> Result<(), Status> {
-        self.0.reserve_service(claims, origin_request).await
+        self.0
+            .reserve_service(claims, origin_request)
+            .await
+            .map_err(admission_status)
     }
 }
 

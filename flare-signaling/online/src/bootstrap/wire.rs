@@ -19,10 +19,12 @@ use crate::bootstrap::config::OnlineConfig;
 use crate::domain::ports::connection_event_publisher::NoopConnectionEventPublisher;
 use crate::domain::ports::push_binding::BindingRevocationSink;
 use crate::infrastructure::adapters::GrpcPushProxyClient;
+use crate::infrastructure::adapters::app_kick_fence::PgAppKickFence;
 use crate::infrastructure::adapters::session_redis::{
     RedisConversationRepository, RedisGatewaySweepRepository, RedisPresencePublisher,
     RedisPresenceWatcher, RedisSubscriptionRepository,
 };
+use crate::infrastructure::adapters::session_revocation_projection::GrpcSessionRevocationProjection;
 use crate::interface::grpc::OnlineHandler;
 use flare_im_core_service_kit::app_runtime::AppRuntimeCache;
 use flare_im_server_runtime::SignedContextVerifier;
@@ -136,7 +138,13 @@ pub async fn initialize(
             .with_binding_revocations(binding_revocations),
     );
 
-    let user_handler = Arc::new(OnlineUserHandler::new(user_domain_service.clone()));
+    let user_handler = user_handler(
+        online_config,
+        consul,
+        user_domain_service.clone(),
+        &app_runtime,
+    )
+    .await?;
     let presence_watcher_handler =
         Arc::new(OnlinePresenceWatcherHandler::new(presence_watcher.clone()));
 
@@ -169,7 +177,6 @@ pub async fn initialize(
         presence_watcher_handler,
     )
     .with_control_verifier(control_verifier)
-    .with_app_kick_fence(app_runtime.kick_fence())
     .with_identity_verifier(identity_verifier)
     .with_trusted_integrations(
         flare_im_core_service_kit::trusted_integration::TrustedIntegrationPrincipals::from_list(
@@ -270,6 +277,43 @@ struct PushProxyChannels {
 /// 推送通道：配了 Push Proxy 地址才接。交接上报与绑定吊销共用一个客户端（同一条通道、同一把
 /// 签名器），各有各的队列与派发任务。调用以 Online 自己的 Service 身份签名，所以地址配了而没有
 /// 本 Cell 的签名私钥时拒绝启动，不留一个每次调用都被拒的半配置状态。
+/// 用户侧用例：身份吊销先投影到 Capability，调度器踢应用走 Postgres 围栏。
+async fn user_handler(
+    online_config: &OnlineConfig,
+    consul: &flare_im_core_service_kit::discovery::ConsulAgent,
+    users: Arc<UserService<RedisConversationRepository>>,
+    app_runtime: &AppRuntimeCache,
+) -> Result<Arc<OnlineUserHandler<RedisConversationRepository>>> {
+    let capability = capability_channel(online_config, consul).await?;
+    let fence = app_runtime.kick_fence().map(|fence| {
+        Arc::new(PgAppKickFence(fence)) as Arc<dyn crate::domain::ports::AppKickFence>
+    });
+    Ok(Arc::new(
+        OnlineUserHandler::new(
+            users,
+            Arc::new(GrpcSessionRevocationProjection::new(capability)),
+        )
+        .with_app_kick_fence(fence),
+    ))
+}
+
+/// Capability 通道：身份吊销先记进它的令牌投影。
+async fn capability_channel(
+    online_config: &OnlineConfig,
+    consul: &flare_im_core_service_kit::discovery::ConsulAgent,
+) -> Result<tonic::transport::Channel> {
+    use flare_im_core_service_kit::discovery::{GrpcChannelResolver, RegistryView};
+    use flare_im_core_service_kit::service_names::CAPABILITY;
+    let fallback = online_config
+        .registry
+        .static_endpoint(CAPABILITY)
+        .unwrap_or_default();
+    GrpcChannelResolver::new(consul.clone(), &online_config.registry)
+        .connect_with_fallback(CAPABILITY, &fallback)
+        .await
+        .map_err(flare_im_server_runtime::error::FlareError::system)
+}
+
 fn push_proxy_channels(
     online_config: &OnlineConfig,
     consul: &flare_im_core_service_kit::discovery::ConsulAgent,
@@ -518,12 +562,7 @@ impl OnlineAdminService for WiredOnlineHandler {
 
 #[tonic::async_trait]
 impl flare_grpc_proto::auth_revoke::auth_revocation_service_server::AuthRevocationService
-    for crate::interface::grpc::ProjectedRevocation<
-        RedisConversationRepository,
-        RedisSubscriptionRepository,
-        RedisPresencePublisher,
-        RedisPresenceWatcher,
-    >
+    for WiredOnlineHandler
 {
     async fn revoke_identity_sessions(
         &self,
@@ -532,7 +571,7 @@ impl flare_grpc_proto::auth_revoke::auth_revocation_service_server::AuthRevocati
         Response<flare_grpc_proto::auth_revoke::RevokeIdentitySessionsResponse>,
         Status,
     > {
-        self.project_and_apply(request).await
+        self.handle_revoke_identity_sessions(request).await
     }
 }
 

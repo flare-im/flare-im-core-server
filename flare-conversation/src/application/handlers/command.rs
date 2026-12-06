@@ -6,10 +6,11 @@ use flare_im_server_runtime::error::{Result, require_user_id};
 use tracing::debug;
 
 use crate::application::commands::{
-    CreateConversationCommand, DeleteConversationCommand, ForceConversationSyncCommand,
-    ManageParticipantsCommand, MarkConversationAsReadCommand, PurgeConversationHistoryCommand,
-    UpdateConversationCommand, UpdateConversationUserSettingsCommand, UpdateCursorCommand,
-    UpdatePresenceCommand, UpdateUserNotificationSettingsCommand,
+    CreateConversationCommand, DeleteConversationCommand, EnsureConversationCommand,
+    ForceConversationSyncCommand, ManageParticipantsCommand, MarkConversationAsReadCommand,
+    PurgeConversationHistoryCommand, UpdateConversationCommand,
+    UpdateConversationUserSettingsCommand, UpdateCursorCommand, UpdatePresenceCommand,
+    UpdateUserNotificationSettingsCommand,
 };
 use crate::application::policy::settings_owner;
 use crate::domain::ports::PresenceRepository;
@@ -40,32 +41,69 @@ where
         }
     }
 
-    /// 处理创建会话命令
+    /// 处理创建会话命令。带业务键时会话 ID 由键推导（群的 `channel_id` 就是键），见
+    /// [`keyed_conversation`](crate::domain::aggregate::keyed_conversation)。
     pub async fn handle_create_conversation(
         &self,
         ctx: &Context,
-        command: CreateConversationCommand,
+        mut command: CreateConversationCommand,
     ) -> Result<crate::domain::Conversation> {
         debug!(
             conversation_type = command.conversation_type.as_int(),
             business_type = %command.business_type,
             "Handling create session command"
         );
-
-        let session = self
-            .create_conversation(
-                ctx,
+        if let Some(key) = command.external_key.take() {
+            let (conversation_id, channel_id) = crate::domain::aggregate::keyed_conversation(
                 command.conversation_type,
-                command.business_type,
-                command.participants,
-                command.attributes,
-                command.visibility,
-                command.channel_id,
-            )
-            .await?;
+                &key,
+                std::mem::take(&mut command.channel_id),
+                command.conversation_id.is_some(),
+            )?;
+            command.conversation_id = Some(conversation_id);
+            command.channel_id = channel_id;
+        }
+
+        let session = self.create_conversation(ctx, command).await?;
 
         debug!(conversation_id = %session.conversation_id, "Conversation created");
         Ok(session)
+    }
+
+    /// 处理会话确保事件：按给定 ID 幂等建私有会话。初始成员无历史下限——他们本来就在场，没有
+    /// 「入群前」可言。
+    pub async fn handle_ensure_conversation(
+        &self,
+        ctx: &Context,
+        command: EnsureConversationCommand,
+    ) -> Result<crate::domain::Conversation> {
+        let participants = command
+            .participant_ids
+            .into_iter()
+            .map(|user_id| crate::domain::ConversationParticipant {
+                user_id,
+                roles: vec![],
+                muted: false,
+                pinned: false,
+                attributes: std::collections::HashMap::new(),
+                visible_from_seq: 0,
+                mention_only: false,
+            })
+            .collect();
+        self.create_conversation(
+            ctx,
+            CreateConversationCommand {
+                conversation_type: command.conversation_type,
+                business_type: command.business_type,
+                participants,
+                attributes: std::collections::HashMap::new(),
+                visibility: crate::domain::ConversationVisibility::Private,
+                channel_id: command.channel_id,
+                conversation_id: Some(command.conversation_id),
+                external_key: None,
+            },
+        )
+        .await
     }
 
     /// 处理删除会话命令

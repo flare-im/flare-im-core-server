@@ -45,3 +45,9 @@ impl DispatchRateLimiter {
         true
     }
 }
+
+impl crate::domain::ports::capability::DispatchAdmission for DispatchRateLimiter {
+    fn admit(&self, app_id: &str, user_id: &str) -> bool {
+        self.check_and_record(app_id, user_id)
+    }
+}

@@ -24,22 +24,26 @@ use tracing::instrument;
 use crate::application::commands::ProcessEventCommand;
 use crate::application::handlers::MessageOperationCommandHandler;
 use crate::application::handlers::command::operation::is_operation_conflict;
-use crate::infrastructure::mapping::proto::{enrich_operation_event_from_ctx, event_from_proto};
-
-type MessageOperationHandler = MessageOperationCommandHandler<
-    crate::infrastructure::postgres_write::postgres_store::PostgresMessageStore,
-    crate::infrastructure::postgres_write::event_stream::PostgresEventStreamStore,
->;
+use crate::domain::{ArchiveStoreRepository, EventStreamRepository};
+use crate::interface::consumer::convert::{enrich_operation_event_from_ctx, event_from_proto};
 
 /// 操作事件消费者处理器
 ///
-/// 处理 `TOPIC_MESSAGE_EVENTS` 中的 MqEnvelope 消息，负责操作事件持久化
-pub struct MessageEventsHandler {
+/// 处理 `TOPIC_MESSAGE_EVENTS` 中的 MqEnvelope 消息，负责操作事件持久化；具体仓储由 bootstrap 选定。
+pub struct MessageEventsHandler<A, E>
+where
+    A: ArchiveStoreRepository + Send + Sync,
+    E: EventStreamRepository + Send + Sync,
+{
     /// 操作事件处理器（应用层）
-    operation_handler: Arc<MessageOperationHandler>,
+    operation_handler: Arc<MessageOperationCommandHandler<A, E>>,
 }
 
-impl MessageEventsHandler {
+impl<A, E> MessageEventsHandler<A, E>
+where
+    A: ArchiveStoreRepository + Send + Sync,
+    E: EventStreamRepository + Send + Sync,
+{
     /// 创建新的操作事件消费者处理器
     ///
     /// # 参数
@@ -47,13 +51,17 @@ impl MessageEventsHandler {
     ///
     /// # 返回
     /// - `Self`: 操作事件消费者处理器实例
-    pub fn new(operation_handler: Arc<MessageOperationHandler>) -> Self {
+    pub fn new(operation_handler: Arc<MessageOperationCommandHandler<A, E>>) -> Self {
         Self { operation_handler }
     }
 }
 
 #[async_trait]
-impl MessageHandler for MessageEventsHandler {
+impl<A, E> MessageHandler for MessageEventsHandler<A, E>
+where
+    A: ArchiveStoreRepository + Send + Sync + 'static,
+    E: EventStreamRepository + Send + Sync + 'static,
+{
     /// 处理 MQ 消息
     ///
     /// # 处理流程
@@ -196,9 +204,13 @@ impl MessageEventsConsumerFactory {
     ///
     /// # 返回
     /// - `Arc<dyn MessageHandler>`: 操作事件处理器实例
-    pub fn create_handler(
-        operation_handler: Arc<MessageOperationHandler>,
-    ) -> Arc<dyn MessageHandler> {
+    pub fn create_handler<A, E>(
+        operation_handler: Arc<MessageOperationCommandHandler<A, E>>,
+    ) -> Arc<dyn MessageHandler>
+    where
+        A: ArchiveStoreRepository + Send + Sync + 'static,
+        E: EventStreamRepository + Send + Sync + 'static,
+    {
         Arc::new(MessageEventsHandler::new(operation_handler))
     }
 

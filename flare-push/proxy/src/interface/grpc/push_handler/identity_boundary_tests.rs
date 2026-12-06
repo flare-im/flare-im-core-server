@@ -1,3 +1,14 @@
+use std::collections::HashMap;
+
+use flare_im_core_contracts::service_names::{ACCESS_GATEWAY, SIGNALING_ONLINE};
+use flare_im_server_runtime::auth::SignedContextClaims;
+use flare_proto::common::{DeviceHandoff, DeviceHandoffCause};
+
+use super::super::convert::device_binding::{
+    BINDING_REVOCATION_REASONS, validate_binding_revocation,
+};
+use super::super::convert::push::MAX_HANDOFF_PENDING;
+use super::identity::{validate_actor_claims, validate_binding_revoker, validate_handoff_reporter};
 use super::*;
 
 #[test]
@@ -390,10 +401,4 @@ fn a_binding_revocation_must_belong_to_the_signed_app() {
             .code(),
         tonic::Code::PermissionDenied
     );
-}
-
-#[test]
-fn the_log_names_every_device_as_all() {
-    assert_eq!(revoked_device_label(""), "all");
-    assert_eq!(revoked_device_label("d1"), "d1");
 }

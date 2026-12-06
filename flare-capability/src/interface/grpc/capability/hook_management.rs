@@ -1,4 +1,4 @@
-//! Typed management operations on the local Hook service.
+//! Typed management operations on Hook configuration and execution evidence.
 mod commands;
 mod views;
 
@@ -12,33 +12,72 @@ use flare_im_server_runtime::auth::management::{
     DEPLOYMENT_SCOPE_APP,
     permission::{HOOKS_DEPLOYMENT_WRITE, HOOKS_READ},
 };
-use tonic::{Request, Response, Status};
+use flare_im_server_runtime_gateway::errors::GatewayError;
+use tonic::{Code, Request, Response, Status};
 
-use super::administer::{
-    Access, HookAdministrator, require_evidence_scope, require_hook_scope, trusted_request,
+use crate::application::commands::hook_config::{
+    DeleteHookConfig, HookConfigCommand, ProbeHookTarget, SetHookStatus,
 };
-use crate::infrastructure::postgres_write::hook_config::PostgresHookConfigRepository;
-use crate::interface::grpc::hooks::HookServiceServer;
+use crate::application::handlers::command::hook_config::HookConfigCommandHandler;
+use crate::application::handlers::query::hook_config::HookConfigQueryHandler;
+use crate::application::queries::hook_config::{
+    GetHookConfig, GetHookStatistics, ListHookConfigs, ListHookExecutions,
+};
+use crate::domain::aggregate::{HookConfigError, HookScopeGrant};
 use views::*;
 
 #[derive(Clone)]
 pub struct HookManagementGrpcServer {
-    inner: Option<Arc<HookServiceServer>>,
-    repository: Option<Arc<PostgresHookConfigRepository>>,
+    commands: Option<Arc<HookConfigCommandHandler>>,
+    queries: Option<Arc<HookConfigQueryHandler>>,
 }
 
 impl HookManagementGrpcServer {
+    /// Without a database both are absent and every call is unavailable.
     pub fn new(
-        inner: Option<Arc<HookServiceServer>>,
-        repository: Option<Arc<PostgresHookConfigRepository>>,
+        commands: Option<Arc<HookConfigCommandHandler>>,
+        queries: Option<Arc<HookConfigQueryHandler>>,
     ) -> Self {
-        Self { inner, repository }
+        Self { commands, queries }
     }
 
-    fn governance(&self) -> Result<&HookServiceServer, Status> {
-        self.inner
+    fn queries(&self) -> Result<&HookConfigQueryHandler, Status> {
+        self.queries
             .as_deref()
             .ok_or_else(|| Status::unavailable("hook governance unavailable"))
+    }
+
+    fn commands(&self) -> Result<&HookConfigCommandHandler, Status> {
+        self.commands
+            .as_deref()
+            .ok_or_else(|| Status::unavailable("hook command store unavailable"))
+    }
+}
+
+/// The scope the verified Staff context grants: its signed app, whether it is platform staff, and
+/// the signed permission code.
+fn grant(staff: &VerifiedStaff) -> HookScopeGrant {
+    HookScopeGrant {
+        app_id: staff.app_id.clone(),
+        platform: staff.app_id == DEPLOYMENT_SCOPE_APP && staff.is_deployment_staff(),
+        permission: staff.permission.clone(),
+    }
+}
+
+fn hook_status(error: HookConfigError) -> Status {
+    match error {
+        HookConfigError::InvalidArgument(reason) => Status::invalid_argument(reason),
+        HookConfigError::NotFound(reason) => Status::not_found(reason),
+        HookConfigError::AlreadyExists(reason) => Status::already_exists(reason),
+        HookConfigError::FailedPrecondition(reason) => Status::failed_precondition(reason),
+        HookConfigError::PermissionDenied(reason) => Status::permission_denied(reason),
+        HookConfigError::Unavailable(reason) => Status::unavailable(reason),
+        HookConfigError::Internal(reason) => Status::internal(reason),
+        HookConfigError::IdempotencyConflict => GatewayError::rpc_status(
+            Code::AlreadyExists,
+            "IDEMPOTENCY_CONFLICT",
+            "idempotency key already used",
+        ),
     }
 }
 
@@ -49,20 +88,19 @@ impl HookManagementService for HookManagementGrpcServer {
         request: Request<ListManagedHooksRequest>,
     ) -> Result<Response<ManagedHooksPage>, Status> {
         let staff = management_staff(&request, HOOKS_READ)?;
-        let app = if staff.app_id == DEPLOYMENT_SCOPE_APP {
-            ""
-        } else {
-            &staff.app_id
-        };
-        let (input, limit) = build_list_request(app, request.get_ref())?;
-        let actor = HookAdministrator::from_staff(&staff);
-        actor.require_scope(app, Access::Read)?;
-        let result = self
-            .governance()?
-            .grpc_list_hook_configs(trusted_request(input, &actor, &staff.request_id))
-            .await?
-            .into_inner();
-        Ok(Response::new(hooks_page_http(result, limit)))
+        let query = request.into_inner();
+        let limit = hook_page_limit(query.limit)?;
+        let page = self
+            .queries()?
+            .list(ListHookConfigs {
+                grant: grant(&staff),
+                hook_type: query.hook_type.filter(|kind| !kind.is_empty()),
+                enabled_only: query.enabled_only.unwrap_or(false),
+                limit,
+            })
+            .await
+            .map_err(hook_status)?;
+        Ok(Response::new(hooks_page_http(page, limit)))
     }
 
     async fn get_hook(
@@ -70,50 +108,59 @@ impl HookManagementService for HookManagementGrpcServer {
         request: Request<ManagedHookId>,
     ) -> Result<Response<ManagedHookDetail>, Status> {
         let staff = management_staff(&request, HOOKS_READ)?;
-        let actor = HookAdministrator::from_staff(&staff);
-        let input = GetHookConfigRequest {
-            hook_id: request.into_inner().hook_id,
-        };
-        let result = self
-            .governance()?
-            .grpc_get_hook_config(trusted_request(input, &actor, &staff.request_id))
-            .await?
-            .into_inner();
-        let config = result
-            .config
-            .ok_or_else(|| Status::not_found("hook not found"))?;
-        actor.require_scope(&config.app_id, Access::Read)?;
-        let hook = hook_http(config);
-        Ok(Response::new(ManagedHookDetail { hook: Some(hook) }))
+        let stored = self
+            .queries()?
+            .get(GetHookConfig {
+                grant: grant(&staff),
+                hook_id: request.into_inner().hook_id,
+            })
+            .await
+            .map_err(hook_status)?;
+        Ok(Response::new(ManagedHookDetail {
+            hook: Some(hook_http(stored)),
+        }))
     }
 
     async fn create_hook(
         &self,
         request: Request<CreateManagedHookRequest>,
     ) -> Result<Response<ManagedHookDetail>, Status> {
-        self.write(request, "hooks.create", commands::create).await
+        self.write(request, commands::create).await
     }
 
     async fn update_hook(
         &self,
         request: Request<UpdateManagedHookRequest>,
     ) -> Result<Response<ManagedHookDetail>, Status> {
-        self.write(request, "hooks.update", commands::update).await
+        self.write(request, commands::update).await
     }
 
     async fn delete_hook(
         &self,
         request: Request<ManagedHookId>,
     ) -> Result<Response<DeleteManagedHookResult>, Status> {
-        self.write(request, "hooks.delete", commands::delete).await
+        self.write(request, |input: ManagedHookId| {
+            Ok(HookConfigCommand::Delete(DeleteHookConfig {
+                hook_id: input.hook_id,
+            }))
+        })
+        .await
     }
 
     async fn set_hook_status(
         &self,
         request: Request<SetManagedHookStatusRequest>,
     ) -> Result<Response<ManagedHookStatus>, Status> {
-        self.write(request, "hooks.set_status", commands::set_status)
-            .await
+        self.write(request, |input: SetManagedHookStatusRequest| {
+            let enabled = input
+                .enabled
+                .ok_or_else(|| Status::invalid_argument("enabled is required"))?;
+            Ok(HookConfigCommand::SetStatus(SetHookStatus {
+                hook_id: input.hook_id,
+                enabled,
+            }))
+        })
+        .await
     }
 
     async fn get_hook_statistics(
@@ -122,18 +169,18 @@ impl HookManagementService for HookManagementGrpcServer {
     ) -> Result<Response<ManagedHookStatistics>, Status> {
         let staff = management_staff(&request, HOOKS_READ)?;
         let query = request.into_inner();
-        let input = build_statistics_request(&query.hook_id, &query)?;
-        let actor = HookAdministrator::from_staff(&staff);
-        let governance = self.governance()?;
-        require_evidence_scope(governance, &query.hook_id, &actor, &staff.request_id).await?;
-        let result = governance
-            .grpc_get_hook_statistics(trusted_request(input, &actor, &staff.request_id))
-            .await?
-            .into_inner();
-        Ok(Response::new(statistics_http(
-            query.hook_id,
-            result.statistics,
-        )))
+        check_time_range(query.start_time, query.end_time)?;
+        let statistics = self
+            .queries()?
+            .statistics(GetHookStatistics {
+                grant: grant(&staff),
+                hook_id: query.hook_id.clone(),
+                start_ms: query.start_time,
+                end_ms: query.end_time,
+            })
+            .await
+            .map_err(hook_status)?;
+        Ok(Response::new(statistics_http(query.hook_id, statistics)))
     }
 
     async fn list_hook_executions(
@@ -142,17 +189,25 @@ impl HookManagementService for HookManagementGrpcServer {
     ) -> Result<Response<ManagedHookExecutionsPage>, Status> {
         let staff = management_staff(&request, HOOKS_READ)?;
         let query = request.into_inner();
-        let (input, limit) = build_executions_request(&query.hook_id, &query)?;
-        let actor = HookAdministrator::from_staff(&staff);
-        let governance = self.governance()?;
-        require_evidence_scope(governance, &query.hook_id, &actor, &staff.request_id).await?;
-        let result = governance
-            .grpc_query_hook_executions(trusted_request(input, &actor, &staff.request_id))
-            .await?
-            .into_inner();
+        let limit = hook_page_limit(query.limit)?;
+        check_time_range(query.start_time, query.end_time)?;
+        let (executions, has_more) = self
+            .queries()?
+            .executions(ListHookExecutions {
+                grant: grant(&staff),
+                hook_id: query.hook_id.clone(),
+                start_ms: query.start_time,
+                end_ms: query.end_time,
+                message_id: query.message_id,
+                success_only: query.success_only.unwrap_or(false),
+                limit,
+            })
+            .await
+            .map_err(hook_status)?;
         Ok(Response::new(executions_page_http(
             query.hook_id,
-            result,
+            executions,
+            has_more,
             limit,
         )))
     }
@@ -163,8 +218,7 @@ impl HookManagementService for HookManagementGrpcServer {
     ) -> Result<Response<ManagedHookPoints>, Status> {
         let staff = management_staff(&request, HOOKS_READ)?;
         require_deployment(&staff)?;
-        let result = self.governance()?.hook_points();
-        Ok(Response::new(points_http(result)))
+        Ok(Response::new(points_http(self.queries()?.points())))
     }
 
     async fn list_hook_profiles(
@@ -173,8 +227,8 @@ impl HookManagementService for HookManagementGrpcServer {
     ) -> Result<Response<ManagedHookProfiles>, Status> {
         let staff = management_staff(&request, HOOKS_READ)?;
         require_deployment(&staff)?;
-        let result = self.governance()?.hook_profiles().await?;
-        Ok(Response::new(profiles_http(result)))
+        let profiles = self.queries()?.profiles().await.map_err(hook_status)?;
+        Ok(Response::new(profiles_http(profiles)))
     }
 
     async fn probe_hook(
@@ -187,7 +241,8 @@ impl HookManagementService for HookManagementGrpcServer {
             .reason
             .as_deref()
             .ok_or_else(|| Status::permission_denied("audit reason required"))?;
-        let input = build_test_request(request.into_inner())?;
+        let input = request.into_inner();
+        require_probe_target(&input)?;
         let target = if input.hook_id.is_empty() {
             "unsaved hook target"
         } else {
@@ -199,22 +254,18 @@ impl HookManagementService for HookManagementGrpcServer {
             target = %AuditTarget::id(target).as_str(), audit_reason = %reason,
             "hook probe accepted"
         );
-        let governance = self.governance()?;
-        if !input.hook_id.is_empty() {
-            let actor = HookAdministrator::from_staff(&staff);
-            require_hook_scope(
-                governance,
-                &input.hook_id,
-                &actor,
-                &staff.request_id,
-                Access::Write,
-            )
-            .await?;
-        }
-        let result = governance
-            .test_hook_config(input, &staff.request_id)
-            .await?;
-        Ok(Response::new(test_http(result)))
+        let report = self
+            .commands()?
+            .probe(ProbeHookTarget {
+                grant: grant(&staff),
+                hook_id: input.hook_id,
+                hook_type: input.hook_type,
+                transport: input.transport.map(transport_request),
+                request_id: staff.request_id.clone(),
+            })
+            .await
+            .map_err(hook_status)?;
+        Ok(Response::new(test_http(report)))
     }
 }
 

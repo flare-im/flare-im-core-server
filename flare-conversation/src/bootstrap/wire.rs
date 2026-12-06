@@ -22,10 +22,11 @@ use crate::domain::ConversationDomainConfig;
 use crate::infrastructure::adapters::event_feed_mq::MqEventFeed;
 use crate::infrastructure::adapters::message_cache_redis::RedisMessageCacheInvalidator;
 use crate::infrastructure::adapters::presence_redis::RedisPresenceRepository;
+use crate::infrastructure::adapters::roster_policy_grpc::GrpcRosterPolicy;
 use crate::infrastructure::adapters::storage_reader_grpc::StorageReaderClient;
 use crate::infrastructure::postgres_read::admin::PostgresConversationAdminRepository;
 use crate::infrastructure::postgres_write::PostgresConversationRepository;
-use crate::interface::consumer::{ConversationEnsureEventConsumer, ReadReceiptEventConsumer};
+use crate::interface::consumer::ConversationEventHandler;
 use crate::interface::grpc::{ConversationAdminGrpcHandler, ConversationGrpcHandler};
 
 /// 生产装配的会话适配器：Postgres 会话仓储 + Redis 在线状态 + Storage Reader 消息源。
@@ -35,12 +36,9 @@ pub type ProductionConversationAdapters = (
     StorageReaderClient,
 );
 
-/// 生产装配的已读回执消费者。
-pub type ProductionReadReceiptConsumer =
-    ReadReceiptEventConsumer<PostgresConversationRepository, RedisPresenceRepository>;
-/// 生产装配的会话确保消费者。
-pub type ProductionConversationEnsureConsumer =
-    ConversationEnsureEventConsumer<PostgresConversationRepository, RedisPresenceRepository>;
+/// 生产装配的会话事件处理（已读回执与会话确保两条订阅共用）。
+pub type ProductionEventHandler =
+    ConversationEventHandler<PostgresConversationRepository, RedisPresenceRepository>;
 
 /// 应用上下文 - 包含所有已初始化的服务
 pub struct ApplicationContext {
@@ -48,9 +46,11 @@ pub struct ApplicationContext {
     /// 管理员只读，由 RPC 描述集校验签名应用与权限。
     pub admin_handler: ConversationAdminGrpcHandler<PostgresConversationAdminRepository>,
     pub admin_context: RpcContextLayer,
-    /// 配置了 JetStream 且初始化成功时存在，由 bootstrap 后台 `run`（`ctx` 在 MQ 侧重建）
-    pub read_receipt_consumer: Option<ProductionReadReceiptConsumer>,
-    pub conversation_ensure_consumer: Option<ProductionConversationEnsureConsumer>,
+    /// 两条订阅的事件处理；bootstrap 把 feed 接到它上面（`ctx` 在 MQ 侧重建）。
+    pub event_handler: Arc<ProductionEventHandler>,
+    /// 配置了 JetStream 且初始化成功时存在，由 bootstrap 后台消费。
+    pub read_receipt_feed: Option<MqEventFeed>,
+    pub conversation_ensure_feed: Option<MqEventFeed>,
 }
 
 /// 构建应用上下文：按依赖顺序装配全部组件。
@@ -97,14 +97,6 @@ pub async fn initialize(
         presence_repo.clone(),
     ));
 
-    let query_handler = Arc::new(ConversationQueryHandler::new(
-        conversation_repo,
-        presence_repo,
-        message_provider,
-        domain_config,
-    ));
-
-    let purge_verifier = purge_verifier(section.internal_ctx_public_key.as_ref())?;
     let roster_policy_endpoint = section
         .roster_policy_endpoint
         .as_ref()
@@ -114,15 +106,30 @@ pub async fn initialize(
             "services.conversation.roster_policy_endpoint is unset; rosters of externally managed groups stay hidden"
         );
     }
+    let query_handler = Arc::new(
+        ConversationQueryHandler::new(
+            conversation_repo,
+            presence_repo,
+            message_provider,
+            domain_config,
+        )
+        .with_roster_policy(
+            Arc::new(GrpcRosterPolicy::new(
+                Arc::clone(&channels),
+                roster_policy_endpoint,
+            )),
+            section.external_roster_business_types.clone(),
+        ),
+    );
+
+    let purge_verifier = purge_verifier(section.internal_ctx_public_key.as_ref())?;
     let grpc_handler = ConversationGrpcHandler::new(Arc::clone(&command_handler), query_handler)
         .with_purge_verifier(purge_verifier)
         .with_trusted_integrations(
             flare_im_core_service_kit::trusted_integration::TrustedIntegrationPrincipals::from_list(
                 &section.trusted_integration_principals,
             ),
-        )
-        .with_roster_policy_endpoint(roster_policy_endpoint, Arc::clone(&channels))
-        .with_external_roster_business_types(section.external_roster_business_types.clone());
+        );
     let keys = KeySet::from_sources(
         section
             .internal_ctx_public_keys
@@ -139,15 +146,16 @@ pub async fn initialize(
         ConversationAdminQueryHandler::new(admin_repository),
     ));
 
-    let (read_receipt_consumer, conversation_ensure_consumer) =
-        build_mq_consumers(config, &command_handler).await;
+    let (read_receipt_feed, conversation_ensure_feed) = build_mq_feeds(config).await;
+    let event_handler = Arc::new(ConversationEventHandler::new(Arc::clone(&command_handler)));
 
     Ok(ApplicationContext {
         handler: grpc_handler,
         admin_handler,
         admin_context,
-        read_receipt_consumer,
-        conversation_ensure_consumer,
+        event_handler,
+        read_receipt_feed,
+        conversation_ensure_feed,
     })
 }
 
@@ -258,41 +266,27 @@ fn purge_verifier(public_key: Option<&Secret>) -> Result<Option<SignedContextVer
         })
 }
 
-/// 配了 MQ 才建已读回执与会话确保消费者；初始化失败只告警跳过。
-async fn build_mq_consumers(
-    config: &ConversationConfig,
-    command_handler: &Arc<
-        ConversationCommandHandler<PostgresConversationRepository, RedisPresenceRepository>,
-    >,
-) -> (
-    Option<ProductionReadReceiptConsumer>,
-    Option<ProductionConversationEnsureConsumer>,
-) {
+/// 配了 MQ 才建已读回执与会话确保的订阅；初始化失败只告警跳过。
+async fn build_mq_feeds(config: &ConversationConfig) -> (Option<MqEventFeed>, Option<MqEventFeed>) {
     let mq_settings = &config.mq;
     if mq_settings.mq_backend != "kafka" && mq_settings.jetstream_url.is_none() {
         return (None, None);
     }
-    let read_receipt_consumer = match MqEventFeed::read_receipt(mq_settings).await {
-        Ok(feed) => Some(ReadReceiptEventConsumer::new(
-            feed,
-            Arc::clone(command_handler),
-        )),
+    let read_receipt_feed = match MqEventFeed::read_receipt(mq_settings).await {
+        Ok(feed) => Some(feed),
         Err(e) => {
             tracing::warn!(error = %e, "ReadReceipt JetStream consumer init failed, skipping");
             None
         }
     };
-    let conversation_ensure_consumer = match MqEventFeed::conversation_ensure(mq_settings).await {
-        Ok(feed) => Some(ConversationEnsureEventConsumer::new(
-            feed,
-            Arc::clone(command_handler),
-        )),
+    let conversation_ensure_feed = match MqEventFeed::conversation_ensure(mq_settings).await {
+        Ok(feed) => Some(feed),
         Err(e) => {
             tracing::warn!(error = %e, "ConversationEnsure JetStream consumer init failed, skipping");
             None
         }
     };
-    (read_receipt_consumer, conversation_ensure_consumer)
+    (read_receipt_feed, conversation_ensure_feed)
 }
 
 #[cfg(test)]

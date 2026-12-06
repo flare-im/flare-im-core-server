@@ -17,8 +17,9 @@ use prost::Message;
 use sha2::{Digest, Sha256};
 use tonic::{Request, Response, Status};
 
-use super::plugin_registry::{PluginRegistryApi, into_status};
+use super::plugin_registry::into_status;
 use super::service::CapabilityGrpcServer;
+use crate::application::handlers::command::plugin_registry::PluginRegistryHandler;
 use crate::domain::aggregate::JsonDocument;
 use crate::domain::aggregate::plugin::{
     DeploymentFilter, DeploymentRegistration, DesiredAppState, DevRegistration, VersionFilter,
@@ -30,7 +31,7 @@ use crate::domain::write_repo::plugin_registry::{
 use views::*;
 
 impl CapabilityGrpcServer {
-    fn management_registry(&self) -> Result<&PluginRegistryApi, Status> {
+    fn management_registry(&self) -> Result<&PluginRegistryHandler, Status> {
         self.plugin_registry
             .as_deref()
             .ok_or_else(|| Status::unavailable("plugin registry needs a database"))
@@ -82,7 +83,7 @@ fn evidence<T: Message>(
 }
 
 async fn execute(
-    registry: &PluginRegistryApi,
+    registry: &PluginRegistryHandler,
     staff: VerifiedStaff,
     command: RegistryStaffWrite,
     evidence: RegistryStaffEvidence,
@@ -113,16 +114,6 @@ fn canonical_configuration(json: &mut Option<JsonValue>) -> Result<(), Status> {
         json.utf8 = value.as_str().as_bytes().to_vec();
     }
     Ok(())
-}
-
-fn require_development(registry: &PluginRegistryApi) -> Result<(), Status> {
-    if registry.development {
-        Ok(())
-    } else {
-        Err(Status::permission_denied(
-            "plugin development mode is not enabled",
-        ))
-    }
 }
 
 fn invalid_receipt() -> Status {
@@ -314,7 +305,7 @@ impl PluginRegistryAdminService for CapabilityGrpcServer {
         let staff = application_staff(&request, PLUGINS_WRITE)?;
         staff.require_app(&request.get_ref().app_id)?;
         let registry = self.management_registry()?;
-        require_development(registry)?;
+        registry.require_development().map_err(into_status)?;
         canonical_configuration(&mut request.get_mut().configuration)?;
         let evidence = evidence(&request, &staff)?;
         let input = request.into_inner();
@@ -344,7 +335,7 @@ impl PluginRegistryAdminService for CapabilityGrpcServer {
     ) -> Result<Response<RegistryCommandCompleted>, Status> {
         let staff = deployment_staff(&request, PLUGINS_DEPLOYMENT_WRITE)?;
         let registry = self.management_registry()?;
-        require_development(registry)?;
+        registry.require_development().map_err(into_status)?;
         let evidence = evidence(&request, &staff)?;
         let input = request.into_inner();
         let command = RegistryStaffWrite::FlagDevelopment {

@@ -76,3 +76,10 @@ impl Clone for CapabilityExtensionRegistry {
         }
     }
 }
+
+#[async_trait::async_trait]
+impl crate::domain::ports::capability::DispatchRouteSource for CapabilityExtensionRegistry {
+    async fn dispatch_routes(&self) -> Vec<Arc<dyn CapabilityDispatchRoute>> {
+        CapabilityExtensionRegistry::dispatch_routes(self).await
+    }
+}

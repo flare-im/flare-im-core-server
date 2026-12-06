@@ -1,8 +1,24 @@
-use super::admin_messages::*;
-use super::*;
+//! `StorageAdminService`：管理检索与导出（员工上下文，按 RPC 族复核权限码）。
+
+use chrono::{TimeZone, Utc};
 use flare_grpc_proto::storage::storage_admin_service_server::StorageAdminService;
+use flare_grpc_proto::storage::storage_reader_service_server::StorageReaderService;
+use flare_grpc_proto::storage::*;
+use flare_im_core_contracts::message::message_to_proto;
+use flare_im_core_service_kit::staff_context::management_app_staff;
+use flare_im_server_runtime::auth::management::permission::{MESSAGES_EXPORT, MESSAGES_READ};
 use flare_im_server_runtime_gateway::errors::GatewayError;
-use tonic::Code;
+use tonic::{Code, Request, Response, Status};
+use tracing::error;
+
+use super::{StorageRead, StorageReaderGrpcHandler, storage_failure};
+use crate::application::commands::CreateMessageExportCommand;
+use crate::application::queries::{QueryMessageEventsQuery, SearchMessagesQuery};
+use crate::domain::read_repo::MessageStorage;
+use crate::interface::grpc::convert::admin_messages::*;
+use crate::interface::grpc::convert::ledger::{
+    message_write_ledger_entry_to_proto, message_write_ledger_offset, message_write_ledger_query,
+};
 
 impl<M> StorageReaderGrpcHandler<M>
 where
@@ -32,11 +48,7 @@ where
         };
 
         let query = SearchMessagesQuery {
-            filters: req
-                .filters
-                .iter()
-                .map(filter_expression_from_proto)
-                .collect(),
+            filters: req.filters.iter().map(Into::into).collect(),
             start_time: start_time.map(|dt| dt.timestamp()).unwrap_or(0),
             end_time: end_time.map(|dt| dt.timestamp()).unwrap_or(0),
             limit: req.pagination.as_ref().map(|p| p.limit).unwrap_or(200),
@@ -72,15 +84,12 @@ where
         idempotency_key: &str,
     ) -> Result<Response<ExportMessagesResponse>, Status> {
         let ctx = self.admin_ctx(&request, MESSAGES_EXPORT)?;
-        let draft = message_export_task_draft(&ctx, request.into_inner(), idempotency_key)?;
+        let command = CreateMessageExportCommand::try_from((
+            request.into_inner(),
+            idempotency_key.to_owned(),
+        ))?;
 
-        match self
-            .query_handler
-            .storage()
-            .create_message_export_task(&ctx, draft)
-            .staff_audit(&ctx, "storage-reader")
-            .await
-        {
+        match self.command_handler.create_export_task(&ctx, command).await {
             Ok(export_task_id) => Ok(Response::new(ExportMessagesResponse { export_task_id })),
             Err(err)
                 if err.code() == Some(flare_im_server_runtime::error::ErrorCode::HttpConflict) =>
@@ -104,49 +113,36 @@ where
     ) -> Result<Response<QueryMessageEventsResponse>, Status> {
         let ctx = self.admin_ctx(&request, MESSAGES_READ)?;
         let req = request.into_inner();
-        if req.message_id.trim().is_empty() {
-            return Err(Status::invalid_argument("message_id is required"));
-        }
-
-        let limit = message_event_limit(req.pagination.as_ref());
-        let offset = message_event_offset(req.pagination.as_ref());
-        let event_type_filter = message_event_type_filter(&req.event_types)?;
-        let event_type_filter = event_type_filter.as_deref();
-
-        match self
+        let previous_cursor = req
+            .pagination
+            .as_ref()
+            .map(|pagination| pagination.cursor.clone())
+            .unwrap_or_default();
+        let query = QueryMessageEventsQuery::try_from(req)?;
+        let limit = query.records.limit;
+        let message_id = query.records.message_id.clone();
+        let page = self
             .query_handler
-            .storage()
-            .query_message_events(&ctx, &req.message_id, event_type_filter, limit, offset)
+            .handle_query_message_events(&ctx, query)
             .await
-        {
-            Ok((events, has_more)) => {
-                let event_count = events.len() as i64;
-                let next_cursor = if has_more {
-                    (offset + event_count).to_string()
-                } else {
-                    String::new()
-                };
-                let previous_cursor = req
-                    .pagination
-                    .as_ref()
-                    .map(|pagination| pagination.cursor.clone())
-                    .unwrap_or_default();
-                Ok(Response::new(QueryMessageEventsResponse {
-                    events: events.iter().map(event_to_proto_or_default).collect(),
-                    pagination: Some(flare_proto::common::Pagination {
-                        cursor: next_cursor,
-                        limit,
-                        has_more,
-                        previous_cursor,
-                        total_size: 0,
-                    }),
-                }))
-            }
-            Err(err) => {
-                error!(error = ?err, message_id = %req.message_id, "query_message_events failed");
-                Err(storage_failure(&err, StorageRead::Lookup))
-            }
-        }
+            .map_err(|err| {
+                error!(error = ?err, message_id = %message_id, "query_message_events failed");
+                storage_failure(&err, StorageRead::Lookup)
+            })?;
+        Ok(Response::new(QueryMessageEventsResponse {
+            events: page
+                .items
+                .iter()
+                .map(|event| event.wire_event_or_placeholder())
+                .collect(),
+            pagination: Some(flare_proto::common::Pagination {
+                cursor: page.next_cursor,
+                limit,
+                has_more: page.has_more,
+                previous_cursor,
+                total_size: page.total_size,
+            }),
+        }))
     }
 
     pub(super) async fn query_message_write_ledger(

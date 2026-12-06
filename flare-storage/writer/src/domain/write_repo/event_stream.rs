@@ -1,5 +1,7 @@
 //! 事件流仓储（Port）- 使用领域 Event，不依赖 proto
 
+use std::future::Future;
+
 use crate::domain::aggregate::Event;
 use flare_im_core_contracts::Ctx;
 use flare_im_server_runtime::error::Result;
@@ -17,20 +19,34 @@ pub enum StoredEventMatch {
 
 pub trait EventStreamRepository: Send + Sync {
     /// 追加一条领域事件到事件流（EVENT_MESSAGE / EVENT_MESSAGE_RECALL / ...）
-    async fn append_event_to_stream(&self, ctx: &Ctx, event: &Event) -> Result<()>;
+    fn append_event_to_stream(
+        &self,
+        ctx: &Ctx,
+        event: &Event,
+    ) -> impl Future<Output = Result<()>> + Send;
 
     /// 批量追加领域事件到事件流。
     ///
     /// 默认实现保持兼容，具体基础设施实现可覆盖为单 SQL/事务批量写入以降低大批量消息延迟。
-    async fn append_events_to_stream(&self, ctx: &Ctx, events: &[Event]) -> Result<()> {
-        for event in events {
-            self.append_event_to_stream(ctx, event).await?;
+    fn append_events_to_stream(
+        &self,
+        ctx: &Ctx,
+        events: &[Event],
+    ) -> impl Future<Output = Result<()>> + Send {
+        async move {
+            for event in events {
+                self.append_event_to_stream(ctx, event).await?;
+            }
+            Ok(())
         }
-        Ok(())
     }
 
     /// 操作事件应用前的判重：同一 `(app_id, conversation_id, seq)` 上已有事件时按内容比较，
     /// 同一个事件的重投为 [`StoredEventMatch::Duplicate`]，另一个事件为 [`StoredEventMatch::Conflict`]。
     /// 比较口径与写入时遇到已有行相同（`append_event_to_stream`）。
-    async fn match_stored_event(&self, ctx: &Ctx, event: &Event) -> Result<StoredEventMatch>;
+    fn match_stored_event(
+        &self,
+        ctx: &Ctx,
+        event: &Event,
+    ) -> impl Future<Output = Result<StoredEventMatch>> + Send;
 }

@@ -22,19 +22,20 @@ use flare_im_server_runtime::mq::consumer::dispatcher::Dispatcher;
 use crate::application::GatewayPushExecutor;
 use crate::application::handlers::command::binding_delivery::DeliveryRuntime;
 use crate::application::handlers::command::digest_coalescer::{CoalescerLimits, DigestCoalescer};
+use crate::application::handlers::command::offline_push::OfflinePushCommandHandler;
+use crate::application::handlers::command::online_push::OnlinePushCommandHandler;
 use crate::application::handlers::command::vendor_governance::VendorGovernance;
 use crate::application::handlers::command::vendor_trace::VendorTrace;
+use crate::bootstrap::config::{LaneKind, LaneSpec, LaneTopics, lane_specs, push_consumer_config};
 use crate::bootstrap::config::{OfflineDeliveryBackend, PushWorkerConfig};
+use crate::domain::ports::{OfflinePushExecutor, PushDeadLetterPort};
 use crate::infrastructure::adapters::device_tokens_redis::RedisDeviceTokenRepository;
 use crate::infrastructure::adapters::dlq_publisher_mq::DlqPublisher;
 use crate::infrastructure::adapters::offline_outbox_redis::RedisOfflineOutbox;
+use crate::infrastructure::adapters::offline_parking_memory::OfflineParkingLot;
 use crate::infrastructure::adapters::online_client_grpc::OnlineServiceClient;
-use crate::interface::consumer::lanes::{
-    LaneKind, LaneSpec, LaneTopics, lane_specs, push_consumer_config,
-};
-use crate::interface::consumer::offline_consumer::{
-    OfflinePushConsumerFactory, UsageCountedExecutor,
-};
+use crate::infrastructure::adapters::usage_counted_executor::UsageCountedExecutor;
+use crate::interface::consumer::offline_consumer::OfflinePushConsumerFactory;
 use crate::interface::consumer::online_consumer::OnlinePushConsumerFactory;
 use flare_im_core_service_kit::push_trace::{PushTraceConfig, PushTraceRecorder};
 
@@ -70,14 +71,16 @@ pub async fn initialize(
     )?;
 
     // 1. 创建 DLQ 发布器
-    let dlq = Arc::new(build_dlq_publisher(&config).await?);
+    let dlq: Arc<dyn PushDeadLetterPort> = Arc::new(build_dlq_publisher(&config).await?);
     let metrics = Arc::new(PushWorkerMetrics::new());
 
     // 2-4. Online 客户端 + Gateway Router → GatewayPushExecutor
     let gateway_push = build_gateway_push(consul, &config).await?;
 
     // 5. 创建 MessageHandler（直接实现，无适配器）
-    let online_handler = OnlinePushConsumerFactory::create_handler(gateway_push, dlq.clone());
+    let online_handler = OnlinePushConsumerFactory::create_handler(Arc::new(
+        OnlinePushCommandHandler::new(gateway_push, dlq.clone()),
+    ));
 
     // 5.1 离线推送后端：开发期按生产目标显式选择，不做隐式降级。每个后端经用量计数包一层。
     let usage = flare_im_core_usage::UsageReporter::from_config(
@@ -171,7 +174,7 @@ async fn build_gateway_push(
 /// 5.1 按配置选离线推送后端；厂商后端额外返回攒提示的合并器。
 async fn build_offline_handler(
     config: &PushWorkerConfig,
-    dlq: Arc<DlqPublisher>,
+    dlq: Arc<dyn PushDeadLetterPort>,
     metrics: Arc<PushWorkerMetrics>,
     usage: &flare_im_core_usage::UsageReporter,
 ) -> Result<(Arc<dyn MessageHandler>, Option<Arc<DigestCoalescer>>)> {
@@ -195,10 +198,14 @@ async fn build_offline_handler(
                 "{} (Redis Stream)",
                 OfflineDeliveryBackend::Outbox.enabled_line()
             );
-            let handler = OfflinePushConsumerFactory::create_handler_with_delivery(
+            let handler = offline_consumer(
+                config,
                 dlq,
-                UsageCountedExecutor::wrap(Arc::new(outbox), "outbox", usage.recorder()),
-                config.offline_parking_capacity,
+                Some(UsageCountedExecutor::wrap(
+                    Arc::new(outbox),
+                    "outbox",
+                    usage.recorder(),
+                )),
                 metrics,
                 VendorTrace::disabled(),
             );
@@ -219,12 +226,7 @@ async fn build_offline_handler(
             tracing::warn!(
                 "offline push is off: services.push_worker.offline_delivery_backend is disabled or unset; nothing reaches a phone and offline tasks go to the DLQ"
             );
-            let handler = OfflinePushConsumerFactory::create_handler(
-                dlq,
-                config.offline_parking_capacity,
-                metrics,
-                VendorTrace::disabled(),
-            );
+            let handler = offline_consumer(config, dlq, None, metrics, VendorTrace::disabled());
             Ok((handler, None))
         }
     }
@@ -234,7 +236,7 @@ async fn build_offline_handler(
 async fn build_vendor_offline_handler(
     config: &PushWorkerConfig,
     backend: OfflineDeliveryBackend,
-    dlq: Arc<DlqPublisher>,
+    dlq: Arc<dyn PushDeadLetterPort>,
     metrics: Arc<PushWorkerMetrics>,
     usage: &flare_im_core_usage::UsageReporter,
 ) -> Result<(Arc<dyn MessageHandler>, Arc<DigestCoalescer>)> {
@@ -282,7 +284,7 @@ async fn build_vendor_offline_handler(
         .collect::<Vec<_>>()
         .join(",");
     tracing::info!(binding_order = %binding_order, "offline push binding order");
-    let executor: Arc<dyn crate::domain::ports::OfflinePushExecutor> = match (
+    let executor: Arc<dyn OfflinePushExecutor> = match (
         &config.mobile_applications_file,
         &config.mobile_snapshot_file,
     ) {
@@ -313,14 +315,25 @@ async fn build_vendor_offline_handler(
     coalescer.set_target(Arc::downgrade(&executor));
     // 每次启动一行，说明在用哪个厂商后端（部署冒烟据此核对）。
     tracing::info!(providers = %provider_names, "{}", backend.enabled_line());
-    let handler = OfflinePushConsumerFactory::create_handler_with_delivery(
-        dlq,
-        executor,
-        config.offline_parking_capacity,
+    let handler = offline_consumer(config, dlq, Some(executor), metrics, trace);
+    Ok((handler, coalescer))
+}
+
+/// 离线推送用例与它的消费入口；停车场由用例持有，活得和进程一样长。
+fn offline_consumer(
+    config: &PushWorkerConfig,
+    dlq: Arc<dyn PushDeadLetterPort>,
+    delivery: Option<Arc<dyn OfflinePushExecutor>>,
+    metrics: Arc<PushWorkerMetrics>,
+    trace: VendorTrace,
+) -> Arc<dyn MessageHandler> {
+    OfflinePushConsumerFactory::create_handler(Arc::new(OfflinePushCommandHandler::new(
+        Some(dlq),
+        delivery,
+        Arc::new(OfflineParkingLot::new(config.offline_parking_capacity)),
         metrics,
         trace,
-    );
-    Ok((handler, coalescer))
+    )))
 }
 
 /// 6. 按通道清单为每个主题建一个只登记了它自己的分发器。

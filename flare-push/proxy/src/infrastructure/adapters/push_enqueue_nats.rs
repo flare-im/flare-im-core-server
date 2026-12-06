@@ -26,6 +26,8 @@ use uuid::Uuid;
 use crate::domain::{PushSubmission, PushSubmissionKind};
 
 const MAX_PUSH_ENVELOPE_SIZE: usize = 10 * 1024 * 1024;
+/// 记录头里的推送任务 ID（`PushSubmission::task_id`）：随记录到 Push Server / Worker。
+pub const PUSH_TASK_ID_HEADER: &str = "x-push-task-id";
 
 /// 一条待写入 Broker 的记录：分区键、字节与记录头。
 #[derive(Debug)]
@@ -54,61 +56,6 @@ impl PushProxyMqPublisher {
         Self { topics, producer }
     }
 
-    /// 将 PushMessageRequest 写入 push-request topic（设计文档：PushProxy 只负责入队缓冲）。
-    ///
-    /// 线格式与 message pipeline 的 push-only 记录一致：protobuf `MqEnvelope`
-    /// （`payload_kind = MESSAGE`、`push_only = true`），Push Server 的消息消费端按此解码。
-    /// `MqEnvelope` 没有推送选项字段，请求中的 `options` / `metadata` 不进入 MQ 记录。
-    #[instrument(skip(self, ctx, req), fields(user_count = req.user_ids.len()))]
-    pub async fn publish_push_message(&self, ctx: &Ctx, req: &PushMessageRequest) -> Result<()> {
-        let record = push_message_record(ctx, req)?;
-        self.producer
-            .send(
-                ctx,
-                &self.topics.push_request,
-                Some(record.key.as_str()),
-                record.payload,
-                Some(record.headers),
-            )
-            .await
-            .map_err(|e| {
-                flare_im_server_runtime::error::FlareError::system(format!(
-                    "mq publish failed: {}",
-                    e
-                ))
-            })
-    }
-
-    /// 将 PushNotificationRequest 转为统一 PushEnvelope，写入 push-envelope topic。
-    #[instrument(skip(self, ctx, req), fields(user_count = req.user_ids.len()))]
-    pub async fn publish_push_notification(
-        &self,
-        ctx: &Ctx,
-        req: &PushNotificationRequest,
-    ) -> Result<()> {
-        let envelope = Self::notification_envelope_from_request(ctx, req)?;
-        self.publish_push_envelope(ctx, &envelope).await
-    }
-
-    /// 将 PushCustomRequest 转为统一 PushEnvelope，写入 push-envelope topic。
-    #[instrument(skip(self, ctx, req), fields(user_count = req.user_ids.len()))]
-    pub async fn publish_push_custom(&self, ctx: &Ctx, req: &PushCustomRequest) -> Result<()> {
-        let envelope = Self::custom_envelope_from_request(ctx, req)?;
-        self.publish_push_envelope(ctx, &envelope).await
-    }
-
-    /// A plugin realtime packet as a `PushEnvelope` (`payload_kind = CAPABILITY`) on the
-    /// push-envelope topic; Push Server turns it into online tasks only.
-    #[instrument(skip(self, ctx, req), fields(user_count = req.user_ids.len()))]
-    pub async fn publish_push_capability(
-        &self,
-        ctx: &Ctx,
-        req: &PushCapabilityRequest,
-    ) -> Result<()> {
-        let envelope = Self::capability_envelope_from_request(ctx, req)?;
-        self.publish_push_envelope(ctx, &envelope).await
-    }
-
     /// 把一次设备交接写入交接 Topic，由 Push Server 据此补提示。
     ///
     /// 线格式是 protobuf `DeviceHandoff` 本身，不再套信封：它只有一个生产方入口和一个消费方。
@@ -117,10 +64,14 @@ impl PushProxyMqPublisher {
     #[instrument(skip(self, ctx, handoff), fields(pending = handoff.pending.len()))]
     pub async fn publish_device_handoff(&self, ctx: &Ctx, handoff: &DeviceHandoff) -> Result<()> {
         let record = device_handoff_record(ctx, handoff)?;
+        self.send_record(ctx, TOPIC_PUSH_HANDOFF, record).await
+    }
+
+    async fn send_record(&self, ctx: &Ctx, topic: &str, record: MqRecord) -> Result<()> {
         self.producer
             .send(
                 ctx,
-                TOPIC_PUSH_HANDOFF,
+                topic,
                 Some(record.key.as_str()),
                 record.payload,
                 Some(record.headers),
@@ -261,9 +212,13 @@ impl PushProxyMqPublisher {
 
 /// 构造 `push_request_topic` 上的一条记录。
 ///
+/// 线格式与 message pipeline 的 push-only 记录一致：protobuf `MqEnvelope`
+/// （`payload_kind = MESSAGE`、`push_only = true`），Push Server 的消息消费端按此解码。
+/// `MqEnvelope` 没有推送选项字段，请求中的 `options` / `metadata` 不进入 MQ 记录。
+///
 /// 分区键取会话 ID（与 pipeline 的 push-only 记录一致，同会话推送保持顺序）；记录头与信封头
 /// 相同，消费端据记录头重建应用与追踪上下文。
-fn push_message_record(ctx: &Ctx, req: &PushMessageRequest) -> Result<MqRecord> {
+fn push_message_record(ctx: &Ctx, req: &PushMessageRequest, task_id: &str) -> Result<MqRecord> {
     let app_id = required_push_app(ctx)?;
     let message = req.message.as_ref().ok_or_else(|| {
         ErrorBuilder::new(ErrorCode::InvalidParameter, "push message payload missing").build_error()
@@ -291,6 +246,7 @@ fn push_message_record(ctx: &Ctx, req: &PushMessageRequest) -> Result<MqRecord> 
         ("x-produced-at-ms", envelope.produced_at.to_string()),
         ("x-conversation-id", envelope.conversation_id.clone()),
         ("x-conversation-seq", envelope.seq.to_string()),
+        (PUSH_TASK_ID_HEADER, task_id.to_string()),
     ];
     for (name, value) in record_headers {
         envelope.headers.insert(name.to_string(), value);
@@ -485,16 +441,25 @@ impl crate::domain::ports::PushEnqueuePort for PushProxyMqPublisher {
             })
         }
         let bytes = push.encoded.as_slice();
-        match push.kind {
-            PushSubmissionKind::Message => self.publish_push_message(ctx, &decode(bytes)?).await,
+        let mut envelope = match push.kind {
+            PushSubmissionKind::Message => {
+                let record = push_message_record(ctx, &decode(bytes)?, &push.task_id)?;
+                return self
+                    .send_record(ctx, &self.topics.push_request, record)
+                    .await;
+            }
             PushSubmissionKind::Notification => {
-                self.publish_push_notification(ctx, &decode(bytes)?).await
+                Self::notification_envelope_from_request(ctx, &decode(bytes)?)?
             }
-            PushSubmissionKind::Custom => self.publish_push_custom(ctx, &decode(bytes)?).await,
+            PushSubmissionKind::Custom => Self::custom_envelope_from_request(ctx, &decode(bytes)?)?,
             PushSubmissionKind::Capability => {
-                self.publish_push_capability(ctx, &decode(bytes)?).await
+                Self::capability_envelope_from_request(ctx, &decode(bytes)?)?
             }
-        }
+        };
+        envelope
+            .headers
+            .insert(PUSH_TASK_ID_HEADER.to_string(), push.task_id.clone());
+        self.publish_push_envelope(ctx, &envelope).await
     }
 
     async fn publish_device_handoff(&self, ctx: &Ctx, handoff: &DeviceHandoff) -> Result<()> {
@@ -685,7 +650,7 @@ mod tests {
         };
         let req = push_message_request(Some(message.clone()));
 
-        let record = push_message_record(&ctx, &req).unwrap();
+        let record = push_message_record(&ctx, &req, "task-1").unwrap();
         let envelope = MqEnvelope::decode(record.payload.as_slice()).unwrap();
 
         assert_eq!(record.key, "conv-4");
@@ -709,6 +674,7 @@ mod tests {
             ("x-envelope-id", envelope.envelope_id.as_str()),
             ("x-conversation-id", "conv-4"),
             ("x-conversation-seq", "9"),
+            (PUSH_TASK_ID_HEADER, "task-1"),
         ] {
             assert_eq!(record.headers.get(name).map(String::as_str), Some(value));
         }
@@ -719,17 +685,20 @@ mod tests {
         let ctx = Arc::new(Context::with_request_id("req-5").with_app_id("app-5"));
         let req = push_message_request(Some(Message::default()));
 
-        assert_eq!(push_message_record(&ctx, &req).unwrap().key, "user-1");
+        assert_eq!(
+            push_message_record(&ctx, &req, "task-1").unwrap().key,
+            "user-1"
+        );
     }
 
     #[test]
     fn push_message_record_requires_message_and_recipients() {
         let ctx = Arc::new(Context::with_request_id("req-6").with_app_id("app-6"));
-        assert!(push_message_record(&ctx, &push_message_request(None)).is_err());
+        assert!(push_message_record(&ctx, &push_message_request(None), "task-1").is_err());
 
         let mut no_recipients = push_message_request(Some(Message::default()));
         no_recipients.user_ids.clear();
-        assert!(push_message_record(&ctx, &no_recipients).is_err());
+        assert!(push_message_record(&ctx, &no_recipients, "task-1").is_err());
     }
 
     #[test]
@@ -739,7 +708,12 @@ mod tests {
         for ctx in [&missing, &noncanonical] {
             assert!(required_push_app(ctx).is_err());
             assert!(
-                push_message_record(ctx, &push_message_request(Some(Message::default()))).is_err()
+                push_message_record(
+                    ctx,
+                    &push_message_request(Some(Message::default())),
+                    "task-1"
+                )
+                .is_err()
             );
             assert!(
                 base_envelope(

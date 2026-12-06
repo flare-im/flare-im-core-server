@@ -25,29 +25,25 @@ use tracing::instrument;
 use crate::application::commands::ProcessStoreMessageCommand;
 use crate::application::handlers::MessagePersistenceCommandHandler;
 use crate::domain::aggregate::AppContext;
-
-// 类型别名，简化泛型参数
-type HotCacheRepo = crate::infrastructure::adapters::message_cache_redis::RedisHotCacheRepository;
-type ArchiveRepo = crate::infrastructure::postgres_write::postgres_store::PostgresMessageStore;
-type EventStreamRepo =
-    crate::infrastructure::postgres_write::event_stream::PostgresEventStreamStore;
-type WalCleanupRepo = crate::infrastructure::adapters::wal_cleanup_redis::RedisWalCleanupRepository;
-type AckPub = crate::infrastructure::adapters::ack_publisher_mq::MqAckPublisher;
-
-type MessagePersistenceHandler = MessagePersistenceCommandHandler<
-    HotCacheRepo,
-    ArchiveRepo,
-    EventStreamRepo,
-    WalCleanupRepo,
-    AckPub,
->;
+use crate::domain::{
+    AckPublisher, ArchiveStoreRepository, EventStreamRepository, HotCacheRepository,
+    WalCleanupRepository,
+};
+use crate::interface::consumer::convert::message_command_from_proto;
 
 /// 消息创建消费者处理器
 ///
-/// 处理 `TOPIC_MESSAGE_CREATED` 中的 MqEnvelope 消息，负责消息持久化
-pub struct MessageCreatedHandler {
+/// 处理 `TOPIC_MESSAGE_CREATED` 中的 MqEnvelope 消息，负责消息持久化；具体仓储由 bootstrap 选定。
+pub struct MessageCreatedHandler<H, A, E, W, P>
+where
+    H: HotCacheRepository + Send + Sync,
+    A: ArchiveStoreRepository + Send + Sync,
+    E: EventStreamRepository + Send + Sync,
+    W: WalCleanupRepository + Send + Sync,
+    P: AckPublisher + Send + Sync,
+{
     /// 消息持久化处理器（应用层）
-    persistence_handler: Arc<MessagePersistenceHandler>,
+    persistence_handler: Arc<MessagePersistenceCommandHandler<H, A, E, W, P>>,
     write_verifier: Option<flare_im_core_service_kit::audit_effects::write_proof::ProofVerifier>,
 }
 
@@ -63,7 +59,14 @@ struct DecodedStoreMessage {
 /// 消息头里没有应用的消息不落库，首投即进死信（不按应用 `"0"` 写）。
 const MESSAGE_WITHOUT_APP: &str = "stored message without an app header";
 
-impl MessageCreatedHandler {
+impl<H, A, E, W, P> MessageCreatedHandler<H, A, E, W, P>
+where
+    H: HotCacheRepository + Send + Sync,
+    A: ArchiveStoreRepository + Send + Sync,
+    E: EventStreamRepository + Send + Sync,
+    W: WalCleanupRepository + Send + Sync,
+    P: AckPublisher + Send + Sync,
+{
     /// 创建新的消息创建消费者处理器
     ///
     /// # 参数
@@ -71,7 +74,7 @@ impl MessageCreatedHandler {
     ///
     /// # 返回
     /// - `Self`: 消息创建消费者处理器实例
-    pub fn new(persistence_handler: Arc<MessagePersistenceHandler>) -> Self {
+    pub fn new(persistence_handler: Arc<MessagePersistenceCommandHandler<H, A, E, W, P>>) -> Self {
         Self {
             persistence_handler,
             write_verifier: None,
@@ -85,113 +88,118 @@ impl MessageCreatedHandler {
         self.write_verifier = verifier;
         self
     }
+}
 
-    fn decode_store_message(
-        message: &Message,
-        verifier: Option<&flare_im_core_service_kit::audit_effects::write_proof::ProofVerifier>,
-    ) -> Result<Option<DecodedStoreMessage>, ConsumerError> {
-        let envelope = message.decode_protobuf::<MqEnvelope>().map_err(|e| {
+fn decode_store_message(
+    message: &Message,
+    verifier: Option<&flare_im_core_service_kit::audit_effects::write_proof::ProofVerifier>,
+) -> Result<Option<DecodedStoreMessage>, ConsumerError> {
+    let envelope = message.decode_protobuf::<MqEnvelope>().map_err(|e| {
+        tracing::error!(
+            error = %e,
+            topic = %message.context.topic,
+            "Failed to deserialize MqEnvelope"
+        );
+        ConsumerError::Deserialization(format!("Failed to deserialize MqEnvelope: {}", e))
+    })?;
+
+    tracing::trace!(
+        envelope_id = %envelope.envelope_id,
+        conversation_id = %envelope.conversation_id,
+        payload_kind = ?envelope.payload_kind,
+        seq = envelope.seq,
+        "Processing MqEnvelope from TOPIC_MESSAGE_CREATED"
+    );
+
+    if envelope.payload_kind != MqPayloadKind::Message as i32 {
+        tracing::warn!(
+            envelope_id = %envelope.envelope_id,
+            payload_kind = ?envelope.payload_kind,
+            "Unexpected payload_kind, expected MESSAGE, skipping"
+        );
+        return Ok(None);
+    }
+
+    let proto_message = match &envelope.payload {
+        Some(mq_envelope::Payload::Message(m)) => m,
+        _ => {
             tracing::error!(
-                error = %e,
-                topic = %message.context.topic,
-                "Failed to deserialize MqEnvelope"
+                envelope_id = %envelope.envelope_id,
+                "Message payload is missing or not Message variant"
             );
-            ConsumerError::Deserialization(format!("Failed to deserialize MqEnvelope: {}", e))
-        })?;
+            return Err(ConsumerError::Deserialization(
+                "Message payload is missing or not Message variant".to_string(),
+            ));
+        }
+    };
 
-        tracing::trace!(
+    let mut merged_headers = message.context.headers.clone();
+    for (key, value) in &envelope.headers {
+        merged_headers.insert(key.clone(), value.clone());
+    }
+    use flare_im_core_service_kit::audit_effects::write_proof::{HEADER, requires_proof};
+    let proof = merged_headers.remove(HEADER);
+    let mut ctx = context_from_mq_metadata(&merged_headers);
+
+    // 应用只认消息头：生产方（ingest、orchestrator）按已验证的上下文写 `x-app-id`。
+    // 消息体 attributes 里的应用字段由发送方或 PreSend Hook 提供，不作数。
+    let Some(app_id) = normalize_optional_app_id(ctx.app_id()) else {
+        tracing::error!(
             envelope_id = %envelope.envelope_id,
             conversation_id = %envelope.conversation_id,
-            payload_kind = ?envelope.payload_kind,
-            seq = envelope.seq,
-            "Processing MqEnvelope from TOPIC_MESSAGE_CREATED"
+            reason = MESSAGE_WITHOUT_APP,
+            "Rejecting stored message without an app header"
         );
+        return Err(ConsumerError::DeadLetter(MESSAGE_WITHOUT_APP.to_string()));
+    };
 
-        if envelope.payload_kind != MqPayloadKind::Message as i32 {
-            tracing::warn!(
-                envelope_id = %envelope.envelope_id,
-                payload_kind = ?envelope.payload_kind,
-                "Unexpected payload_kind, expected MESSAGE, skipping"
-            );
-            return Ok(None);
-        }
-
-        let proto_message = match &envelope.payload {
-            Some(mq_envelope::Payload::Message(m)) => m,
-            _ => {
-                tracing::error!(
-                    envelope_id = %envelope.envelope_id,
-                    "Message payload is missing or not Message variant"
-                );
-                return Err(ConsumerError::Deserialization(
-                    "Message payload is missing or not Message variant".to_string(),
-                ));
-            }
-        };
-
-        let mut merged_headers = message.context.headers.clone();
-        for (key, value) in &envelope.headers {
-            merged_headers.insert(key.clone(), value.clone());
-        }
-        use flare_im_core_service_kit::audit_effects::write_proof::{HEADER, requires_proof};
-        let proof = merged_headers.remove(HEADER);
-        let mut ctx = context_from_mq_metadata(&merged_headers);
-
-        // 应用只认消息头：生产方（ingest、orchestrator）按已验证的上下文写 `x-app-id`。
-        // 消息体 attributes 里的应用字段由发送方或 PreSend Hook 提供，不作数。
-        let Some(app_id) = normalize_optional_app_id(ctx.app_id()) else {
-            tracing::error!(
-                envelope_id = %envelope.envelope_id,
-                conversation_id = %envelope.conversation_id,
-                reason = MESSAGE_WITHOUT_APP,
-                "Rejecting stored message without an app header"
-            );
-            return Err(ConsumerError::DeadLetter(MESSAGE_WITHOUT_APP.to_string()));
-        };
-
-        if requires_proof(proto_message) || proof.is_some() {
-            let (verifier, token) = verifier.zip(proof.as_deref()).ok_or_else(|| {
-                ConsumerError::DeadLetter("machine write proof unavailable".into())
-            })?;
-            let proof = verifier
-                .verify(token, &app_id, proto_message)
-                .map_err(|_| ConsumerError::DeadLetter("machine write proof rejected".into()))?;
-            ctx = Arc::new(ctx.insert_data(proof));
-        }
-
-        let mut command = crate::infrastructure::mapping::proto::message_command_from_proto(
-            proto_message.clone(),
-        );
-        for (key, value) in merged_headers {
-            command.metadata.insert(key, value);
-        }
-        command.app = Some(AppContext {
-            app_id: app_id.clone(),
-            user_id: ctx.user_id().map(ToString::to_string),
-        });
-
-        Ok(Some(DecodedStoreMessage {
-            ctx,
-            app_id,
-            command,
-            envelope_id: envelope.envelope_id,
-            conversation_id: envelope.conversation_id,
-        }))
+    if requires_proof(proto_message) || proof.is_some() {
+        let (verifier, token) = verifier
+            .zip(proof.as_deref())
+            .ok_or_else(|| ConsumerError::DeadLetter("machine write proof unavailable".into()))?;
+        let proof = verifier
+            .verify(token, &app_id, proto_message)
+            .map_err(|_| ConsumerError::DeadLetter("machine write proof rejected".into()))?;
+        ctx = Arc::new(ctx.insert_data(proof));
     }
 
-    fn batch_group_key(decoded: &DecodedStoreMessage) -> (String, Option<String>) {
-        if let Some(proof) = decoded
-            .ctx
-            .get_data::<flare_im_core_service_kit::audit_effects::write_proof::VerifiedWrite>(
-        ) {
-            return (decoded.app_id.clone(), Some(proof.group_key().into()));
-        }
-        (decoded.app_id.clone(), None)
+    let mut command = message_command_from_proto(proto_message.clone());
+    for (key, value) in merged_headers {
+        command.metadata.insert(key, value);
     }
+    command.app = Some(AppContext {
+        app_id: app_id.clone(),
+        user_id: ctx.user_id().map(ToString::to_string),
+    });
+
+    Ok(Some(DecodedStoreMessage {
+        ctx,
+        app_id,
+        command,
+        envelope_id: envelope.envelope_id,
+        conversation_id: envelope.conversation_id,
+    }))
+}
+
+fn batch_group_key(decoded: &DecodedStoreMessage) -> (String, Option<String>) {
+    if let Some(proof) = decoded
+        .ctx
+        .get_data::<flare_im_core_service_kit::audit_effects::write_proof::VerifiedWrite>(
+    ) {
+        return (decoded.app_id.clone(), Some(proof.group_key().into()));
+    }
+    (decoded.app_id.clone(), None)
 }
 
 #[async_trait]
-impl MessageHandler for MessageCreatedHandler {
+impl<H, A, E, W, P> MessageHandler for MessageCreatedHandler<H, A, E, W, P>
+where
+    H: HotCacheRepository + Send + Sync + 'static,
+    A: ArchiveStoreRepository + Send + Sync + 'static,
+    E: EventStreamRepository + Send + Sync + 'static,
+    W: WalCleanupRepository + Send + Sync + 'static,
+    P: AckPublisher + Send + Sync + 'static,
+{
     /// 处理 MQ 消息
     ///
     /// # 处理流程
@@ -214,8 +222,7 @@ impl MessageHandler for MessageCreatedHandler {
         offset = message.context.offset,
     ))]
     async fn handle(&self, message: Message) -> Result<MessageResult, ConsumerError> {
-        let Some(decoded) = Self::decode_store_message(&message, self.write_verifier.as_ref())?
-        else {
+        let Some(decoded) = decode_store_message(&message, self.write_verifier.as_ref())? else {
             return Ok(MessageResult::Ack);
         };
 
@@ -279,7 +286,7 @@ impl MessageHandler for MessageCreatedHandler {
 
         for (index, message) in messages.iter().enumerate() {
             // 解不开或缺应用的消息逐条进死信，不连累同批其余消息。
-            let decoded = match Self::decode_store_message(message, self.write_verifier.as_ref()) {
+            let decoded = match decode_store_message(message, self.write_verifier.as_ref()) {
                 Ok(Some(decoded)) => decoded,
                 Ok(None) => {
                     results[index] = MessageResult::Ack;
@@ -305,7 +312,7 @@ impl MessageHandler for MessageCreatedHandler {
             );
 
             decoded_count += 1;
-            let key = Self::batch_group_key(&decoded);
+            let key = batch_group_key(&decoded);
             let entry = groups
                 .entry(key)
                 .or_insert_with(|| (decoded.ctx.clone(), Vec::new()));
@@ -363,10 +370,17 @@ impl MessageCreatedConsumerFactory {
     ///
     /// # 返回
     /// - `Arc<dyn MessageHandler>`: 消息创建处理器实例
-    pub fn create_handler(
-        persistence_handler: Arc<MessagePersistenceHandler>,
+    pub fn create_handler<H, A, E, W, P>(
+        persistence_handler: Arc<MessagePersistenceCommandHandler<H, A, E, W, P>>,
         write_proof_public_key: &str,
-    ) -> flare_im_server_runtime::error::Result<Arc<dyn MessageHandler>> {
+    ) -> flare_im_server_runtime::error::Result<Arc<dyn MessageHandler>>
+    where
+        H: HotCacheRepository + Send + Sync + 'static,
+        A: ArchiveStoreRepository + Send + Sync + 'static,
+        E: EventStreamRepository + Send + Sync + 'static,
+        W: WalCleanupRepository + Send + Sync + 'static,
+        P: AckPublisher + Send + Sync + 'static,
+    {
         let verifier =
             flare_im_core_service_kit::audit_effects::write_proof::ProofVerifier::from_base64_der(
                 write_proof_public_key,
@@ -411,10 +425,6 @@ mod tests {
     use crate::application::handlers::command::MessagePersistenceDomainService;
     use crate::domain::aggregate::{Event, Message as DomainMessage};
     use crate::domain::events::AckEvent;
-    use crate::domain::{
-        AckPublisher, ArchiveStoreRepository, EventStreamRepository, HotCacheRepository,
-        WalCleanupRepository,
-    };
     use flare_im_core_contracts::context_to_mq_metadata;
     use flare_im_core_contracts::event::mq_envelope_for_main_queue_message_with_headers;
     use flare_im_server_runtime::context::Context;
@@ -537,10 +547,10 @@ mod tests {
     }
 
     async fn stored_apps(message: &Message) -> (Recorder, String) {
-        let decoded = MessageCreatedHandler::decode_store_message(message, None)
+        let decoded = decode_store_message(message, None)
             .expect("decodes")
             .expect("is a message");
-        let group = MessageCreatedHandler::batch_group_key(&decoded);
+        let group = batch_group_key(&decoded);
         let recorder = Recorder::default();
         let service = recording_service(&recorder);
         let prepared = service.prepare_message(decoded.command).expect("prepares");
@@ -600,7 +610,7 @@ mod tests {
     fn message_without_header_app_is_dead_lettered_not_stored_as_zero() {
         for attributes in [vec![], vec![("app_id", "app-b")]] {
             let message = created_message(None, &attributes);
-            let error = match MessageCreatedHandler::decode_store_message(&message, None) {
+            let error = match decode_store_message(&message, None) {
                 Err(error) => error,
                 Ok(_) => panic!("a message without a header app was accepted ({attributes:?})"),
             };
@@ -615,14 +625,9 @@ mod tests {
         }
     }
 
-    fn persistence_handler_without_backends() -> Arc<MessagePersistenceHandler> {
-        let service = MessagePersistenceDomainService::<
-            HotCacheRepo,
-            ArchiveRepo,
-            EventStreamRepo,
-            WalCleanupRepo,
-            AckPub,
-        >::new(None, None, None, None, None);
+    fn persistence_handler_without_backends()
+    -> Arc<MessagePersistenceCommandHandler<Noop, Recorder, Recorder, Noop, Noop>> {
+        let service = RecordingService::new(None, None, None, None, None);
         Arc::new(MessagePersistenceCommandHandler::new(
             Arc::new(service),
             Arc::new(flare_im_core_service_kit::metrics::StorageWriterMetrics::new()),

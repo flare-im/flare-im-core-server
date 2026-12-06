@@ -8,7 +8,7 @@ use flare_grpc_proto::conversation::{
 };
 use tonic::{Request, Response, Status};
 
-use super::{ConversationGrpcHandler, read_service::PARTICIPANT_MEMBERS_SCOPE_EXT_KEY};
+use super::{ConversationGrpcHandler, convert::PARTICIPANT_MEMBERS_SCOPE_EXT_KEY};
 use crate::application::handlers::ConversationAdapters;
 
 #[tonic::async_trait]

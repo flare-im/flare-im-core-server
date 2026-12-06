@@ -41,6 +41,13 @@ fn task_status_key(prefix: &str, app_id: &str, task_id: &str) -> String {
 }
 
 #[async_trait::async_trait]
+impl crate::domain::ports::PushTaskStatusRecorder for RedisStateStore {
+    async fn save_task_status(&self, app_id: &str, task_id: &str, status: &str) -> Result<()> {
+        RedisStateStore::save_task_status(self, app_id, task_id, status).await
+    }
+}
+
+#[async_trait::async_trait]
 impl crate::domain::ports::PushTaskStatusPort for RedisStateStore {
     async fn get_task_status(&self, app_id: &str, task_id: &str) -> Result<Option<String>> {
         RedisStateStore::get_task_status(self, app_id, task_id).await

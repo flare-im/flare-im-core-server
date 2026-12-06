@@ -20,7 +20,11 @@ use flare_proto::common::{
     ConversationType, DeviceHandoff, DeviceHandoffCause, DeviceHandoffItem, Message,
     MessageContent, MessageSource, MessageType, MqPayloadKind, TextContent,
 };
-use flare_push_proxy::infrastructure::adapters::{PushProxyMqPublisher, PushProxyTopics};
+use flare_push_proxy::domain::ports::PushEnqueuePort;
+use flare_push_proxy::domain::{PushSubmission, PushSubmissionKind};
+use flare_push_proxy::infrastructure::adapters::{
+    PUSH_TASK_ID_HEADER, PushProxyMqPublisher, PushProxyTopics,
+};
 use flare_push_server::interface::consumer::handoff_consumer::decode_device_handoff_record;
 use flare_push_server::interface::consumer::message_consumer::decode_push_message_record;
 use prost::Message as _;
@@ -146,8 +150,14 @@ async fn proxy_push_message_bytes_decode_in_push_server() {
     let publisher = PushProxyMqPublisher::with_producer(proxy_topics(), producer.clone());
     let req = golden_request();
 
+    let submission = PushSubmission {
+        kind: PushSubmissionKind::Message,
+        task_id: "task-golden".to_string(),
+        user_count: req.user_ids.len(),
+        encoded: req.encode_to_vec(),
+    };
     publisher
-        .publish_push_message(&golden_ctx(), &req)
+        .publish_push(&golden_ctx(), &submission)
         .await
         .expect("proxy publishes push message");
 
@@ -186,6 +196,7 @@ async fn proxy_push_message_bytes_decode_in_push_server() {
         ("x-produced-at-ms", produced_at.as_str()),
         ("x-conversation-id", "conv-golden"),
         ("x-conversation-seq", "42"),
+        (PUSH_TASK_ID_HEADER, "task-golden"),
     ] {
         assert_eq!(
             record.headers.get(name).map(String::as_str),

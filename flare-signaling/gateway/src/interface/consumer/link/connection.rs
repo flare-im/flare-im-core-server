@@ -5,8 +5,6 @@
 use std::sync::Arc;
 
 use flare_im_transport::error::Result as CoreResult;
-use flare_im_transport::server::connection::ConnectionRegistryPort;
-use flare_im_transport::server::handle::ServerHandle;
 use tracing::{debug, instrument, warn};
 
 use crate::application::handlers::{ConnectionHandler, SendHandler, SessionRefreshThrottle};
@@ -56,6 +54,10 @@ impl LongConnectionHandler {
         self.refresh_throttle.spawn_refresh(connection_id);
     }
 
+    pub async fn on_pong(&self, connection_id: &str) {
+        self.refresh_throttle.on_pong(connection_id).await;
+    }
+
     /// 连接建立：从上下文组装 ConnectCommand，委托 application ConnectionHandler。
     #[instrument(skip(self))]
     pub async fn on_connect(&self, connection_id: &str) -> CoreResult<()> {
@@ -70,10 +72,4 @@ impl LongConnectionHandler {
         }
         Ok(())
     }
-
-    /// 注入 `ServerHandle`（供 PushRepository 等组件使用）；当前无状态，占位以匹配启动装配。
-    pub async fn set_server_handle(&self, _handle: Arc<dyn ServerHandle>) {}
-
-    /// 注入连接管理器；当前无状态，占位以匹配启动装配。
-    pub async fn set_connection_manager(&self, _manager: Arc<dyn ConnectionRegistryPort>) {}
 }

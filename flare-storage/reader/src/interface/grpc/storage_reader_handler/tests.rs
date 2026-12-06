@@ -1,202 +1,10 @@
+use super::lookup_service::*;
 use super::*;
+use flare_grpc_proto::storage::storage_message_lookup_service_server::StorageMessageLookupService;
+use flare_grpc_proto::storage::storage_reader_service_server::StorageReaderService;
+use flare_grpc_proto::storage::*;
 use flare_im_server_runtime::Context;
-use std::sync::Arc;
-
-#[test]
-fn historical_group_notice_never_exposes_another_recipient() {
-    use flare_proto::common::{
-        ConversationType, MessageContent, SystemContent, message_content::Content,
-    };
-    let message = flare_proto::Message {
-        sender_id: "member-b".into(),
-        server_id: "m42".into(),
-        conversation_type: ConversationType::Group as i32,
-        content: Some(MessageContent {
-            content: Some(Content::System(SystemContent {
-                event_kind: "group.member_joined".into(),
-                body: "member-b joined".into(),
-                attributes: [
-                    ("group_id".into(), "g1".into()),
-                    ("user_id".into(), "member-b".into()),
-                    (
-                        GROUP_NOTICE_AUDIENCE.into(),
-                        r#"["member-a","member-b"]"#.into(),
-                    ),
-                ]
-                .into(),
-                ..Default::default()
-            })),
-        }),
-        ..Default::default()
-    };
-    assert_eq!(group_notice_channel(&message), Some("g1"));
-    let mut restricted = message.clone();
-    protect_group_notice(&mut restricted, Some("member-a"), false);
-    assert_eq!(restricted.server_id, "m42");
-    assert_eq!(restricted.sender_id, "system");
-    let Some(Content::System(notice)) = restricted.content.unwrap().content else {
-        panic!("system content")
-    };
-    assert!(notice.attributes.is_empty());
-    assert!(notice.body.is_empty());
-
-    let mut full = message;
-    protect_group_notice(&mut full, Some("member-a"), true);
-    let Some(Content::System(notice)) = full.content.unwrap().content else {
-        panic!("system content")
-    };
-    assert_eq!(notice.attributes[GROUP_NOTICE_AUDIENCE], r#"["member-a"]"#);
-    assert_eq!(notice.attributes["user_id"], "member-b");
-}
-
-/// A notification is a group notice by its audience, whatever its business type.
-#[test]
-fn a_notification_with_an_audience_in_a_group_is_a_group_notice() {
-    use flare_proto::common::{
-        ConversationType, MessageContent, NotificationContent, message_content::Content,
-    };
-    let notification =
-        |conversation_type: ConversationType, attributes: &[(&str, &str)]| flare_proto::Message {
-            conversation_type: conversation_type as i32,
-            channel_id: "c1".into(),
-            content: Some(MessageContent {
-                content: Some(Content::Notification(NotificationContent {
-                    notification_type: "any.business.event".into(),
-                    attributes: attributes
-                        .iter()
-                        .map(|(k, v)| (k.to_string(), v.to_string()))
-                        .collect(),
-                    ..Default::default()
-                })),
-            }),
-            ..Default::default()
-        };
-    let audience = (GROUP_NOTICE_AUDIENCE, r#"["member-a"]"#);
-    assert_eq!(
-        group_notice_channel(&notification(ConversationType::Group, &[audience])),
-        Some("c1")
-    );
-    assert_eq!(
-        group_notice_channel(&notification(
-            ConversationType::Single,
-            &[audience, ("group_id", "g1")]
-        )),
-        Some("g1")
-    );
-    assert_eq!(
-        group_notice_channel(&notification(ConversationType::Single, &[audience])),
-        None
-    );
-    assert_eq!(
-        group_notice_channel(&notification(
-            ConversationType::Group,
-            &[("group_id", "g1")]
-        )),
-        None
-    );
-}
-
-#[test]
-fn message_event_pagination_is_bounded_and_cursor_is_offset() {
-    let pagination = flare_proto::common::Pagination {
-        cursor: "40".to_string(),
-        limit: 5_000,
-        has_more: false,
-        previous_cursor: String::new(),
-        total_size: 0,
-    };
-
-    assert_eq!(message_event_limit(Some(&pagination)), 500);
-    assert_eq!(message_event_offset(Some(&pagination)), 40);
-}
-
-#[test]
-fn message_event_type_filter_rejects_unknown_values() {
-    let status = message_event_type_filter(&[999]).expect_err("unknown event type");
-
-    assert_eq!(status.code(), tonic::Code::InvalidArgument);
-}
-
-#[test]
-fn message_export_task_draft_rejects_unbounded_request() {
-    let ctx = Arc::new(Context::with_request_id("req-export").with_app_id("app-a"));
-
-    let status = message_export_task_draft(&ctx, ExportMessagesRequest::default(), "export-key")
-        .expect_err("bounded export request is required");
-
-    assert_eq!(status.code(), tonic::Code::InvalidArgument);
-}
-
-#[test]
-fn message_export_task_draft_uses_stable_request_identity() {
-    let ctx = Arc::new(Context::with_request_id("req-export").with_app_id("app-a"));
-    let request = ExportMessagesRequest {
-        conversation_id: "conv-a".to_string(),
-        time_range: Some(flare_proto::common::TimeRange {
-            start_time: Some(1_700_000_000),
-            end_time: Some(1_700_060_000),
-        }),
-        filters: Vec::new(),
-    };
-
-    let first =
-        message_export_task_draft(&ctx, request.clone(), "export-key").expect("first draft");
-    let second = message_export_task_draft(&ctx, request, "export-key").expect("second draft");
-
-    assert_eq!(first.task_id, second.task_id);
-    assert!(first.task_id.starts_with("export_"));
-    assert_eq!(first.app_id, "app-a");
-    assert_eq!(first.conversation_id, "conv-a");
-}
-
-#[test]
-fn message_write_ledger_query_rejects_unbounded_scan() {
-    let ctx = Arc::new(Context::with_request_id("req-ledger").with_app_id("app-a"));
-
-    let status = message_write_ledger_query(&ctx, QueryMessageWriteLedgerRequest::default())
-        .expect_err("bounded query is required");
-
-    assert_eq!(status.code(), tonic::Code::InvalidArgument);
-}
-
-#[test]
-fn message_write_ledger_query_uses_context_app_and_caps_page() {
-    let ctx = Arc::new(Context::with_request_id("req-ledger").with_app_id("app-a"));
-    let request = QueryMessageWriteLedgerRequest {
-        conversation_id: " conv-a ".to_string(),
-        updated_after: 1_700_000_000,
-        pagination: Some(flare_proto::common::Pagination {
-            cursor: "40".to_string(),
-            limit: 5_000,
-            has_more: false,
-            previous_cursor: String::new(),
-            total_size: 0,
-        }),
-        ..Default::default()
-    };
-
-    let query = message_write_ledger_query(&ctx, request).expect("ledger query");
-
-    assert_eq!(query.app_id, "app-a");
-    assert_eq!(query.conversation_id.as_deref(), Some("conv-a"));
-    assert_eq!(query.limit, 500);
-    assert_eq!(query.offset, 40);
-    assert!(query.updated_after.is_some());
-}
-
-#[test]
-fn message_write_ledger_query_rejects_app_override() {
-    let ctx = Arc::new(Context::with_request_id("req-ledger").with_app_id("app-a"));
-    let request = QueryMessageWriteLedgerRequest {
-        app_id: "app-b".to_string(),
-        server_id: "msg-a".to_string(),
-        ..Default::default()
-    };
-
-    let status = message_write_ledger_query(&ctx, request).expect_err("app mismatch");
-
-    assert_eq!(status.code(), tonic::Code::PermissionDenied);
-}
+use flare_im_server_runtime::auth::management::permission::{MESSAGES_EXPORT, MESSAGES_READ};
 
 // ---- 管理检索的验签与数据库不可用 ----
 
@@ -258,14 +66,11 @@ fn unreachable_store_handler(
         None,
         None,
     ));
-    StorageReaderGrpcHandler {
-        query_handler: Arc::new(MessageStorageQueryHandler::new(storage)),
-        staff_verifier: verifier,
-        read_verifier: None,
-        trusted_integrations: Default::default(),
-        roster_policy_endpoint: None,
-        channels: Default::default(),
-    }
+    StorageReaderGrpcHandler::new(
+        Arc::new(MessageStorageQueryHandler::new(storage.clone())),
+        Arc::new(MessageExportCommandHandler::new(storage)),
+        verifier,
+    )
 }
 
 fn with_metadata<T>(payload: T, entries: &[(&'static str, &str)]) -> Request<T> {

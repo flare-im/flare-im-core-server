@@ -134,12 +134,7 @@ impl ServerEventHandler for LongConnectionHandler {
     }
 
     async fn handle_pong(&self, _frame: &Frame, connection_id: &str) -> CoreResult<Option<Frame>> {
-        // 送达确认超时后网关会发 PING 探活：回了 PONG 的连接不再被关闭。只动内存。
-        self.connection_handler
-            .delivery_watch()
-            .on_pong(connection_id)
-            .await;
-        self.spawn_refresh_session(connection_id);
+        self.on_pong(connection_id).await;
         Ok(None)
     }
 

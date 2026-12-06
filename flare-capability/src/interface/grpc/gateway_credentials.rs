@@ -1,4 +1,4 @@
-use std::{sync::Arc, time::Duration};
+use std::sync::Arc;
 
 use flare_grpc_proto::control::{
     CredentialKey, GatewayCredentialGrant, GatewayCredentialSnapshot,
@@ -10,25 +10,26 @@ use flare_im_core_service_kit::control_auth::{
     GATEWAY_CREDENTIAL_WATCH, require_control_ticket,
 };
 use flare_im_server_runtime::auth::credential_snapshot::CredentialKeyRecord;
-use tokio::time::{Instant, sleep, timeout};
 use tonic::{Request, Response, Status};
 
-use crate::domain::read_repo::GatewayCredentialReader;
-
-const WATCH_HEARTBEAT: Duration = Duration::from_secs(15);
-const WATCH_DEADLINE: Duration = Duration::from_secs(18);
+use crate::application::handlers::query::gateway_credentials::{
+    CredentialPageError, GatewayCredentialQueryHandler,
+};
 
 pub struct GatewayCredentials {
-    reader: Arc<dyn GatewayCredentialReader>,
+    credentials: Arc<GatewayCredentialQueryHandler>,
     verifier: Option<ControlTicketVerifier>,
 }
 
 impl GatewayCredentials {
     pub fn new(
-        reader: Arc<dyn GatewayCredentialReader>,
+        credentials: Arc<GatewayCredentialQueryHandler>,
         verifier: Option<ControlTicketVerifier>,
     ) -> Self {
-        Self { reader, verifier }
+        Self {
+            credentials,
+            verifier,
+        }
     }
 
     fn authorize<T>(&self, request: &Request<T>, operation: &str) -> Result<(), Status> {
@@ -42,17 +43,6 @@ impl GatewayCredentials {
             return Err(Status::permission_denied("deployment scope required"));
         }
         Ok(())
-    }
-
-    async fn wait_for_version(&self, after_version: u64) -> Result<u64, Status> {
-        let heartbeat = Instant::now() + WATCH_HEARTBEAT;
-        loop {
-            let version = self.reader.version().await.map_err(|_| unavailable())?;
-            if version != after_version || Instant::now() >= heartbeat {
-                return Ok(version);
-            }
-            sleep(Duration::from_secs(1)).await;
-        }
     }
 }
 
@@ -75,13 +65,15 @@ impl GatewayCredentialSnapshotService for GatewayCredentials {
         }
         let version = (request.version > 0).then_some(request.version);
         let page = self
-            .reader
+            .credentials
             .page(version, &after)
             .await
-            .map_err(|_| unavailable())?;
-        if version.is_some_and(|version| version != page.version) {
-            return Err(Status::aborted("credential snapshot version changed"));
-        }
+            .map_err(|error| match error {
+                CredentialPageError::Unavailable => unavailable(),
+                CredentialPageError::VersionChanged => {
+                    Status::aborted("credential snapshot version changed")
+                }
+            })?;
         Ok(Response::new(GatewayCredentialSnapshot {
             version: page.version,
             keys: page.keys.into_iter().map(grant).collect(),
@@ -94,12 +86,13 @@ impl GatewayCredentialSnapshotService for GatewayCredentials {
         request: Request<GatewayCredentialWatchRequest>,
     ) -> Result<Response<GatewayCredentialVersion>, Status> {
         self.authorize(&request, GATEWAY_CREDENTIAL_WATCH)?;
-        let version = timeout(
-            WATCH_DEADLINE,
-            self.wait_for_version(request.into_inner().after_version),
-        )
-        .await
-        .map_err(|_| unavailable())??;
+        let version = self
+            .credentials
+            .watch(request.into_inner().after_version)
+            .await
+            .ok()
+            .flatten()
+            .ok_or_else(unavailable)?;
         Ok(Response::new(GatewayCredentialVersion { version }))
     }
 }

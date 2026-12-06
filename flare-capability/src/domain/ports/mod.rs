@@ -2,7 +2,9 @@
 
 pub mod app_notice;
 pub mod capability;
+pub mod capability_audit;
 pub mod connection_builds;
+pub mod hook_probe;
 pub mod plugin_card;
 pub mod plugin_runtime;
 pub mod realtime_delivery;

@@ -1,6 +1,5 @@
-//! 在线状态事件的出站转换：领域事件 → `flare_grpc_proto` 线上消息。
-//!
-//! Redis 发布与 `WatchPresence` / `SubscribeUserPresence` 流共用这一处。
+//! Redis 在线状态频道的载荷编码：领域事件 → `flare_grpc_proto` 消息（`presence_events:*`、
+//! `user_presence_events:*` 发布的就是这些字节）。
 
 use chrono::{DateTime, Utc};
 use flare_grpc_proto::signaling::online::{OnlineStatus, PresenceEvent, UserPresenceEvent};
@@ -10,7 +9,7 @@ use crate::domain::aggregate::OnlineStatusRecord;
 use crate::domain::ports::presence::{PresenceChangeEvent, UserPresenceChange};
 
 /// 领域时刻转线上时间戳。
-pub fn timestamp(at: DateTime<Utc>) -> Timestamp {
+fn timestamp(at: DateTime<Utc>) -> Timestamp {
     Timestamp {
         seconds: at.timestamp(),
         nanos: i32::try_from(at.timestamp_subsec_nanos()).unwrap_or(i32::MAX),

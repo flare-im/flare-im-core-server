@@ -366,25 +366,37 @@ fn the_scanner_actually_catches_a_violation() {
 /// 这条测试的价值正在于此：把「有没有留痕」变成机器判定，而不是靠人用 grep
 /// 取一段窗口来目测。
 ///
-/// 判定方式：策略变更类 RPC 的函数体里必须出现 `record_policy_event`。
+/// 判定方式：策略变更命令 handler 的函数体里必须出现 `record_policy_event`。
 /// 新增第四个变更点却忘了审计时，这里会红。
 #[test]
 fn every_policy_mutation_records_an_audit_event() {
-    let service = src_root().join("interface/grpc/capability_admin.rs");
-    // 去注释：否则把审计调用注释掉也能骗过这条门禁。
-    let source = strip_comments(&fs::read_to_string(&service).expect("读取 capability_admin.rs"));
-
-    // 策略变更 RPC：改变了「谁能用什么」的持久状态。
-    const MUTATIONS: &[&str] = &["async fn set_app_capability_switch"];
+    // 策略变更命令：改变了「谁能用什么」的持久状态。（文件, 函数签名）
+    const MUTATIONS: &[(&str, &str)] = &[(
+        "application/handlers/command/capability_switch.rs",
+        "pub async fn set(",
+    )];
 
     let mut missing = Vec::new();
-    for m in MUTATIONS {
+    for (file, m) in MUTATIONS {
+        // 去注释：否则把审计调用注释掉也能骗过这条门禁。
+        let source = strip_comments(
+            &fs::read_to_string(src_root().join(file)).unwrap_or_else(|_| panic!("读取 {file}")),
+        );
         let start = source
             .find(m)
-            .unwrap_or_else(|| panic!("找不到策略变更 RPC：{m}（改名了？测试要跟着改）"));
-        // 取到下一个 `    async fn ` 为止，即该函数的完整体，而不是固定行数窗口。
+            .unwrap_or_else(|| panic!("找不到策略变更命令：{file} {m}（改名了？测试要跟着改）"));
+        // 取到下一个方法为止，即该函数的完整体，而不是固定行数窗口。
         let rest = &source[start + m.len()..];
-        let end = rest.find("\n    async fn ").unwrap_or(rest.len());
+        let end = [
+            "\n    pub async fn ",
+            "\n    async fn ",
+            "\n    pub fn ",
+            "\n    fn ",
+        ]
+        .iter()
+        .filter_map(|next| rest.find(next))
+        .min()
+        .unwrap_or(rest.len());
         if !rest[..end].contains("record_policy_event") {
             missing.push(*m);
         }

@@ -1,5 +1,6 @@
 use flare_grpc_proto::push::{
-    UserInspectDeviceBindingRequest, UserRegisterDeviceTokenRequest, UserReportPushReceiptsRequest,
+    DevicePushProvider, PushReceipt, UserInspectDeviceBindingRequest,
+    UserRegisterDeviceTokenRequest, UserReportPushReceiptsRequest,
     push_user_service_server::PushUserService,
 };
 
@@ -67,10 +68,10 @@ impl PushUserService for PushServiceHandler {
         request: Request<RevokeDevicePushBindingRequest>,
     ) -> Result<Response<RevokeDevicePushBindingResponse>, Status> {
         require_verified_actor(&request, SignedActorType::Guest)?;
-        self.device_tokens
-            .revoke(&request.into_inner().revocation_token)
+        self.command_handler
+            .revoke_device_binding(&request.into_inner().revocation_token)
             .await
-            .map_err(binding_error)?;
+            .map_err(binding_status)?;
         Ok(Response::new(RevokeDevicePushBindingResponse {
             success: true,
         }))

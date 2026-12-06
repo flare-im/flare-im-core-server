@@ -383,7 +383,9 @@ fn build_application_tokens(
         exchange,
         opening_keys,
         material: ApplicationTokenMaterial {
-            store,
+            material: Arc::new(
+                crate::application::handlers::command::application_token_material::ApplicationTokenMaterialHandler::new(store),
+            ),
             verifier,
             identity_verifier: wire::internal_ctx::internal_ctx_verifier(section, "Token projection")?,
             trusted_integrations: flare_im_core_service_kit::trusted_integration::TrustedIntegrationPrincipals::from_list(
@@ -438,4 +440,69 @@ fn build_token_exchange(
         ),
         opening_keys,
     )))
+}
+
+/// Core 来源审计证据的队列投递；没有库或 broker 关闭时证据只留在 PostgreSQL。
+async fn audit_delivery(
+    db_pool: Option<Arc<sqlx::PgPool>>,
+    audit_nats_url: Option<&str>,
+) -> Result<
+    Option<(
+        Arc<sqlx::PgPool>,
+        flare_im_core_service_kit::audit_effects::AuditEffects,
+    )>,
+> {
+    Ok(if let Some(pool) = db_pool {
+        let publisher = flare_im_core_service_kit::audit_effects::AuditEffects::from_url(
+            "flare-capability",
+            audit_nats_url,
+        )
+        .await?;
+        if publisher.enabled() {
+            Some((pool, publisher))
+        } else {
+            tracing::warn!(
+                "Core source audit evidence is retained in PostgreSQL; broker delivery is disabled"
+            );
+            None
+        }
+    } else {
+        None
+    })
+}
+
+/// The online build distribution, read from the notice (token store) Redis the gateways write to.
+fn connection_build_stats(
+    config: &CapabilityConfig,
+) -> Result<Option<Arc<dyn crate::domain::ports::connection_builds::ConnectionBuildStats>>> {
+    use crate::infrastructure::adapters::redis_connection_builds::RedisConnectionBuildStats;
+    let Some(url) = config.notice_redis_url.as_deref() else {
+        tracing::warn!("no token store Redis; ClientBuildStats is not served");
+        return Ok(None);
+    };
+    let client = redis::Client::open(url).map_err(|_| {
+        flare_im_server_runtime::error::FlareError::system("invalid connection build Redis URL")
+    })?;
+    Ok(Some(Arc::new(RedisConnectionBuildStats::new(client))))
+}
+
+/// The app notice channel, from the notice Redis URL. Absent: accepted plugin projections are
+/// not announced and online clients pick them up when they next refresh their catalog.
+fn app_notices(
+    config: &CapabilityConfig,
+) -> Result<Option<Arc<dyn crate::domain::ports::app_notice::AppNotices>>> {
+    use crate::infrastructure::adapters::redis_app_notices::RedisAppNotices;
+    let Some(url) = config.notice_redis_url.as_deref() else {
+        tracing::warn!(
+            "no notice Redis (services.capability.notice_redis); plugin catalog and client policy changes are not announced"
+        );
+        return Ok(None);
+    };
+    let client = redis::Client::open(url).map_err(|_| {
+        flare_im_server_runtime::error::FlareError::system("invalid app notice Redis URL")
+    })?;
+    Ok(Some(Arc::new(RedisAppNotices::new(
+        client,
+        config.notice_channel.clone(),
+    ))))
 }

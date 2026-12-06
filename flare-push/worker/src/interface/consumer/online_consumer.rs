@@ -1,311 +1,44 @@
-//! 在线推送消费者 - 处理 TOPIC_PUSH_ONLINE 中的 PushTask 消息
-//!
-//! ## 核心职责
-//! 1. 消费 TOPIC_PUSH_ONLINE 中的 PushTask 消息
-//! 2. 根据 payload_kind 路由到对应的推送逻辑
-//! 3. 失败时发送到 DLQ
-//!
-//! ## 设计原则
-//! - Interface 层：负责 MQ 消息的接收和反序列化
-//! - 上下文重建：从 MQ headers 中提取追踪信息
-//! - 委托给 Application 层：调用 GatewayPushExecutor 处理推送
+//! 在线推送消费者：解码 `TOPIC_PUSH_ONLINE` 上的 PushTask，交给在线推送用例，把结论映射成
+//! ack / nack。合并、并发与死信的决定都在 [`OnlinePushCommandHandler`] 里。
 
-use flare_im_core_contracts::domain::push_task::{PushTask, PushTaskPayloadKind};
-use flare_im_core_contracts::event::decode_push_task;
-use std::collections::{HashMap, HashSet, hash_map::Entry};
 use std::sync::Arc;
 
-use flare_grpc_proto::access_gateway::PushMessageRequest;
-
-use super::push_task_convert::{
-    decode_capability_push, decode_direct_push, decode_event_push, decode_message_push,
-    options_blob,
-};
-use crate::domain::aggregate::{DirectPushKind, MessagePush};
+use flare_im_core_contracts::event::decode_push_task;
 use flare_im_server_runtime::mq::consumer::{
     ConsumerError, Message, MessageHandler, MessageResult,
 };
-use flare_im_server_runtime::{ErrorCode, FlareError, flare_err};
-use futures::{StreamExt, stream};
-use prost::Message as _;
 use tracing::instrument;
 
-use crate::application::GatewayPushExecutor;
-use crate::infrastructure::adapters::dlq_publisher_mq::DlqPublisher;
-
-const MESSAGE_GROUP_FANOUT_CONCURRENCY: usize = 64;
-const ACK_FANOUT_CONCURRENCY: usize = 64;
+use super::push_task_convert::online_push;
+use crate::application::handlers::command::online_push::{OnlinePushCommandHandler, OnlineTask};
+use crate::application::handlers::command::push_settlement::{DeadLetterFailed, Settlement};
 
 /// 在线推送消费者处理器
 pub struct OnlinePushHandler {
-    gateway_push: Arc<GatewayPushExecutor>,
-    dlq: Arc<DlqPublisher>,
+    handler: Arc<OnlinePushCommandHandler>,
 }
 
-struct BatchEntry {
-    index: usize,
-    message: Message,
-    envelope: PushTask,
+fn online_task(message: Message) -> Result<OnlineTask, ConsumerError> {
+    let task = decode_push_task(message.payload.as_slice())
+        .map_err(|e| ConsumerError::Deserialization(format!("PushTask: {}", e)))?;
+    Ok(OnlineTask {
+        push: online_push(&task),
+        ctx: message.context.ctx,
+        retry_count: message.context.retry_count,
+        payload: message.payload,
+        task,
+    })
 }
 
-#[derive(Hash, Eq, PartialEq)]
-struct MessageBatchKey {
-    app_id: String,
-    user_ids: Vec<String>,
-    options: Vec<u8>,
+pub(super) fn message_result(settlement: Settlement) -> MessageResult {
+    match settlement {
+        Settlement::Ack => MessageResult::Ack,
+        Settlement::Nack => MessageResult::Nack,
+    }
 }
 
-struct MessageBatchGroup {
-    request: PushMessageRequest,
-    entry_indices: Vec<usize>,
-}
-
-impl OnlinePushHandler {
-    pub fn new(gateway_push: Arc<GatewayPushExecutor>, dlq: Arc<DlqPublisher>) -> Self {
-        Self { gateway_push, dlq }
-    }
-
-    fn decode_task_envelope(message: &Message) -> Result<PushTask, ConsumerError> {
-        decode_push_task(message.payload.as_slice())
-            .map_err(|e| ConsumerError::Deserialization(format!("PushTask: {}", e)))
-    }
-
-    fn payload_kind(envelope: &PushTask) -> PushTaskPayloadKind {
-        envelope.payload_kind
-    }
-
-    fn decode_push_message_request(envelope: &PushTask) -> Result<PushMessageRequest, FlareError> {
-        PushMessageRequest::decode(envelope.push_payload.as_slice()).map_err(|e| {
-            flare_err!(
-                ErrorCode::InvalidParameter,
-                format!("decode PushMessageRequest: {}", e)
-            )
-        })
-    }
-
-    fn build_message_groups(
-        entries: &[BatchEntry],
-    ) -> (HashMap<MessageBatchKey, MessageBatchGroup>, HashSet<usize>) {
-        let mut groups = HashMap::<MessageBatchKey, MessageBatchGroup>::new();
-        let mut grouped_indices = HashSet::<usize>::new();
-
-        for entry in entries {
-            if Self::payload_kind(&entry.envelope) != PushTaskPayloadKind::Message {
-                continue;
-            }
-            // The first entry's context is used for the whole group at dispatch.
-            // Never combine same-user tasks from different apps, even when
-            // their request options and target IDs are otherwise identical.
-            let app_id = entry.envelope.app_id.as_str();
-            if app_id.is_empty() || app_id.trim() != app_id {
-                continue;
-            }
-            let Ok(mut request) = Self::decode_push_message_request(&entry.envelope) else {
-                continue;
-            };
-            let user_ids = if entry.envelope.user_id.trim().is_empty() {
-                request
-                    .user_ids
-                    .iter()
-                    .filter(|user_id| !user_id.trim().is_empty())
-                    .cloned()
-                    .collect::<Vec<_>>()
-            } else {
-                vec![entry.envelope.user_id.clone()]
-            };
-            if user_ids.is_empty() {
-                continue;
-            }
-            let options = options_blob(&request.options).0;
-            let messages = std::mem::take(&mut request.messages);
-            request.user_ids = user_ids.clone();
-            request.messages = messages;
-            let key = MessageBatchKey {
-                app_id: app_id.to_string(),
-                user_ids,
-                options,
-            };
-
-            match groups.entry(key) {
-                Entry::Occupied(mut occupied) => {
-                    let group = occupied.get_mut();
-                    group.request.messages.extend(request.messages);
-                    group.entry_indices.push(entry.index);
-                }
-                Entry::Vacant(vacant) => {
-                    vacant.insert(MessageBatchGroup {
-                        request,
-                        entry_indices: vec![entry.index],
-                    });
-                }
-            }
-            grouped_indices.insert(entry.index);
-        }
-
-        (groups, grouped_indices)
-    }
-
-    fn ack_entry_positions(entries: &[BatchEntry], grouped_indices: &HashSet<usize>) -> Vec<usize> {
-        entries
-            .iter()
-            .enumerate()
-            .filter_map(|(position, entry)| {
-                (!grouped_indices.contains(&entry.index)
-                    && Self::payload_kind(&entry.envelope) == PushTaskPayloadKind::Ack)
-                    .then_some(position)
-            })
-            .collect()
-    }
-
-    async fn route_by_payload_kind(
-        &self,
-        ctx: &flare_im_server_runtime::context::Ctx,
-        envelope: &PushTask,
-        user_id: &str,
-    ) -> Result<(), FlareError> {
-        let bytes = envelope.push_payload.as_slice();
-        let direct = |kind| decode_direct_push(kind, bytes);
-        match Self::payload_kind(envelope) {
-            PushTaskPayloadKind::Message => {
-                self.gateway_push
-                    .push_message(ctx, decode_message_push(bytes)?)
-                    .await
-            }
-            PushTaskPayloadKind::Event => {
-                self.gateway_push
-                    .push_event(ctx, decode_event_push(bytes)?)
-                    .await
-            }
-            PushTaskPayloadKind::Notification => {
-                self.gateway_push
-                    .push_direct(ctx, user_id, direct(DirectPushKind::Notification)?)
-                    .await
-            }
-            PushTaskPayloadKind::Ack => {
-                self.gateway_push
-                    .push_direct(ctx, user_id, direct(DirectPushKind::Ack)?)
-                    .await
-            }
-            PushTaskPayloadKind::Custom => {
-                self.gateway_push
-                    .push_direct(ctx, user_id, direct(DirectPushKind::Custom)?)
-                    .await
-            }
-            PushTaskPayloadKind::Capability => {
-                self.gateway_push
-                    .push_capability(ctx, decode_capability_push(bytes)?)
-                    .await
-            }
-            PushTaskPayloadKind::Unspecified => Err(flare_err!(
-                ErrorCode::InvalidParameter,
-                "PushTaskPayloadKind unspecified"
-            )),
-        }
-    }
-
-    /// 被 NAK 过的推送（`retry_count > 0`）这次送达时记一行 INFO：broker 重投到重启后的网关
-    /// 实例上成功了。以前只看得出它没进 DLQ。
-    fn note_redelivered_success(message: &Message, envelope: &PushTask) {
-        let retry_count = message.context.retry_count;
-        if retry_count > 0 {
-            tracing::info!(
-                retry_count,
-                user_id = %envelope.user_id,
-                message_id = %envelope.message_id,
-                "Push delivered after broker redelivery"
-            );
-        }
-    }
-
-    async fn apply_route_result(
-        &self,
-        message: &Message,
-        envelope: &PushTask,
-        result: Result<(), FlareError>,
-    ) -> std::result::Result<MessageResult, ConsumerError> {
-        let ctx = &message.context.ctx;
-        let payload = message.payload.as_slice();
-        match result {
-            Ok(()) => {
-                Self::note_redelivered_success(message, envelope);
-                Ok(MessageResult::Ack)
-            }
-            Err(e) => {
-                if e.is_retryable() {
-                    tracing::warn!(
-                        error = %e,
-                        user_id = %envelope.user_id,
-                        message_id = %envelope.message_id,
-                        "Push failed with retryable error, nacking for broker redelivery"
-                    );
-                    return Ok(MessageResult::Nack);
-                }
-
-                tracing::error!(
-                    error = %e,
-                    user_id = %envelope.user_id,
-                    message_id = %envelope.message_id,
-                    "Push failed with non-retryable error, sending to DLQ"
-                );
-                if let Err(dlq_err) = self
-                    .dlq
-                    .publish(ctx, Some(&envelope.conversation_id), payload.to_vec())
-                    .await
-                {
-                    return Err(ConsumerError::DeadLetter(dlq_err.to_string()));
-                }
-                Ok(MessageResult::Ack)
-            }
-        }
-    }
-
-    async fn apply_group_route_result(
-        &self,
-        entries: &[&BatchEntry],
-        result: Result<(), FlareError>,
-    ) -> std::result::Result<MessageResult, ConsumerError> {
-        match result {
-            Ok(()) => {
-                for entry in entries {
-                    Self::note_redelivered_success(&entry.message, &entry.envelope);
-                }
-                Ok(MessageResult::Ack)
-            }
-            Err(e) if e.is_retryable() => {
-                let first = &entries[0].envelope;
-                tracing::warn!(
-                    error = %e,
-                    user_id = %first.user_id,
-                    batch_size = entries.len(),
-                    "Batched push failed with retryable error, nacking for broker redelivery"
-                );
-                Ok(MessageResult::Nack)
-            }
-            Err(e) => {
-                let first = &entries[0].envelope;
-                tracing::error!(
-                    error = %e,
-                    user_id = %first.user_id,
-                    batch_size = entries.len(),
-                    "Batched push failed with non-retryable error, sending entries to DLQ"
-                );
-                for entry in entries {
-                    if let Err(dlq_err) = self
-                        .dlq
-                        .publish(
-                            &entry.message.context.ctx,
-                            Some(&entry.envelope.conversation_id),
-                            entry.message.payload.clone(),
-                        )
-                        .await
-                    {
-                        return Err(ConsumerError::DeadLetter(dlq_err.to_string()));
-                    }
-                }
-                Ok(MessageResult::Ack)
-            }
-        }
-    }
+pub(super) fn dead_letter_error(error: DeadLetterFailed) -> ConsumerError {
+    ConsumerError::DeadLetter(error.0)
 }
 
 #[async_trait::async_trait]
@@ -315,122 +48,29 @@ impl MessageHandler for OnlinePushHandler {
         partition = message.context.partition,
         offset = message.context.offset,
     ))]
-    async fn handle(&self, message: Message) -> std::result::Result<MessageResult, ConsumerError> {
-        // 1. 反序列化 PushTask
-        let envelope = Self::decode_task_envelope(&message)?;
-
-        tracing::trace!(
-            user_id = %envelope.user_id,
-            app_id = %envelope.app_id,
-            message_id = %envelope.message_id,
-            conversation_id = %envelope.conversation_id,
-            payload_kind = ?envelope.payload_kind,
-            "Processing PushTask"
-        );
-
-        // 2. 获取上下文
-        let ctx = &message.context.ctx;
-        let user_id = &envelope.user_id;
-
-        // 3. 根据 payload_kind 路由
-        let result = self.route_by_payload_kind(ctx, &envelope, user_id).await;
-
-        self.apply_route_result(&message, &envelope, result).await
+    async fn handle(&self, message: Message) -> Result<MessageResult, ConsumerError> {
+        let task = online_task(message)?;
+        self.handler
+            .handle(task)
+            .await
+            .map(message_result)
+            .map_err(dead_letter_error)
     }
 
     async fn handle_batch(
         &self,
         messages: Vec<Message>,
-    ) -> std::result::Result<Vec<MessageResult>, ConsumerError> {
-        let mut entries = Vec::with_capacity(messages.len());
-        for (index, message) in messages.into_iter().enumerate() {
-            let envelope = Self::decode_task_envelope(&message)?;
-            entries.push(BatchEntry {
-                index,
-                message,
-                envelope,
-            });
-        }
-
-        let mut results = vec![MessageResult::Nack; entries.len()];
-        let (message_groups, grouped_indices) = Self::build_message_groups(&entries);
-        let entries_ref = &entries;
-        let group_results = stream::iter(message_groups.into_values())
-            .map(|group| {
-                let entries = entries_ref;
-                async move {
-                    let entry_indices = group.entry_indices;
-                    let group_entries = entry_indices
-                        .iter()
-                        .map(|index| &entries[*index])
-                        .collect::<Vec<_>>();
-                    let first = group_entries[0];
-                    let result = self
-                        .gateway_push
-                        .push_message(&first.message.context.ctx, MessagePush::from(group.request))
-                        .await;
-                    let route_result = self
-                        .apply_group_route_result(&group_entries, result)
-                        .await?;
-                    Ok::<_, ConsumerError>((entry_indices, route_result))
-                }
-            })
-            .buffer_unordered(MESSAGE_GROUP_FANOUT_CONCURRENCY)
-            .collect::<Vec<_>>()
-            .await;
-
-        for group_result in group_results {
-            let (entry_indices, route_result) = group_result?;
-            for index in entry_indices {
-                results[index] = route_result.clone();
-            }
-        }
-
-        let ack_positions = Self::ack_entry_positions(&entries, &grouped_indices);
-        let entries_ref = &entries;
-        let ack_results = stream::iter(ack_positions)
-            .map(|position| async move {
-                let entry = &entries_ref[position];
-                let result = self
-                    .route_by_payload_kind(
-                        &entry.message.context.ctx,
-                        &entry.envelope,
-                        &entry.envelope.user_id,
-                    )
-                    .await;
-                let route_result = self
-                    .apply_route_result(&entry.message, &entry.envelope, result)
-                    .await?;
-                Ok::<_, ConsumerError>((entry.index, route_result))
-            })
-            .buffer_unordered(ACK_FANOUT_CONCURRENCY)
-            .collect::<Vec<_>>()
-            .await;
-
-        let mut ack_indices = HashSet::with_capacity(ack_results.len());
-        for ack_result in ack_results {
-            let (index, route_result) = ack_result?;
-            ack_indices.insert(index);
-            results[index] = route_result;
-        }
-
-        for entry in &entries {
-            if grouped_indices.contains(&entry.index) || ack_indices.contains(&entry.index) {
-                continue;
-            }
-            let result = self
-                .route_by_payload_kind(
-                    &entry.message.context.ctx,
-                    &entry.envelope,
-                    &entry.envelope.user_id,
-                )
-                .await;
-            results[entry.index] = self
-                .apply_route_result(&entry.message, &entry.envelope, result)
-                .await?;
-        }
-
-        Ok(results)
+    ) -> Result<Vec<MessageResult>, ConsumerError> {
+        let tasks = messages
+            .into_iter()
+            .map(online_task)
+            .collect::<Result<Vec<_>, _>>()?;
+        let settlements = self
+            .handler
+            .handle_batch(tasks)
+            .await
+            .map_err(dead_letter_error)?;
+        Ok(settlements.into_iter().map(message_result).collect())
     }
 
     fn supports_batch(&self) -> bool {
@@ -446,393 +86,8 @@ impl MessageHandler for OnlinePushHandler {
 pub struct OnlinePushConsumerFactory;
 
 impl OnlinePushConsumerFactory {
-    pub fn create_handler(
-        gateway_push: Arc<GatewayPushExecutor>,
-        dlq: Arc<DlqPublisher>,
-    ) -> Arc<dyn MessageHandler> {
-        Arc::new(OnlinePushHandler::new(gateway_push, dlq))
-    }
-
-    pub fn topic() -> &'static str {
-        flare_im_core_contracts::constants::topics::TOPIC_PUSH_ONLINE
-    }
-
-    pub fn consumer_group() -> &'static str {
-        flare_im_core_contracts::constants::groups::PUSH_WORKER_GROUP_DEFAULT
-    }
-}
-
-#[cfg(test)]
-mod tests {
-    use super::*;
-    use flare_grpc_proto::access_gateway::PushAckRequest;
-    use flare_im_core_contracts::event::encode_push_task;
-    use flare_im_server_runtime::Context;
-    use flare_im_server_runtime::mq::consumer::{ContentType, MessageContext};
-    use flare_proto::common::Message as ProtoMessage;
-
-    pub(super) fn batch_entry(index: usize, user_id: &str, server_id: &str) -> BatchEntry {
-        let request = PushMessageRequest {
-            user_ids: vec![user_id.to_string()],
-            messages: vec![ProtoMessage {
-                server_id: server_id.to_string(),
-                conversation_id: "conv-1".to_string(),
-                ..Default::default()
-            }],
-            options: None,
-        };
-        let envelope = PushTask {
-            user_id: user_id.to_string(),
-            message_id: server_id.to_string(),
-            conversation_id: "conv-1".to_string(),
-            app_id: "app-1".to_string(),
-            priority: 5,
-            push_payload: request.encode_to_vec(),
-            payload_kind: PushTaskPayloadKind::Message,
-            // 在线任务不填按设备的字段（目标设备、合并键、处置等）。
-            ..Default::default()
-        };
-        let ctx = Arc::new(Context::with_request_id(format!("req-{server_id}")));
-        let message = Message::new(
-            encode_push_task(&envelope),
-            ContentType::Protobuf,
-            MessageContext::new(ctx, "push.online".to_string()).with_key(user_id.to_string()),
-        );
-        BatchEntry {
-            index,
-            message,
-            envelope,
-        }
-    }
-
-    fn ack_entry(index: usize, user_id: &str, ack_id: &str) -> BatchEntry {
-        let request = PushAckRequest {
-            user_ids: vec![user_id.to_string()],
-            ack: Some(Default::default()),
-            options: None,
-        };
-        let envelope = PushTask {
-            user_id: user_id.to_string(),
-            message_id: ack_id.to_string(),
-            conversation_id: "conv-1".to_string(),
-            app_id: "app-1".to_string(),
-            priority: 5,
-            push_payload: request.encode_to_vec(),
-            payload_kind: PushTaskPayloadKind::Ack,
-            ..Default::default()
-        };
-        let ctx = Arc::new(Context::with_request_id(format!("req-{ack_id}")));
-        let message = Message::new(
-            encode_push_task(&envelope),
-            ContentType::Protobuf,
-            MessageContext::new(ctx, "push.online".to_string()).with_key(user_id.to_string()),
-        );
-        BatchEntry {
-            index,
-            message,
-            envelope,
-        }
-    }
-
-    #[test]
-    fn build_message_groups_merges_non_contiguous_same_user_messages_in_order() {
-        let entries = vec![
-            batch_entry(0, "bob", "m1"),
-            batch_entry(1, "alice", "m2"),
-            batch_entry(2, "bob", "m3"),
-        ];
-
-        let (groups, grouped_indices) = OnlinePushHandler::build_message_groups(&entries);
-        let bob = groups
-            .values()
-            .find(|group| group.request.user_ids == vec!["bob".to_string()])
-            .expect("bob group should exist");
-
-        assert_eq!(grouped_indices.len(), 3);
-        let server_ids = bob
-            .request
-            .messages
-            .iter()
-            .map(|message| message.server_id.clone())
-            .collect::<Vec<_>>();
-        assert_eq!(server_ids, vec!["m1".to_string(), "m3".to_string()]);
-    }
-
-    #[test]
-    fn build_message_groups_keeps_different_users_separate() {
-        let entries = vec![batch_entry(0, "bob", "m1"), batch_entry(1, "alice", "m2")];
-
-        let (groups, grouped_indices) = OnlinePushHandler::build_message_groups(&entries);
-
-        assert_eq!(grouped_indices.len(), 2);
-        assert_eq!(groups.len(), 2);
-        let mut users = groups
-            .values()
-            .map(|group| group.request.user_ids[0].clone())
-            .collect::<Vec<_>>();
-        users.sort();
-        assert_eq!(users, vec!["alice".to_string(), "bob".to_string()]);
-        for group in groups.values() {
-            assert_eq!(group.request.messages.len(), 1);
-        }
-    }
-
-    #[test]
-    fn build_message_groups_never_merges_same_user_across_apps() {
-        let app_a = batch_entry(0, "same-user", "app-a-message");
-        let mut app_b = batch_entry(1, "same-user", "app-b-message");
-        app_b.envelope.app_id = "app-2".to_string();
-        let (groups, grouped_indices) = OnlinePushHandler::build_message_groups(&[app_a, app_b]);
-
-        assert_eq!(grouped_indices.len(), 2);
-        assert_eq!(groups.len(), 2);
-        let mut grouped_messages = groups
-            .into_iter()
-            .map(|(key, group)| (key.app_id, group.request.messages[0].server_id.clone()))
-            .collect::<Vec<_>>();
-        grouped_messages.sort();
-        assert_eq!(
-            grouped_messages,
-            vec![
-                ("app-1".to_string(), "app-a-message".to_string()),
-                ("app-2".to_string(), "app-b-message".to_string()),
-            ]
-        );
-    }
-
-    #[test]
-    fn build_message_groups_does_not_group_missing_app() {
-        let mut missing = batch_entry(0, "same-user", "message");
-        missing.envelope.app_id.clear();
-        let (groups, grouped_indices) = OnlinePushHandler::build_message_groups(&[missing]);
-        assert!(groups.is_empty());
-        assert!(grouped_indices.is_empty());
-    }
-
-    #[test]
-    fn build_message_groups_ignores_non_message_entries() {
-        let mut entry = batch_entry(0, "bob", "m1");
-        entry.envelope.payload_kind = PushTaskPayloadKind::Event;
-        let entries = vec![entry];
-
-        let (groups, grouped_indices) = OnlinePushHandler::build_message_groups(&entries);
-
-        assert!(groups.is_empty());
-        assert!(grouped_indices.is_empty());
-    }
-
-    #[test]
-    fn build_message_groups_preserves_message_order_per_user() {
-        let entries = vec![
-            batch_entry(0, "bob", "m1"),
-            batch_entry(1, "bob", "m2"),
-            batch_entry(2, "bob", "m3"),
-        ];
-
-        let (groups, _) = OnlinePushHandler::build_message_groups(&entries);
-        let group = groups.values().next().expect("group should exist");
-        let server_ids = group
-            .request
-            .messages
-            .iter()
-            .map(|message| message.server_id.clone())
-            .collect::<Vec<_>>();
-        assert_eq!(
-            server_ids,
-            vec!["m1".to_string(), "m2".to_string(), "m3".to_string()]
-        );
-    }
-
-    /// 记录 DLQ 发布次数的假 producer。
-    #[derive(Default)]
-    pub(super) struct CountingProducer {
-        pub(super) sends: std::sync::atomic::AtomicUsize,
-    }
-
-    #[async_trait::async_trait]
-    impl flare_im_server_runtime::mq::producer::Producer for CountingProducer {
-        async fn send(
-            &self,
-            _ctx: &flare_im_core_contracts::Ctx,
-            _topic: &str,
-            _key: Option<&str>,
-            _payload: Vec<u8>,
-            _headers: Option<HashMap<String, String>>,
-        ) -> std::result::Result<(), flare_im_server_runtime::mq::producer::ProducerError> {
-            self.sends.fetch_add(1, std::sync::atomic::Ordering::SeqCst);
-            Ok(())
-        }
-
-        async fn send_batch(
-            &self,
-            _ctx: &flare_im_core_contracts::Ctx,
-            _messages: Vec<flare_im_server_runtime::mq::producer::ProducerMessage>,
-        ) -> std::result::Result<(), flare_im_server_runtime::mq::producer::ProducerError> {
-            Ok(())
-        }
-
-        fn name(&self) -> &str {
-            "counting-producer"
-        }
-    }
-
-    /// 停机、重启窗口里 Access Gateway 连不上（W6-S2 F4）：push-worker 必须 Nack 交给 broker
-    /// 重投，不能把推送送进 DLQ；网关明确拒绝的仍进 DLQ。
-    #[tokio::test]
-    async fn gateway_connection_failure_is_nacked_not_dead_lettered() {
-        use flare_im_core_service_kit::gateway::{
-            GatewayRouter, GatewayRouterConfig, GatewayRouterTrait,
-        };
-
-        let closed = {
-            let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
-            format!("http://{}", listener.local_addr().unwrap())
-        };
-        let router = GatewayRouter::new(GatewayRouterConfig {
-            connection_timeout_ms: 1_000,
-            static_fallback_endpoint: Some(closed.clone()),
-            ..Default::default()
-        });
-        let gateway_error = router
-            .route_push_notification("gw-1", Default::default())
-            .await
-            .expect_err("nothing listens on the gateway port");
-
-        let online =
-            crate::infrastructure::adapters::online_client_grpc::OnlineServiceClient::from_channel(
-                tonic::transport::Endpoint::from_shared(closed)
-                    .unwrap()
-                    .connect_lazy(),
-            );
-        let producer = Arc::new(CountingProducer::default());
-        let handler = OnlinePushHandler::new(
-            Arc::new(GatewayPushExecutor::new(
-                Arc::new(online),
-                Arc::new(crate::infrastructure::adapters::gateway_delivery_grpc::GatewayRouterDelivery::new(
-                    router,
-                )),
-            )),
-            Arc::new(DlqPublisher::from_producer(
-                producer.clone(),
-                "flare.im.dlq.push",
-            )),
-        );
-        let entry = batch_entry(0, "bob", "m1");
-
-        let outcome = handler
-            .apply_route_result(&entry.message, &entry.envelope, Err(gateway_error))
-            .await
-            .unwrap();
-        assert!(matches!(outcome, MessageResult::Nack), "{outcome:?}");
-        assert_eq!(producer.sends.load(std::sync::atomic::Ordering::SeqCst), 0);
-
-        let rejected = flare_err!(ErrorCode::InvalidParameter, "rejected by the gateway");
-        let outcome = handler
-            .apply_route_result(&entry.message, &entry.envelope, Err(rejected))
-            .await
-            .unwrap();
-        assert!(matches!(outcome, MessageResult::Ack), "{outcome:?}");
-        assert_eq!(producer.sends.load(std::sync::atomic::Ordering::SeqCst), 1);
-    }
-
-    #[derive(Clone, Default)]
-    struct CapturedLogs(Arc<std::sync::Mutex<Vec<u8>>>);
-
-    impl std::io::Write for CapturedLogs {
-        fn write(&mut self, buffer: &[u8]) -> std::io::Result<usize> {
-            self.0.lock().unwrap().extend_from_slice(buffer);
-            Ok(buffer.len())
-        }
-        fn flush(&mut self) -> std::io::Result<()> {
-            Ok(())
-        }
-    }
-
-    impl CapturedLogs {
-        fn text(&self) -> String {
-            String::from_utf8_lossy(&self.0.lock().unwrap()).into_owned()
-        }
-    }
-
-    /// 被 NAK 过的推送重投后送达时记一行 INFO（W7-S2：以前只能证明它没进 DLQ）；首投送达不记。
-    /// 单条与按会话合并的批量两条路径都覆盖。
-    #[tokio::test]
-    async fn a_redelivered_push_that_succeeds_is_logged() {
-        let captured = CapturedLogs::default();
-        let writer = captured.clone();
-        let subscriber = tracing_subscriber::fmt()
-            .with_writer(move || writer.clone())
-            .with_ansi(false)
-            .with_max_level(tracing::Level::INFO)
-            .finish();
-        let _guard = tracing::subscriber::set_default(subscriber);
-
-        let unused = tonic::transport::Endpoint::from_static("http://127.0.0.1:9").connect_lazy();
-        let handler = OnlinePushHandler::new(
-            Arc::new(GatewayPushExecutor::new(
-                Arc::new(crate::infrastructure::adapters::online_client_grpc::OnlineServiceClient::from_channel(unused)),
-                Arc::new(crate::infrastructure::adapters::gateway_delivery_grpc::GatewayRouterDelivery::new(
-                    flare_im_core_service_kit::gateway::GatewayRouter::new(Default::default()),
-                )),
-            )),
-            Arc::new(DlqPublisher::from_producer(
-                Arc::new(CountingProducer::default()),
-                "flare.im.dlq.push",
-            )),
-        );
-
-        let first = batch_entry(0, "bob", "m-first");
-        let outcome = handler
-            .apply_route_result(&first.message, &first.envelope, Ok(()))
-            .await
-            .unwrap();
-        assert!(matches!(outcome, MessageResult::Ack), "{outcome:?}");
-        assert!(
-            !captured.text().contains("after broker redelivery"),
-            "{}",
-            captured.text()
-        );
-
-        let mut redelivered = batch_entry(1, "bob", "m-again");
-        redelivered.message.context.retry_count = 4;
-        let outcome = handler
-            .apply_route_result(&redelivered.message, &redelivered.envelope, Ok(()))
-            .await
-            .unwrap();
-        assert!(matches!(outcome, MessageResult::Ack), "{outcome:?}");
-        let logs = captured.text();
-        assert!(
-            logs.contains("Push delivered after broker redelivery"),
-            "{logs}"
-        );
-        assert!(logs.contains("retry_count=4"), "{logs}");
-        assert!(logs.contains("message_id=m-again"), "{logs}");
-
-        let mut grouped = batch_entry(2, "alice", "m-group");
-        grouped.message.context.retry_count = 2;
-        let outcome = handler
-            .apply_group_route_result(&[&first, &grouped], Ok(()))
-            .await
-            .unwrap();
-        assert!(matches!(outcome, MessageResult::Ack), "{outcome:?}");
-        let logs = captured.text();
-        assert!(logs.contains("message_id=m-group"), "{logs}");
-        assert!(!logs.contains("message_id=m-first"), "{logs}");
-    }
-
-    #[test]
-    fn ack_entry_positions_finds_ungrouped_ack_entries() {
-        let entries = vec![
-            batch_entry(10, "bob", "m1"),
-            ack_entry(11, "bob", "ack-1"),
-            ack_entry(12, "alice", "ack-2"),
-        ];
-        let mut grouped_indices = HashSet::new();
-        grouped_indices.insert(10);
-
-        let positions = OnlinePushHandler::ack_entry_positions(&entries, &grouped_indices);
-
-        assert_eq!(positions, vec![1, 2]);
+    pub fn create_handler(handler: Arc<OnlinePushCommandHandler>) -> Arc<dyn MessageHandler> {
+        Arc::new(OnlinePushHandler { handler })
     }
 }
 
@@ -866,11 +121,82 @@ mod redelivery_tests {
     use tokio::sync::oneshot;
     use tonic::{Request, Response, Status};
 
-    use super::tests::{CountingProducer, batch_entry};
+    use flare_grpc_proto::access_gateway::PushMessageRequest;
+    use flare_im_core_contracts::domain::push_task::{PushTask, PushTaskPayloadKind};
+    use flare_im_core_contracts::event::encode_push_task;
+    use flare_im_server_runtime::Context;
+    use flare_im_server_runtime::mq::consumer::{ContentType, MessageContext};
+    use flare_proto::common::Message as ProtoMessage;
+    use prost::Message as _;
+
     use super::*;
-    use crate::interface::consumer::lanes::{
+    use crate::application::GatewayPushExecutor;
+    use crate::bootstrap::config::{
         PUSH_DELIVERY_MAX_RETRIES, push_consumer_config, push_delivery_retry_backoff,
     };
+    use crate::infrastructure::adapters::dlq_publisher_mq::DlqPublisher;
+
+    /// 记录死信发布次数的假 producer。
+    #[derive(Default)]
+    struct CountingProducer {
+        sends: AtomicUsize,
+    }
+
+    #[async_trait::async_trait]
+    impl flare_im_server_runtime::mq::producer::Producer for CountingProducer {
+        async fn send(
+            &self,
+            _ctx: &flare_im_core_contracts::Ctx,
+            _topic: &str,
+            _key: Option<&str>,
+            _payload: Vec<u8>,
+            _headers: Option<std::collections::HashMap<String, String>>,
+        ) -> std::result::Result<(), flare_im_server_runtime::mq::producer::ProducerError> {
+            self.sends.fetch_add(1, Ordering::SeqCst);
+            Ok(())
+        }
+
+        async fn send_batch(
+            &self,
+            _ctx: &flare_im_core_contracts::Ctx,
+            _messages: Vec<flare_im_server_runtime::mq::producer::ProducerMessage>,
+        ) -> std::result::Result<(), flare_im_server_runtime::mq::producer::ProducerError> {
+            Ok(())
+        }
+
+        fn name(&self) -> &str {
+            "counting-producer"
+        }
+    }
+
+    /// 一条在线消息任务的 broker 记录。
+    fn message_record(user_id: &str, server_id: &str) -> Message {
+        let request = PushMessageRequest {
+            user_ids: vec![user_id.to_string()],
+            messages: vec![ProtoMessage {
+                server_id: server_id.to_string(),
+                conversation_id: "conv-1".to_string(),
+                ..Default::default()
+            }],
+            options: None,
+        };
+        let envelope = PushTask {
+            user_id: user_id.to_string(),
+            message_id: server_id.to_string(),
+            conversation_id: "conv-1".to_string(),
+            app_id: "app-1".to_string(),
+            priority: 5,
+            push_payload: request.encode_to_vec(),
+            payload_kind: PushTaskPayloadKind::Message,
+            ..Default::default()
+        };
+        let ctx = Arc::new(Context::with_request_id(format!("req-{server_id}")));
+        Message::new(
+            encode_push_task(&envelope),
+            ContentType::Protobuf,
+            MessageContext::new(ctx, "push.online".to_string()).with_key(user_id.to_string()),
+        )
+    }
 
     const APP: &str = "app-1";
 
@@ -1145,8 +471,8 @@ mod redelivery_tests {
                     .connect_lazy(),
             );
         let handler_dlq = Arc::new(CountingProducer::default());
-        let online_handler = OnlinePushConsumerFactory::create_handler(
-            Arc::new(GatewayPushExecutor::new(
+        let online_handler = OnlinePushConsumerFactory::create_handler(Arc::new(
+            OnlinePushCommandHandler::new(Arc::new(GatewayPushExecutor::new(
                 Arc::new(online),
                 Arc::new(crate::infrastructure::adapters::gateway_delivery_grpc::GatewayRouterDelivery::new(
                     router,
@@ -1155,8 +481,8 @@ mod redelivery_tests {
             Arc::new(DlqPublisher::from_producer(
                 handler_dlq.clone(),
                 "flare.im.dlq.push",
-            )),
-        );
+            ))),
+        ));
         let (private, public) = key_pair();
         let identity = BrokerRecordIdentity::new(
             PushDeliveryMode::BrokerIsolated,
@@ -1165,7 +491,7 @@ mod redelivery_tests {
             Some(&public),
         )
         .expect("record identity");
-        let topic = OnlinePushConsumerFactory::topic().to_string();
+        let topic = flare_im_core_contracts::constants::topics::TOPIC_PUSH_ONLINE.to_string();
         let mut dispatcher = TopicDispatcher::new();
         Dispatcher::register(
             &mut dispatcher,
@@ -1174,7 +500,7 @@ mod redelivery_tests {
         )
         .unwrap();
 
-        let mut template = batch_entry(0, "bob", "m1").message;
+        let mut template = message_record("bob", "m1");
         template.context.topic = topic;
         template.context.ctx = Arc::new(template.context.ctx.with_app_id(APP));
 

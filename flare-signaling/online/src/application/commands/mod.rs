@@ -32,3 +32,20 @@ pub struct ReportDeviceStateCommand {
     pub conversation_id: String,
     pub update: DeviceStateUpdate,
 }
+
+/// 调度器按应用版本条件踢整个应用下线。
+#[derive(Debug, Clone)]
+pub struct KickAppCommand {
+    pub app_id: String,
+    pub expected_app_version: u64,
+    pub reason: String,
+}
+
+/// 吊销身份会话：先把吊销记进 Capability 的令牌投影，再结束命中的会话。
+#[derive(Debug, Clone)]
+pub struct RevokeIdentitySessionsCommand {
+    pub revocation: crate::domain::ports::SessionRevocation,
+    pub request_id: String,
+    pub actor_id: String,
+    pub signing_key_id: String,
+}

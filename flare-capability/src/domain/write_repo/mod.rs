@@ -2,6 +2,7 @@
 
 pub mod app_notice_outbox;
 pub mod entity_lifecycle;
+pub mod hook_config;
 pub mod plugin_registry;
 pub mod plugin_state;
 

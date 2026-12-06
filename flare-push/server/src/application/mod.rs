@@ -3,6 +3,6 @@
 
 pub mod handlers;
 
-pub use handlers::PushRouterHandler;
 pub use handlers::command::notify_gate::NotifyGate;
 pub use handlers::command::notify_wave::NotifyWaves;
+pub use handlers::{DeadLetterHandler, PushRouterHandler};

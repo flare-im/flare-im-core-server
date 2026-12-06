@@ -105,3 +105,16 @@ impl CapabilityPush {
         self.expire_at_ms > 0 && now_ms >= self.expire_at_ms
     }
 }
+
+/// 一条在线推送任务解出来的投递：按任务的载荷类型各一种。
+#[derive(Debug, Clone)]
+pub enum OnlinePush {
+    /// `recipients` 是消息批请求里的收件人，只用来把同一批里的消息任务合并。
+    Message {
+        recipients: Vec<String>,
+        push: MessagePush,
+    },
+    Event(EventPush),
+    Direct(DirectPush),
+    Capability(CapabilityPush),
+}

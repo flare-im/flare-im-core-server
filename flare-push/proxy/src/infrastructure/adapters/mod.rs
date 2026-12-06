@@ -5,7 +5,7 @@ mod push_enqueue_nats;
 mod push_trace_redis;
 mod task_status_redis;
 
-pub use device_token_redis::{BindingError, RedisDeviceTokenRegistry};
-pub use push_enqueue_nats::{PushProxyMqPublisher, PushProxyTopics};
-pub use push_trace_redis::{PushTraceRead, PushTraceStore, TraceReadUnavailable};
+pub use device_token_redis::RedisDeviceTokenRegistry;
+pub use push_enqueue_nats::{PUSH_TASK_ID_HEADER, PushProxyMqPublisher, PushProxyTopics};
+pub use push_trace_redis::PushTraceStore;
 pub use task_status_redis::RedisStateStore;

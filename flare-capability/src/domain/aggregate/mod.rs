@@ -13,6 +13,7 @@ pub mod app_projection;
 pub mod app_runtime;
 pub mod capability;
 pub mod client_policy;
+pub mod hook_config;
 pub mod hook_execution;
 pub mod hook_integration;
 pub mod json_document;
@@ -26,6 +27,11 @@ pub use client_policy::{
 pub use flare_im_core_hooks::hooks::execution::HOOK_CIRCUIT_OPEN_CODE;
 pub use flare_im_core_hooks::hooks::{
     HookSelectorConfig, LoggableName, MAX_HOOK_NAME_CHARS, validate_hook_name,
+};
+pub use hook_config::{
+    APPLICATION_HOOKS_UNAVAILABLE, DeploymentHookSummary, HookAccess, HookConfigError,
+    HookConfigResult, HookDeploymentProfile, HookScopeGrant, HookTransportRequest,
+    StoredHookConfig,
 };
 pub use hook_execution::{
     HookExecutionFilter, HookExecutionScope, HookExecutionStatistics, HookExecutionTimeRange,

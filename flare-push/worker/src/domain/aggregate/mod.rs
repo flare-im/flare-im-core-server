@@ -9,6 +9,7 @@ pub mod vendor_policy;
 
 pub use gateway_delivery::{
     CapabilityPush, ConversationDelivery, ConversationPayload, DirectPush, DirectPushKind,
-    EnvelopeDelivery, EventPush, GatewayAudience, MessagePush, OnlineDevice, PushOptionsBlob,
+    EnvelopeDelivery, EventPush, GatewayAudience, MessagePush, OnlineDevice, OnlinePush,
+    PushOptionsBlob,
 };
 pub use gateway_push_target::GatewayPushTarget;

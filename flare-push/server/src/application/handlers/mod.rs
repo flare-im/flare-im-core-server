@@ -2,4 +2,4 @@
 
 pub mod command;
 
-pub use command::PushRouterHandler;
+pub use command::{DeadLetterHandler, PushRouterHandler};

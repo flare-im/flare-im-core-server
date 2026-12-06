@@ -20,16 +20,9 @@ use flare_proto::common::{MqEnvelope, MqPayloadKind, mq_envelope};
 use prost::Message as _;
 use tracing::instrument;
 
-use flare_im_server_runtime::error::FlareError;
-
 use super::acknowledge_after_dlq;
-use crate::application::PushRouterHandler;
+use crate::application::{DeadLetterHandler, PushRouterHandler};
 use crate::domain::aggregate::MessagePushRequest;
-use crate::infrastructure::adapters::push_task_mq::PushServerMqPublisher;
-
-fn retry_or_dlq_result(_error: &FlareError) -> Option<MessageResult> {
-    None
-}
 
 /// 一条 `TOPIC_PUSH_MESSAGES` 记录的解码结果。
 #[derive(Debug)]
@@ -109,8 +102,8 @@ pub fn decode_push_message_record(
 pub struct PushMessageHandler {
     /// 推送路由处理器（应用层）
     route_handler: Arc<PushRouterHandler>,
-    /// MQ 发布器（用于发送 DLQ）
-    publisher: Arc<PushServerMqPublisher>,
+    /// 死信用例（写 DLQ）
+    dead_letters: Arc<DeadLetterHandler>,
 }
 
 impl PushMessageHandler {
@@ -118,17 +111,17 @@ impl PushMessageHandler {
     ///
     /// # 参数
     /// - `route_handler`: 推送路由处理器
-    /// - `publisher`: MQ 发布器
+    /// - `dead_letters`: 死信用例
     ///
     /// # 返回
     /// - `Self`: 推送消息消费者处理器实例
     pub fn new(
         route_handler: Arc<PushRouterHandler>,
-        publisher: Arc<PushServerMqPublisher>,
+        dead_letters: Arc<DeadLetterHandler>,
     ) -> Self {
         Self {
             route_handler,
-            publisher,
+            dead_letters,
         }
     }
 }
@@ -170,8 +163,8 @@ impl MessageHandler for PushMessageHandler {
                         "Push message record rejected, sending to DLQ"
                     );
                     return acknowledge_after_dlq(
-                        self.publisher
-                            .publish_dlq(
+                        self.dead_letters
+                            .dead_letter(
                                 ctx,
                                 error.dlq_key(message.context.key.as_deref()),
                                 message.payload.clone(),
@@ -202,17 +195,6 @@ impl MessageHandler for PushMessageHandler {
                 Ok(MessageResult::Ack)
             }
             Err(e) => {
-                if let Some(result) = retry_or_dlq_result(&e) {
-                    tracing::warn!(
-                        error = %e,
-                        topic = %message.context.topic,
-                        partition = message.context.partition,
-                        offset = message.context.offset,
-                        "Retryable failure while processing MqEnvelope, NACKing for redelivery"
-                    );
-                    return Ok(result);
-                }
-
                 tracing::error!(
                     error = %e,
                     topic = %message.context.topic,
@@ -221,8 +203,8 @@ impl MessageHandler for PushMessageHandler {
                     "Failed to process MqEnvelope, sending to DLQ"
                 );
                 acknowledge_after_dlq(
-                    self.publisher
-                        .publish_dlq(
+                    self.dead_letters
+                        .dead_letter(
                             ctx,
                             Some(&envelope.conversation_id),
                             message.payload.clone(),
@@ -241,16 +223,7 @@ impl MessageHandler for PushMessageHandler {
 
 #[cfg(test)]
 mod tests {
-    use flare_im_server_runtime::error::{ErrorBuilder, ErrorCode};
-
     use super::*;
-
-    #[test]
-    fn retryable_error_uses_dlq_path() {
-        let err = ErrorBuilder::new(ErrorCode::ServiceUnavailable, "mq unavailable").build_error();
-
-        assert!(retry_or_dlq_result(&err).is_none());
-    }
 
     fn envelope(kind: MqPayloadKind, payload: Option<mq_envelope::Payload>) -> MqEnvelope {
         MqEnvelope {
@@ -300,12 +273,5 @@ mod tests {
         let error = decode_push_message_record(&[0xff, 0xff]).unwrap_err();
         assert!(matches!(error, PushMessageRecordError::Undecodable(_)));
         assert_eq!(error.dlq_key(Some("record-key")), Some("record-key"));
-    }
-
-    #[test]
-    fn non_retryable_error_uses_dlq_path() {
-        let err = ErrorBuilder::new(ErrorCode::MessageSendFailed, "bad payload").build_error();
-
-        assert!(retry_or_dlq_result(&err).is_none());
     }
 }

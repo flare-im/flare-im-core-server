@@ -27,10 +27,11 @@ use tokio_stream::StreamExt;
 use tonic::{Request, Response, Status};
 use tracing::instrument;
 
-use super::convert::{stored_file_url, uploaded_parts};
-use super::file_info_mapping::{to_proto_file_info, to_proto_reference, to_proto_timestamp};
-use crate::application::handlers::{MediaCommandHandler, MediaQueryHandler};
-use crate::domain::{MediaReferenceScope, MultipartChunkPayload};
+use super::convert::{to_proto_file_info, to_proto_reference, to_proto_timestamp, uploaded_parts};
+use crate::application::handlers::{
+    AttachReferenceCommand, MediaCommandHandler, MediaQueryHandler,
+};
+use crate::domain::MultipartChunkPayload;
 
 mod user_routes;
 
@@ -109,7 +110,7 @@ impl MediaService for MediaGrpcHandler {
         request: Request<tonic::Streaming<UploadFileRequest>>,
     ) -> Result<Response<UploadFileResponse>, Status> {
         let ctx = verified_ctx(&request)?;
-        let app_id = upload_app(&ctx)?;
+        upload_app(&ctx)?;
 
         let mut stream = request.into_inner();
         let first = stream
@@ -118,17 +119,10 @@ impl MediaService for MediaGrpcHandler {
             .ok_or_else(|| status_internal("upload stream empty"))?
             .map_err(status_internal)?;
 
-        let (mut upload_metadata, mut payload) = match first.request {
+        let (upload_metadata, mut payload) = match first.request {
             Some(upload_file_request::Request::Metadata(metadata)) => (metadata, Vec::new()),
             _ => return Err(status_internal("first upload frame must contain metadata")),
         };
-
-        // 将 app_id 添加到 metadata 中（如果未设置）
-        if !upload_metadata.metadata.contains_key("app_id") {
-            upload_metadata
-                .metadata
-                .insert("app_id".to_string(), app_id);
-        }
 
         while let Some(chunk) = stream.next().await {
             let chunk = chunk.map_err(status_internal)?;
@@ -143,25 +137,12 @@ impl MediaService for MediaGrpcHandler {
             }
         }
 
-        let metadata = self
+        let uploaded = self
             .command_handler
             .handle_upload_file(&ctx, upload_metadata.into(), payload)
             .await
             .into_grpc()?;
-        // 上传完成后，返回预签名URL
-        let presigned = self
-            .query_handler
-            .handle_get_file_url(&ctx, stored_file_url(&metadata.file_id))
-            .await
-            .into_grpc()?;
-        Ok(Response::new(UploadFileResponse {
-            file_id: metadata.file_id.clone(),
-            url: presigned.url,
-            cdn_url: presigned.cdn_url,
-            info: Some(to_proto_file_info(&metadata)),
-            success: true,
-            error_message: String::new(),
-        }))
+        Ok(Response::new(uploaded.into()))
     }
 
     #[instrument(skip(self, request))]
@@ -228,25 +209,12 @@ impl MediaService for MediaGrpcHandler {
     ) -> Result<Response<UploadFileResponse>, Status> {
         let ctx = verified_ctx(&request)?;
         let req = request.into_inner();
-        let metadata = self
+        let uploaded = self
             .command_handler
             .handle_complete_multipart_upload(&ctx, &req.upload_id)
             .await
             .into_grpc()?;
-        // 完成分片上传后也返回预签名URL
-        let presigned = self
-            .query_handler
-            .handle_get_file_url(&ctx, stored_file_url(&metadata.file_id))
-            .await
-            .into_grpc()?;
-        Ok(Response::new(UploadFileResponse {
-            file_id: metadata.file_id.clone(),
-            url: presigned.url,
-            cdn_url: presigned.cdn_url,
-            info: Some(to_proto_file_info(&metadata)),
-            success: true,
-            error_message: String::new(),
-        }))
+        Ok(Response::new(uploaded.into()))
     }
 
     #[instrument(skip(self, request))]
@@ -359,34 +327,12 @@ impl MediaService for MediaGrpcHandler {
     ) -> Result<Response<UploadFileResponse>, Status> {
         let ctx = verified_ctx(&request)?;
         let req = request.into_inner();
-        let metadata = self
+        let uploaded = self
             .command_handler
             .handle_complete_direct_upload(&ctx, &req.upload_id)
             .await
             .into_grpc()?;
-        if metadata.owner_kind == crate::domain::MediaOwnerKind::Application {
-            return Ok(Response::new(UploadFileResponse {
-                file_id: metadata.file_id.clone(),
-                url: String::new(),
-                cdn_url: String::new(),
-                info: Some(to_proto_file_info(&metadata)),
-                success: true,
-                error_message: String::new(),
-            }));
-        }
-        let presigned = self
-            .query_handler
-            .handle_get_file_url(&ctx, stored_file_url(&metadata.file_id))
-            .await
-            .into_grpc()?;
-        Ok(Response::new(UploadFileResponse {
-            file_id: metadata.file_id.clone(),
-            url: presigned.url,
-            cdn_url: presigned.cdn_url,
-            info: Some(to_proto_file_info(&metadata)),
-            success: true,
-            error_message: String::new(),
-        }))
+        Ok(Response::new(uploaded.into()))
     }
 
     #[instrument(skip(self, request))]
@@ -412,40 +358,10 @@ impl MediaService for MediaGrpcHandler {
         request: Request<CreateReferenceRequest>,
     ) -> Result<Response<CreateReferenceResponse>, Status> {
         let ctx = verified_ctx(&request)?;
-        let req = request.into_inner();
-        let metadata = req.metadata;
-
-        if req.file_id.is_empty() {
-            return Err(status_invalid_argument("file_id is required"));
-        }
-        if req.owner_id.is_empty() {
-            return Err(status_invalid_argument("owner_id is required"));
-        }
-
-        let namespace = if req.namespace.is_empty() {
-            metadata
-                .get("namespace")
-                .cloned()
-                .unwrap_or_else(|| req.owner_id.clone())
-        } else {
-            req.namespace.clone()
-        };
-
-        let business_tag = if req.business_tag.is_empty() {
-            metadata.get("business_tag").cloned()
-        } else {
-            Some(req.business_tag.clone())
-        };
-
-        let scope = MediaReferenceScope {
-            namespace,
-            owner_id: req.owner_id.clone(),
-            business_tag,
-        };
-
+        let command = AttachReferenceCommand::try_from(request.into_inner())?;
         let file_metadata = self
             .command_handler
-            .handle_attach_reference(&ctx, &req.file_id, scope, metadata)
+            .handle_attach_reference(&ctx, command)
             .await
             .into_grpc()?;
 

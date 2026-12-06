@@ -8,6 +8,8 @@ use ed25519_dalek::{
     pkcs8::{EncodePrivateKey, EncodePublicKey},
 };
 use flare_capability::application::handlers::command::app_notice_relay::AppNoticeRelay;
+use flare_capability::application::handlers::command::app_projection::AppProjectionHandler;
+use flare_capability::application::handlers::query::app_projection::AppProjectionQueryHandler;
 use flare_capability::domain::ports::app_notice::AppNotices;
 use flare_capability::infrastructure::adapters::redis_app_notices::RedisAppNotices;
 use flare_capability::infrastructure::postgres_write::app_projection::PostgresAppProjectionRepository;
@@ -105,8 +107,10 @@ async fn start(pool: &PgPool) -> anyhow::Result<(Server, Worker)> {
     let public = key.verifying_key().to_public_key_pem(Default::default())?;
     let signer =
         flare_im_server_runtime::TokenService::from_ed25519_private_key(&private, TEST_ISSUER, 60)?;
+    let repository = Arc::new(PostgresAppProjectionRepository::new(Arc::new(pool.clone())));
     let service = AppProjectionGrpcServer::new(
-        Arc::new(PostgresAppProjectionRepository::new(Arc::new(pool.clone()))),
+        Arc::new(AppProjectionHandler::new(Arc::clone(&repository))),
+        Arc::new(AppProjectionQueryHandler::new(repository)),
         Some(flare_im_core_service_kit::control_auth::fixtures::verifier(
             &public,
         )?),

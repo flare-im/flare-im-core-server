@@ -74,3 +74,43 @@ pub(crate) fn with_reauthentication_proof(staff: VerifiedStaff, proof: &str) -> 
     metadata.insert(STAFF_REAUTH_HEADER, proof.parse().unwrap());
     staff.with_reauthentication_metadata(&metadata).unwrap()
 }
+
+/// Cell 内部上下文的签名与验签密钥（同一对）。
+pub(crate) struct CellKeys {
+    pub signer: SignedContextSigner,
+    pub verifier: SignedContextVerifier,
+}
+
+pub(crate) fn cell_keys(seed: u8) -> CellKeys {
+    let key = ed25519_dalek::SigningKey::from_bytes(&[seed; 32]);
+    let private = key.to_pkcs8_pem(Default::default()).unwrap();
+    let public = key
+        .verifying_key()
+        .to_public_key_pem(Default::default())
+        .unwrap();
+    CellKeys {
+        signer: SignedContextSigner::from_private_key(&private).unwrap(),
+        verifier: SignedContextVerifier::from_public_key(&public).unwrap(),
+    }
+}
+
+/// 验过签的调用方上下文（带原始令牌）。
+pub(crate) fn signed_ctx(
+    keys: &CellKeys,
+    actor: SignedActorType,
+    id: &str,
+    app: &str,
+) -> flare_im_server_runtime::context::Ctx {
+    let request_id = format!("req-{}", uuid::Uuid::new_v4().simple());
+    let token = keys
+        .signer
+        .sign(&SignedContextIdentity::new(actor, id, app, &request_id))
+        .unwrap();
+    let mut metadata = tonic::metadata::MetadataMap::new();
+    metadata.insert("x-flare-ctx", token.parse().unwrap());
+    flare_im_server_runtime::grpc::middleware::signed_context::verify_signed_context_metadata(
+        &metadata,
+        &keys.verifier,
+    )
+    .unwrap()
+}

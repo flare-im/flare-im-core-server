@@ -10,9 +10,9 @@ use tracing::debug;
 
 use crate::domain::ports::{ImageOperation, MediaProcessingPort, VideoOperation};
 use crate::domain::{
-    DirectUploadSessionState, MediaFileMetadata, MediaOperation, MediaReferenceScope,
-    MultipartChunkPayload, MultipartUploadSession, UploadContext, UploadFileSpec,
-    UploadedPartRecord,
+    DirectUploadSessionState, MediaFileMetadata, MediaOperation, MediaOwnerKind,
+    MediaReferenceScope, MultipartChunkPayload, MultipartUploadSession, PresignedUrl,
+    UploadContext, UploadFileSpec, UploadedPartRecord,
 };
 use tracing::instrument;
 
@@ -43,6 +43,22 @@ pub struct InitiateDirectUploadCommand {
 pub struct ProcessMediaCommand {
     pub file_id: String,
     pub operations: Vec<MediaOperation>,
+}
+
+/// 挂引用：目标文件、引用方与可选的命名空间、业务标签（空串已归一为 `None`）。
+#[derive(Debug)]
+pub struct AttachReferenceCommand {
+    pub file_id: String,
+    pub owner_id: String,
+    pub namespace: Option<String>,
+    pub business_tag: Option<String>,
+    pub metadata: HashMap<String, String>,
+}
+
+/// 上传完成的文件与按服务默认 TTL 签的访问地址；应用自有文件不签地址。
+pub struct UploadedFile {
+    pub metadata: MediaFileMetadata,
+    pub url: Option<PresignedUrl>,
 }
 
 /// 处理后的媒体结果
@@ -168,12 +184,39 @@ impl MediaCommandHandler {
             .to_string()
     }
 
+    /// 上传完成后签访问地址；应用自有文件只有元数据。
+    async fn uploaded(&self, ctx: &Context, metadata: MediaFileMetadata) -> Result<UploadedFile> {
+        let url = if metadata.owner_kind == MediaOwnerKind::Application {
+            None
+        } else {
+            Some(
+                self.domain_service
+                    .create_file_url_with_options(
+                        ctx,
+                        &metadata.file_id,
+                        0,
+                        None,
+                        false,
+                        &Default::default(),
+                    )
+                    .await?,
+            )
+        };
+        Ok(UploadedFile { metadata, url })
+    }
+
     pub async fn handle_upload_file(
         &self,
         ctx: &Context,
-        metadata: UploadFileSpec,
+        mut metadata: UploadFileSpec,
         payload: Vec<u8>,
-    ) -> Result<MediaFileMetadata> {
+    ) -> Result<UploadedFile> {
+        // 上传元数据没带应用时记下签名上下文里的应用。
+        let app_id = crate::domain::aggregate::require_app(ctx)?;
+        metadata
+            .metadata
+            .entry("app_id".to_string())
+            .or_insert_with(|| app_id.to_string());
         // 使用领域服务准备上传上下文数据（业务逻辑下沉到领域层）
         let (file_id, file_category, extra_metadata, trace_id, namespace, business_tag) = self
             .domain_service
@@ -181,7 +224,7 @@ impl MediaCommandHandler {
 
         // 构建 UploadContext（在命令处理器作用域中，确保生命周期正确）
         let upload_context = UploadContext {
-            app_id: crate::domain::aggregate::require_app(ctx)?,
+            app_id,
             file_id: &file_id,
             file_name: metadata.file_name.as_str(),
             mime_type: metadata.mime_type.as_str(),
@@ -195,9 +238,11 @@ impl MediaCommandHandler {
             metadata: extra_metadata,
         };
 
-        self.domain_service
+        let stored = self
+            .domain_service
             .store_media_file(ctx, upload_context)
-            .await
+            .await?;
+        self.uploaded(ctx, stored).await
     }
 
     pub async fn handle_delete_file(&self, ctx: &Context, file_id: &str) -> Result<()> {
@@ -247,10 +292,12 @@ impl MediaCommandHandler {
         &self,
         ctx: &Context,
         upload_id: &str,
-    ) -> Result<MediaFileMetadata> {
-        self.domain_service
+    ) -> Result<UploadedFile> {
+        let stored = self
+            .domain_service
             .complete_multipart_upload(ctx, upload_id)
-            .await
+            .await?;
+        self.uploaded(ctx, stored).await
     }
 
     pub async fn handle_abort_multipart_upload(
@@ -301,10 +348,12 @@ impl MediaCommandHandler {
         &self,
         ctx: &Context,
         upload_id: &str,
-    ) -> Result<MediaFileMetadata> {
-        self.domain_service
+    ) -> Result<UploadedFile> {
+        let stored = self
+            .domain_service
             .complete_direct_upload(ctx, upload_id)
-            .await
+            .await?;
+        self.uploaded(ctx, stored).await
     }
 
     pub async fn handle_abort_direct_upload(&self, ctx: &Context, upload_id: &str) -> Result<()> {
@@ -313,15 +362,24 @@ impl MediaCommandHandler {
             .await
     }
 
+    /// 没给命名空间时取元数据里的 `namespace`，再退到引用方；业务标签同样回退到元数据。
     pub async fn handle_attach_reference(
         &self,
         ctx: &Context,
-        file_id: &str,
-        scope: MediaReferenceScope,
-        metadata: HashMap<String, String>,
+        command: AttachReferenceCommand,
     ) -> Result<MediaFileMetadata> {
+        let scope = MediaReferenceScope {
+            namespace: command
+                .namespace
+                .or_else(|| command.metadata.get("namespace").cloned())
+                .unwrap_or_else(|| command.owner_id.clone()),
+            business_tag: command
+                .business_tag
+                .or_else(|| command.metadata.get("business_tag").cloned()),
+            owner_id: command.owner_id,
+        };
         self.domain_service
-            .add_reference(ctx, file_id, scope, metadata)
+            .add_reference(ctx, &command.file_id, scope, command.metadata)
             .await
     }
 

@@ -577,16 +577,6 @@ impl ConnectionHandler {
 
         Ok(())
     }
-
-    // pub async fn spawn_refresh_session(&self, connection_id: &str) {
-    //     let handler = self.clone();
-    //     let cid = connection_id.to_string();
-    //     tokio::spawn(async move {
-    //         if let Err(err) = handler.refresh_session(&cid).await {
-    //             tracing::warn!(?err, %cid, "spawn_refresh_session: failed to refresh session heartbeat");
-    //         }
-    //     });
-    // }
 }
 
 #[cfg(test)]

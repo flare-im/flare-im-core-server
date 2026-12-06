@@ -18,29 +18,34 @@ use flare_im_core_service_kit::control_auth::{
 };
 use tonic::{Request, Response, Status};
 
-use crate::domain::ports::connection_builds::{
-    ConnectionBuildStats as ConnectionBuildSource, ConnectionBuildSummary,
+use crate::application::handlers::query::connection_builds::{
+    CollectedConnectionBuilds, ConnectionBuildsQueryHandler,
 };
+use crate::application::queries::connection_builds::AppConnectionBuilds;
 
 #[derive(Clone)]
 pub struct ClientBuildStatsGrpcServer {
-    source: Arc<dyn ConnectionBuildSource>,
+    builds: Arc<ConnectionBuildsQueryHandler>,
     control_verifier: Option<ControlTicketVerifier>,
 }
 
 impl ClientBuildStatsGrpcServer {
     pub fn new(
-        source: Arc<dyn ConnectionBuildSource>,
+        builds: Arc<ConnectionBuildsQueryHandler>,
         control_verifier: Option<ControlTicketVerifier>,
     ) -> Self {
         Self {
-            source,
+            builds,
             control_verifier,
         }
     }
 }
 
-fn response(app_id: String, summary: ConnectionBuildSummary, now_ms: i64) -> ConnectionBuilds {
+fn response(app_id: String, collected: CollectedConnectionBuilds) -> ConnectionBuilds {
+    let CollectedConnectionBuilds {
+        summary,
+        collected_at_ms,
+    } = collected;
     ConnectionBuilds {
         app_id,
         builds: summary
@@ -54,7 +59,7 @@ fn response(app_id: String, summary: ConnectionBuildSummary, now_ms: i64) -> Con
             })
             .collect(),
         gateways: u32::try_from(summary.gateways).unwrap_or(u32::MAX),
-        collected_at_ms: now_ms,
+        collected_at_ms,
     }
 }
 
@@ -79,26 +84,22 @@ impl ClientBuildStatsService for ClientBuildStatsGrpcServer {
         }
         // 一张令牌只读一个应用：平台级 `*` 在这里不算数。
         actor.require_app(&app_id)?;
-        let now_ms = now_ms();
-        let summary = self
-            .source
-            .app_builds(&app_id, now_ms)
+        let query = AppConnectionBuilds { app_id };
+        let collected = self
+            .builds
+            .app_builds(&query)
             .await
             .map_err(|_| Status::unavailable("connection build distribution unavailable"))?;
-        Ok(Response::new(response(app_id, summary, now_ms)))
+        Ok(Response::new(response(query.app_id, collected)))
     }
-}
-
-fn now_ms() -> i64 {
-    std::time::SystemTime::now()
-        .duration_since(std::time::UNIX_EPOCH)
-        .map(|elapsed| i64::try_from(elapsed.as_millis()).unwrap_or(i64::MAX))
-        .unwrap_or(0)
 }
 
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::domain::ports::connection_builds::{
+        ConnectionBuildStats as ConnectionBuildSource, ConnectionBuildSummary,
+    };
     use ed25519_dalek::SigningKey;
     use ed25519_dalek::pkcs8::{EncodePrivateKey, EncodePublicKey};
     use flare_im_core_service_kit::gateway::connection_builds::ConnectionBuildRow;
@@ -147,7 +148,10 @@ mod tests {
             flare_im_core_service_kit::control_auth::fixtures::verifier(&public).unwrap();
         (
             source.clone(),
-            ClientBuildStatsGrpcServer::new(source, Some(verifier)),
+            ClientBuildStatsGrpcServer::new(
+                Arc::new(ConnectionBuildsQueryHandler::new(source)),
+                Some(verifier),
+            ),
         )
     }
 

@@ -18,7 +18,7 @@ use flare_capability::domain::ports::service_dispatch::{
 };
 use flare_capability::domain::read_repo::PluginAuthorizationReader;
 use flare_capability::infrastructure::adapters::capability::InMemoryCapabilityGrants;
-use flare_capability::interface::grpc::service_directory::ServiceDirectory;
+use flare_capability::application::handlers::query::service_directory::ServiceDirectory;
 use flare_capability_with_plugin_host::PluginHostServiceRouter;
 use flare_im_server_runtime::error::{FlareError, Result};
 

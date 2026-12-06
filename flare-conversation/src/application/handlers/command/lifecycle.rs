@@ -17,6 +17,7 @@ use crate::domain::{
 };
 
 use super::ConversationCommandHandler;
+use crate::application::commands::CreateConversationCommand;
 use crate::application::policy;
 use crate::domain::ports::PresenceRepository;
 use crate::domain::read_repo::ConversationReadRepository;
@@ -31,21 +32,23 @@ where
 {
     /// 创建会话（业务逻辑）
     ///
-    /// 如果 attributes 中包含 "conversation_id" 且会话不存在，则使用指定的 conversation_id
-    /// 否则生成新的 UUID 作为 conversation_id
-    ///
-    /// 如果会话已存在，则更新参与者，确保所有参与者都在会话中
-    #[allow(clippy::too_many_arguments)]
-    pub async fn create_conversation(
+    /// 命令带 `conversation_id` 时：会话已存在则补齐成员并返回它，不存在则按这个 ID 新建；
+    /// 否则按会话类型生成 ID。
+    pub(super) async fn create_conversation(
         &self,
         ctx: &Context,
-        conversation_type: ConversationType,
-        business_type: String,
-        participants: Vec<ConversationParticipant>,
-        mut attributes: HashMap<String, String>,
-        visibility: ConversationVisibility,
-        stored_channel_id: String,
+        command: CreateConversationCommand,
     ) -> Result<Conversation> {
+        let CreateConversationCommand {
+            conversation_type,
+            business_type,
+            participants,
+            attributes,
+            visibility,
+            channel_id: stored_channel_id,
+            conversation_id: requested_conversation_id,
+            external_key: _,
+        } = command;
         // 新会话的应用只取上下文：缺应用即拒绝，不再按应用 "0" 建会话、生成系统会话 ID（W12-T）。
         // 仓储写入同样要求上下文应用，这里在读写仓储之前就拒绝。显式的应用 "0" 照常。
         let app_id = ctx
@@ -61,100 +64,65 @@ where
         let stored_channel_id = stored_channel_id.trim().to_string();
         let (resolved_channel_route_id, normalized_channel_id) =
             resolve_channel_route(conversation_type, &attributes, &stored_channel_id)?;
-        // 尝试从 attributes 中提取指定的 conversation_id
-        if let Some(requested_conversation_id) = attributes.remove("conversation_id") {
-            let requested_conversation_id = requested_conversation_id.trim().to_string();
-            if let Err(e) = validate_conversation_id(&requested_conversation_id) {
-                return Err(ErrorBuilder::new(
-                    ErrorCode::InvalidParameter,
-                    format!("invalid conversation_id: {e}"),
-                )
-                .details(format!("conversation_id={requested_conversation_id}"))
-                .build_error());
-            }
-
-            // 检查会话是否已存在
-            if let Ok(Some(existing_session)) = self
-                .conversation_repo
-                .get_conversation(ctx, &requested_conversation_id)
-                .await
-            {
-                // 会话已存在，更新参与者（确保所有参与者都在会话中）
-                self.ensure_participants_on_existing(
-                    ctx,
-                    conversation_type,
-                    &existing_session,
-                    participants,
-                    &requested_conversation_id,
-                )
-                .await?;
-
-                // 返回现有会话
-                Ok(existing_session)
-            } else {
-                // 会话不存在，使用指定的 conversation_id 创建新会话
-                debug!(
-                    conversation_id = %requested_conversation_id,
-                    "Creating new session with provided conversation_id from attributes"
-                );
-                let session = Conversation {
-                    app_id: app_id.to_string(),
-                    conversation_id: requested_conversation_id.clone(),
-                    conversation_type,
-                    business_type,
-                    channel_id: normalized_channel_id,
-                    display_name: None,
-                    attributes,
-                    participants,
-                    visibility,
-                    lifecycle_state: ConversationLifecycleState::Active,
-                    policy: None,
-                    created_at: chrono::Utc::now(),
-                    updated_at: chrono::Utc::now(),
-                };
-
-                self.conversation_repo
-                    .create_conversation(ctx, &session)
+        let conversation_id = match requested_conversation_id {
+            Some(requested_conversation_id) => {
+                let requested_conversation_id = requested_conversation_id.trim().to_string();
+                if let Err(e) = validate_conversation_id(&requested_conversation_id) {
+                    return Err(ErrorBuilder::new(
+                        ErrorCode::InvalidParameter,
+                        format!("invalid conversation_id: {e}"),
+                    )
+                    .details(format!("conversation_id={requested_conversation_id}"))
+                    .build_error());
+                }
+                if let Ok(Some(existing_session)) = self
+                    .conversation_repo
+                    .get_conversation(ctx, &requested_conversation_id)
+                    .await
+                {
+                    // 会话已存在：补齐成员后返回现有会话。
+                    self.ensure_participants_on_existing(
+                        ctx,
+                        conversation_type,
+                        &existing_session,
+                        participants,
+                        &requested_conversation_id,
+                    )
                     .await?;
-                debug!(conversation_id = %requested_conversation_id, "Conversation created with provided conversation_id");
-                Ok(session)
+                    return Ok(existing_session);
+                }
+                requested_conversation_id
             }
-        } else {
-            // 没有指定 conversation_id，根据会话类型生成
-            let conversation_id = generate_conversation_id(
+            None => generate_conversation_id(
                 ctx.user_id(),
                 app_id,
                 conversation_type,
                 &participants,
                 &attributes,
                 resolved_channel_route_id.as_deref(),
-            )?;
+            )?,
+        };
 
-            let session = Conversation {
-                app_id: app_id.to_string(),
-                conversation_id: conversation_id.clone(),
-                conversation_type,
-                business_type,
-                channel_id: normalized_channel_id,
-                display_name: None,
-                attributes,
-                participants,
-                visibility,
-                lifecycle_state: ConversationLifecycleState::Active,
-                policy: None,
-                created_at: chrono::Utc::now(),
-                updated_at: chrono::Utc::now(),
-            };
-
-            self.conversation_repo
-                .create_conversation(ctx, &session)
-                .await?;
-            debug!(
-                conversation_id = %conversation_id,
-                "Conversation created with generated conversation_id"
-            );
-            Ok(session)
-        }
+        let session = Conversation {
+            app_id: app_id.to_string(),
+            conversation_id,
+            conversation_type,
+            business_type,
+            channel_id: normalized_channel_id,
+            display_name: None,
+            attributes,
+            participants,
+            visibility,
+            lifecycle_state: ConversationLifecycleState::Active,
+            policy: None,
+            created_at: chrono::Utc::now(),
+            updated_at: chrono::Utc::now(),
+        };
+        self.conversation_repo
+            .create_conversation(ctx, &session)
+            .await?;
+        debug!(conversation_id = %session.conversation_id, "Conversation created");
+        Ok(session)
     }
 
     /// 已存在的会话补齐缺失成员；单聊活跃时把本人带回列表。

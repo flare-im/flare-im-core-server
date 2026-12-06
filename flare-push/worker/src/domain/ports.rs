@@ -48,6 +48,19 @@ pub trait OfflinePushExecutor: Send + Sync {
     async fn deliver(&self, ctx: &Ctx, envelope: &PushTask) -> std::result::Result<(), FlareError>;
 }
 
+/// 推送死信端口：把终态失败的推送任务原字节写进推送死信主题。
+#[async_trait]
+pub trait PushDeadLetterPort: Send + Sync {
+    async fn publish(&self, ctx: &Ctx, key: Option<&str>, payload: Vec<u8>) -> Result<()>;
+}
+
+/// 未配置离线投递后端时的有界暂存：满了返回 `false`，由调用方决定怎么办。
+pub trait OfflineParkingPort: Send + Sync {
+    fn park(&self, task: &PushTask, payload_len: usize) -> bool;
+    fn parked(&self) -> usize;
+    fn capacity(&self) -> usize;
+}
+
 #[async_trait]
 pub trait DeviceTokenRepository: Send + Sync {
     /// Recheck the authority before vendor IO, not just a cached list.

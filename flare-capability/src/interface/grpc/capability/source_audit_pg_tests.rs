@@ -3,7 +3,7 @@
 use crate::application::handlers::command::plugin_route_book::PluginRouteBook;
 use crate::infrastructure::postgres_read::capability_policy::PostgresCapabilityPolicy;
 use crate::infrastructure::postgres_write::hook_config::PostgresHookConfigRepository;
-use crate::interface::grpc::{HookManagementGrpcServer, HookServiceServer};
+use crate::interface::grpc::HookManagementGrpcServer;
 use ed25519_dalek::{SigningKey, pkcs8::EncodePrivateKey};
 use flare_grpc_proto::capability::{hook_management_service_server::HookManagementService, *};
 use flare_im_core_service_kit::audit_effects::durable::{EvidencePublisher, StaffAudit, drain_one};
@@ -188,7 +188,19 @@ async fn atomic_failure<T, E>(pool: &PgPool, work: impl Future<Output = Result<T
 async fn normal_staff_rpc_writes_commit_source_evidence_and_tail_failures_roll_back() {
     database(|pool, url| async move {
         let repository = Arc::new(PostgresHookConfigRepository::new(&url).await.unwrap());
-        let server = HookManagementGrpcServer::new(Some(Arc::new(HookServiceServer::new(repository.clone()))), Some(repository));
+        let executions = Arc::new(
+            crate::infrastructure::postgres_read::hook_executions::PostgresHookExecutionRepository::new(pool.clone()),
+        );
+        let server = HookManagementGrpcServer::new(
+            Some(Arc::new(crate::application::handlers::command::hook_config::HookConfigCommandHandler::new(
+                repository.clone(),
+                repository.clone(),
+                Arc::new(crate::infrastructure::adapters::hook_probe::GrpcHookProbe::new(Default::default())),
+            ))),
+            Some(Arc::new(crate::application::handlers::query::hook_config::HookConfigQueryHandler::new(
+                repository, executions,
+            ))),
+        );
         let create_request = |name| request(
             create(name), DEPLOYMENT_SCOPE_APP, HOOKS_DEPLOYMENT_WRITE, "create-once",
         );
@@ -232,10 +244,17 @@ async fn normal_staff_rpc_writes_commit_source_evidence_and_tail_failures_roll_b
         use crate::interface::grpc::CapabilityAdminGrpcServer;
         use crate::infrastructure::postgres_write::app_projection::PostgresAppProjectionRepository;
         use flare_grpc_proto::capability::capability_admin_service_server::CapabilityAdminService;
+        let policy: Arc<dyn crate::domain::ports::capability::CapabilityPolicyBackend> =
+            Arc::new(PostgresCapabilityPolicy::new(pool.clone()));
         let admin = CapabilityAdminGrpcServer::<PostgresAppProjectionRepository>::new(
-            Arc::new(PostgresCapabilityPolicy::new(pool.clone())),
-            None,
-            Arc::new(PluginRouteBook::default()),
+            Arc::new(crate::application::handlers::query::app_admin::AppAdminQueryHandler::new(
+                Arc::clone(&policy),
+                None,
+                Arc::new(PluginRouteBook::default()),
+            )),
+            Arc::new(crate::application::handlers::command::capability_switch::AppCapabilitySwitchHandler::new(
+                policy, None, None,
+            )),
         );
         let switch = || request(
             AdminCapabilitySwitchRequest { capability_id: "example.poll".into(), enabled: Some(true) },

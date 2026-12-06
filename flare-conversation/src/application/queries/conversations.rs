@@ -8,6 +8,7 @@ use crate::domain::{ConversationFilter, ConversationSort};
 #[derive(Debug, Clone)]
 pub struct ListConversationsQuery {
     pub cursor: Option<String>,
+    /// 0 或负数取默认 20。
     pub limit: i32,
 }
 
@@ -18,6 +19,19 @@ pub struct SearchConversationsQuery {
     pub sort: Vec<ConversationSort>,
     pub limit: usize,
     pub offset: usize,
+}
+
+impl SearchConversationsQuery {
+    /// 按请求的分页归一：没有分页时取 20 条、从头开始；有分页时页大小至少 1，游标是十进制偏移，
+    /// 解析不了从头开始。
+    pub fn page(limit: Option<i32>, cursor: Option<&str>) -> Self {
+        Self {
+            filters: vec![],
+            sort: vec![],
+            limit: limit.map_or(20, |limit| usize::try_from(limit.max(1)).unwrap_or(1)),
+            offset: cursor.and_then(|c| c.parse::<usize>().ok()).unwrap_or(0),
+        }
+    }
 }
 
 /// 会话引导查询

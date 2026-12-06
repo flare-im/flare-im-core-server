@@ -10,6 +10,7 @@ use std::collections::HashMap;
 use std::sync::Arc;
 
 use chrono::Utc;
+use flare_conversation::application::commands::CreateConversationCommand;
 use flare_conversation::domain::read_repo::ConversationReadRepository;
 use flare_conversation::domain::write_repo::ConversationWriteRepository;
 use flare_conversation::domain::{
@@ -258,23 +259,26 @@ async fn domain_service_requires_a_context_app_to_create_a_conversation() {
         PRESENCE_PREFIX.to_string(),
     );
     let service = Domain::new(Arc::new(repository()), Arc::new(presence));
-    let requested = HashMap::from([("conversation_id".to_string(), CID.to_string())]);
     let cases = [
-        (ConversationType::System, HashMap::new()),
-        (ConversationType::Group, HashMap::new()),
-        (ConversationType::Single, requested),
+        (ConversationType::System, None),
+        (ConversationType::Group, None),
+        (ConversationType::Single, Some(CID.to_string())),
     ];
     for ctx in appless_contexts() {
-        for (conversation_type, attributes) in cases.clone() {
+        for (conversation_type, conversation_id) in cases.clone() {
             let error = service
-                .create_conversation(
+                .handle_create_conversation(
                     &ctx,
-                    conversation_type,
-                    "im".to_string(),
-                    vec![participant()],
-                    attributes,
-                    ConversationVisibility::Private,
-                    String::new(),
+                    CreateConversationCommand {
+                        conversation_type,
+                        business_type: "im".to_string(),
+                        participants: vec![participant()],
+                        attributes: HashMap::new(),
+                        visibility: ConversationVisibility::Private,
+                        channel_id: String::new(),
+                        conversation_id,
+                        external_key: None,
+                    },
                 )
                 .await
                 .expect_err("no app, no conversation");

@@ -5,6 +5,8 @@ use flare_im_core_contracts::{
 };
 use sha2::{Digest, Sha256};
 use std::time::Duration;
+
+use crate::domain::aggregate::device_binding::{BindingError, BindingView};
 const BUDGET: Duration = Duration::from_secs(3);
 // A binding stores the prior account's index/command keys. These bounded
 // writes follow those authority-owned references atomically. Dragonfly must
@@ -126,31 +128,6 @@ if state=='active' and slot.field then
 end
 return {version,own,state}
 "#;
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
-pub enum BindingError {
-    Conflict,
-    Revoked,
-    Invalid,
-    Limit,
-    Unavailable,
-}
-impl std::fmt::Display for BindingError {
-    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
-        f.write_str(match self {
-            Self::Conflict => "binding version conflict",
-            Self::Revoked => "binding revoked",
-            Self::Invalid => "binding command expired or invalid",
-            Self::Limit => "device registration limit",
-            Self::Unavailable => "device registry unavailable",
-        })
-    }
-}
-impl std::error::Error for BindingError {}
-pub struct BindingView {
-    pub version: String,
-    pub current_binding_id: String,
-    pub state: String,
-}
 /// Identity of one registration attempt under a binding id: the whole serialized
 /// record (token and every binding attribute) plus the CAS version and deadline.
 /// A repeat with the same content is idempotent; any changed field conflicts and
@@ -310,6 +287,47 @@ impl RedisDeviceTokenRegistry {
             current_binding_id,
             state,
         })
+    }
+}
+
+#[async_trait::async_trait]
+impl crate::domain::ports::DeviceBindingRegistry for RedisDeviceTokenRegistry {
+    async fn register(
+        &self,
+        token: &DevicePushToken,
+        expected: &str,
+        expires: i64,
+    ) -> Result<(), BindingError> {
+        RedisDeviceTokenRegistry::register(self, token, expected, expires).await
+    }
+    async fn revoke(&self, secret: &str) -> Result<(), BindingError> {
+        RedisDeviceTokenRegistry::revoke(self, secret).await
+    }
+    async fn revoke_bindings(
+        &self,
+        app_id: &str,
+        user_id: &str,
+        device_id: &str,
+        registered_before: i64,
+    ) -> Result<u32, BindingError> {
+        RedisDeviceTokenRegistry::revoke_bindings(
+            self,
+            app_id,
+            user_id,
+            device_id,
+            registered_before,
+        )
+        .await
+    }
+    async fn inspect(
+        &self,
+        app: &str,
+        user: &str,
+        provider: &str,
+        device: &str,
+        id: &str,
+    ) -> Result<BindingView, BindingError> {
+        RedisDeviceTokenRegistry::inspect(self, app, user, provider, device, id).await
     }
 }
 

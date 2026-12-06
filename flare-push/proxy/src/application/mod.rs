@@ -1,7 +1,7 @@
-//! 应用层（CQRS）：写编排见 `handlers`，读模型见 `queries`。
+//! 应用层（CQRS）：命令见 `commands`，查询参数见 `queries`，用例见 `handlers`。
 
+pub mod commands;
 pub mod handlers;
 pub mod queries;
 
-pub use handlers::PushProxyCommandHandler;
-pub use queries::PushTaskStatusQuery;
+pub use handlers::{PushProxyCommandHandler, PushProxyQueryHandler};

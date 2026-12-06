@@ -6,20 +6,36 @@ use std::sync::Arc;
 
 use std::collections::HashMap;
 
+use crate::application::commands::{KickAppCommand, RevokeIdentitySessionsCommand};
 use crate::application::handlers::command::{DeviceKick, UserService};
 use crate::domain::aggregate::Connection;
 use crate::domain::aggregate::UserPresence;
+use crate::domain::ports::{AppKickFence, AppKickFenceError, SessionRevocationProjection};
 use crate::domain::write_repo::{ConversationRepository, staff_kick::StaffKick};
 use flare_im_server_runtime::error::Result;
 
 #[derive(Clone)]
 pub struct OnlineUserHandler<R: ConversationRepository + Send + Sync> {
     inner: Arc<UserService<R>>,
+    revocation_projection: Arc<dyn SessionRevocationProjection>,
+    app_kick_fence: Option<Arc<dyn AppKickFence>>,
 }
 
 impl<R: ConversationRepository + Send + Sync> OnlineUserHandler<R> {
-    pub fn new(inner: Arc<UserService<R>>) -> Self {
-        Self { inner }
+    pub fn new(
+        inner: Arc<UserService<R>>,
+        revocation_projection: Arc<dyn SessionRevocationProjection>,
+    ) -> Self {
+        Self {
+            inner,
+            revocation_projection,
+            app_kick_fence: None,
+        }
+    }
+
+    pub fn with_app_kick_fence(mut self, fence: Option<Arc<dyn AppKickFence>>) -> Self {
+        self.app_kick_fence = fence;
+        self
     }
 
     pub async fn get_user_presence(&self, app_id: &str, user_id: &str) -> Result<UserPresence> {
@@ -42,26 +58,22 @@ impl<R: ConversationRepository + Send + Sync> OnlineUserHandler<R> {
         self.inner.list_user_devices(app_id, user_id).await
     }
 
-    #[allow(clippy::too_many_arguments)]
+    /// 投影先于结束会话：投影失败时一条会话也不结束。
     pub async fn revoke_identity_sessions(
         &self,
-        app: &str,
-        user: &str,
-        sessions: &[String],
-        cutoff_ms: i64,
-        request_id: &str,
-        actor_id: &str,
-        signing_key_id: &str,
+        command: RevokeIdentitySessionsCommand,
     ) -> Result<u32> {
+        let revocation = &command.revocation;
+        self.revocation_projection.record(revocation).await?;
         self.inner
             .revoke_identity_sessions(
-                app,
-                user,
-                sessions,
-                cutoff_ms,
-                request_id,
-                actor_id,
-                signing_key_id,
+                &revocation.app_id,
+                &revocation.user_id,
+                &revocation.session_ids,
+                revocation.cutoff_ms,
+                &command.request_id,
+                &command.actor_id,
+                &command.signing_key_id,
             )
             .await
     }
@@ -72,6 +84,33 @@ impl<R: ConversationRepository + Send + Sync> OnlineUserHandler<R> {
 
     pub async fn kick_app(&self, app_id: &str, reason: &str) -> Result<u32> {
         self.inner.kick_app(app_id, reason).await
+    }
+
+    /// 调度器的条件踢应用：在应用围栏租约内踢线，限时 10 秒，完成后提交租约。
+    /// 返回 `None` 表示应用版本已被取代，不踢。
+    pub async fn kick_app_fenced(
+        &self,
+        command: KickAppCommand,
+    ) -> std::result::Result<Option<u32>, AppKickFenceError> {
+        let fence = self
+            .app_kick_fence
+            .as_ref()
+            .ok_or_else(|| AppKickFenceError::NotReady("app fence not configured".into()))?;
+        let Some(lease) = fence
+            .acquire(&command.app_id, command.expected_app_version)
+            .await?
+        else {
+            return Ok(None);
+        };
+        let kicked = tokio::time::timeout(
+            std::time::Duration::from_secs(10),
+            self.inner.kick_app(&command.app_id, &command.reason),
+        )
+        .await
+        .map_err(|_| AppKickFenceError::Deadline("app kick deadline".into()))?
+        .map_err(AppKickFenceError::Kick)?;
+        lease.finish().await?;
+        Ok(Some(kicked))
     }
 
     pub async fn staff_kick(&self, command: StaffKick<'_>) -> Result<Vec<String>> {

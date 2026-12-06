@@ -153,7 +153,7 @@ mod tests {
     use crate::domain::aggregate::capability::{
         DynExtensionOperationHandler, ExtensionOperationHandler,
     };
-    use crate::interface::grpc::hooks::test_support::{CellKeys, cell_keys, signed_ctx};
+    use crate::test_support::{CellKeys, cell_keys, signed_ctx};
     use async_trait::async_trait;
     use flare_grpc_proto::capability::extension_plugin_service_client::ExtensionPluginServiceClient;
     use flare_im_server_runtime::{SignedContextIdentity, SignedContextSigner};

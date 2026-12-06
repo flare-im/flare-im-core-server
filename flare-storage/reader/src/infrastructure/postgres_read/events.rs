@@ -44,7 +44,7 @@ pub(super) async fn query_message_events(
     let event_type_filter: Vec<i32> = event_types
         .unwrap_or_default()
         .iter()
-        .map(|event_type| event_type_to_proto_i32(*event_type))
+        .map(|event_type| event_type.wire())
         .filter(|event_type| *event_type != 0)
         .collect();
     if event_types.is_some() && event_type_filter.is_empty() {

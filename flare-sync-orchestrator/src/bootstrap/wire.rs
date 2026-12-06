@@ -25,7 +25,7 @@ fn version_index_redis(url: Option<&str>) -> Option<Arc<redis::Client>> {
 pub fn sync_grpc_handler(
     config: &SyncOrchestratorConfig,
     consul: &flare_im_core_service_kit::discovery::ConsulAgent,
-) -> SyncOrchestratorGrpcHandler {
+) -> SyncOrchestratorGrpcHandler<GrpcSyncAdapters> {
     let section = &config.section;
     let infra = Arc::new(GrpcSyncAdapters::new(
         version_index_redis(config.version_index_redis_url.as_deref()),

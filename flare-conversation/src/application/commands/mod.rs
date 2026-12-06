@@ -7,8 +7,8 @@ mod read_state;
 mod settings;
 
 pub use lifecycle::{
-    CreateConversationCommand, DeleteConversationCommand, ForceConversationSyncCommand,
-    PurgeConversationHistoryCommand, UpdateConversationCommand,
+    CreateConversationCommand, DeleteConversationCommand, EnsureConversationCommand,
+    ForceConversationSyncCommand, PurgeConversationHistoryCommand, UpdateConversationCommand,
 };
 pub use participants::ManageParticipantsCommand;
 pub use presence::UpdatePresenceCommand;

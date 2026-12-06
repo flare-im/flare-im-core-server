@@ -4,13 +4,12 @@
 //! - ConversationEnsure：会话确保事件。
 //!
 //! 注意：事件 topic 仅接受 **protobuf MqEnvelope**（`payload_kind=Event`）。拉取、重投与死信在
-//! `infrastructure::adapters::event_feed_mq`。
+//! `infrastructure::adapters::event_feed_mq`，消费循环由 bootstrap 把 feed 接到这里的处理方法。
 //!
 //! 事件属于哪个应用只看生产方写进事件的应用声明（见 [`resolve_event_app`]），取不到就拒绝，
 //! 不落到默认应用。
 
 use std::collections::HashMap;
-use std::future::Future;
 use std::sync::Arc;
 
 use flare_im_core_contracts::app::normalize_app_id;
@@ -21,12 +20,13 @@ use flare_proto::common::{Event, EventType, MqEnvelope, MqPayloadKind, mq_envelo
 use prost::Message as _;
 use tracing::debug;
 
+use crate::application::commands::EnsureConversationCommand;
 use crate::application::handlers::ConversationCommandHandler;
+use crate::domain::ConversationType;
+use crate::domain::aggregate::retracted_message;
 use crate::domain::ports::PresenceRepository;
 use crate::domain::read_repo::ConversationReadRepository;
 use crate::domain::write_repo::{ConversationWriteRepository, NotificationSettingsWriteRepository};
-use crate::domain::{ConversationParticipant, ConversationType, ConversationVisibility};
-use crate::infrastructure::adapters::event_feed_mq::MqEventFeed;
 
 const CONVERSATION_ENSURE_NAMESPACE: &str = "flare.core";
 const CONVERSATION_ENSURE_EVENT_NAME: &str = "conversation.ensure";
@@ -264,35 +264,17 @@ where
             ("transport x-app-id", transport_app),
         ])?;
 
-        let participants: Vec<ConversationParticipant> = ensure_payload
-            .participants
-            .into_iter()
-            .map(|user_id| ConversationParticipant {
-                user_id,
-                roles: vec![],
-                muted: false,
-                pinned: false,
-                attributes: HashMap::new(),
-                // 建会话时的初始成员无历史下限：他们本来就在场，没有「入群前」可言。
-                visible_from_seq: 0,
-                mention_only: false,
-            })
-            .collect();
-
-        let mut attributes = HashMap::new();
-        attributes.insert("conversation_id".to_string(), conversation_id.clone());
-
         let ctx = Context::root().with_app_id(app_id);
-
         self.command_handler
-            .create_conversation(
+            .handle_ensure_conversation(
                 &ctx,
-                ConversationType::from_int(ensure_payload.conversation_type),
-                ensure_payload.business_type,
-                participants,
-                attributes,
-                ConversationVisibility::Private,
-                ensure_payload.channel_id,
+                EnsureConversationCommand {
+                    conversation_id: conversation_id.clone(),
+                    conversation_type: ConversationType::from_int(ensure_payload.conversation_type),
+                    business_type: ensure_payload.business_type,
+                    participant_ids: ensure_payload.participants,
+                    channel_id: ensure_payload.channel_id,
+                },
             )
             .await?;
 
@@ -300,42 +282,6 @@ where
             conversation_id = %conversation_id,
             "Conversation ensured from event (async)"
         );
-        Ok(())
-    }
-}
-
-/// ReadReceipt 事件消费者：已读事件、消息本体与撤回 / 删除，维护已读游标、会话 seq 与成员未读。
-pub struct ReadReceiptEventConsumer<CR, PR> {
-    feed: MqEventFeed,
-    handler: ConversationEventHandler<CR, PR>,
-}
-
-impl<CR, PR> ReadReceiptEventConsumer<CR, PR>
-where
-    CR: ConversationWriteRepository
-        + ConversationReadRepository
-        + NotificationSettingsWriteRepository,
-    PR: PresenceRepository,
-{
-    pub fn new(
-        feed: MqEventFeed,
-        command_handler: Arc<ConversationCommandHandler<CR, PR>>,
-    ) -> Self {
-        Self {
-            feed,
-            handler: ConversationEventHandler::new(command_handler),
-        }
-    }
-
-    /// 消费循环，`shutdown` 完成即退出。
-    pub async fn run_until(&self, shutdown: impl Future<Output = ()>) -> Result<()> {
-        self.feed
-            .run_until(shutdown, |payload, transport_app| async move {
-                self.handler
-                    .handle_message_event(&payload, transport_app.as_deref())
-                    .await
-            })
-            .await;
         Ok(())
     }
 }
@@ -445,25 +391,6 @@ fn matches_supported_event(event: &Event) -> bool {
         || retracted_message(event).is_some()
 }
 
-/// The message an event takes away from everyone: a recall, or a delete for the whole
-/// conversation (a hard delete without a scope is one). A delete for one user's own view changes
-/// nobody's unread and is not a retraction.
-fn retracted_message(event: &Event) -> Option<&str> {
-    use flare_proto::common::{DeleteScope, DeleteType};
-    match event.payload.as_ref()? {
-        Payload::Recall(recall) => Some(recall.server_msg_id.as_str()),
-        Payload::Delete(delete) => {
-            let hard = delete.delete_type == Some(DeleteType::Hard as i32);
-            let global = match delete.scope {
-                Some(scope) => scope == DeleteScope::ConversationGlobal as i32,
-                None => hard,
-            };
-            global.then_some(delete.server_msg_id.as_str())
-        }
-        _ => None,
-    }
-}
-
 // -----------------------------------------------------------------------------
 // ConversationEnsure 消费者（Orchestrator 异步会话创建）
 // -----------------------------------------------------------------------------
@@ -478,42 +405,6 @@ struct ConversationEnsurePayload {
     /// 非单聊时与消息 channel_id 一致；单聊应为空（由读路径组装对端）
     #[serde(default)]
     channel_id: String,
-}
-
-/// 会话确保事件消费者：消费 conversation.ensure 事件，幂等创建会话
-pub struct ConversationEnsureEventConsumer<CR, PR> {
-    feed: MqEventFeed,
-    handler: ConversationEventHandler<CR, PR>,
-}
-
-impl<CR, PR> ConversationEnsureEventConsumer<CR, PR>
-where
-    CR: ConversationWriteRepository
-        + ConversationReadRepository
-        + NotificationSettingsWriteRepository,
-    PR: PresenceRepository,
-{
-    pub fn new(
-        feed: MqEventFeed,
-        command_handler: Arc<ConversationCommandHandler<CR, PR>>,
-    ) -> Self {
-        Self {
-            feed,
-            handler: ConversationEventHandler::new(command_handler),
-        }
-    }
-
-    /// 消费循环，`shutdown` 完成即退出。
-    pub async fn run_until(&self, shutdown: impl Future<Output = ()>) -> Result<()> {
-        self.feed
-            .run_until(shutdown, |payload, transport_app| async move {
-                self.handler
-                    .handle_conversation_ensure(&payload, transport_app.as_deref())
-                    .await
-            })
-            .await;
-        Ok(())
-    }
 }
 
 #[cfg(test)]

@@ -44,6 +44,12 @@ pub trait PushTaskPublisher: Send + Sync {
     ) -> Result<()>;
 }
 
+/// 死信端口：处理不了的原始记录按分区键写进推送 DLQ。
+#[async_trait]
+pub trait PushDeadLetterPort: Send + Sync {
+    async fn publish_dlq(&self, ctx: &Ctx, key: Option<&str>, payload: Vec<u8>) -> Result<()>;
+}
+
 /// 推送任务里的网关请求载荷：路由按领域类型读写，按字节交给任务。
 pub trait PushPayloadCodec: Send + Sync {
     fn encode_message(&self, request: &MessagePushRequest) -> Vec<u8>;

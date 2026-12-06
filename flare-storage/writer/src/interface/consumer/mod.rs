@@ -4,6 +4,7 @@
 //! - `MessageCreatedHandler`: 处理 TOPIC_MESSAGE_CREATED（消息创建）
 //! - `MessageEventsHandler`: 处理 TOPIC_MESSAGE_EVENTS（操作事件）
 
+pub mod convert;
 mod message_consumer;
 mod operation_consumer;
 

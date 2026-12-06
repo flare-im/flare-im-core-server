@@ -104,6 +104,13 @@ impl PushServerMqPublisher {
 }
 
 #[async_trait::async_trait]
+impl crate::domain::ports::PushDeadLetterPort for PushServerMqPublisher {
+    async fn publish_dlq(&self, ctx: &Ctx, key: Option<&str>, payload: Vec<u8>) -> Result<()> {
+        PushServerMqPublisher::publish_dlq(self, ctx, key, payload).await
+    }
+}
+
+#[async_trait::async_trait]
 impl crate::domain::ports::PushTaskPublisher for PushServerMqPublisher {
     async fn publish_online_task(
         &self,

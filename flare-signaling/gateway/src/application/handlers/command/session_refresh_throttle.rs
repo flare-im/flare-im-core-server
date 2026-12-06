@@ -37,6 +37,15 @@ impl SessionRefreshThrottle {
         self.last_refresh.lock().await.remove(connection_id);
     }
 
+    /// PONG：送达确认超时后的探活得到应答，连接不再被关闭（只动内存），并照常刷新会话心跳。
+    pub async fn on_pong(&self, connection_id: &str) {
+        self.connection_handler
+            .delivery_watch()
+            .on_pong(connection_id)
+            .await;
+        self.spawn_refresh(connection_id);
+    }
+
     /// 在后台任务中刷新会话心跳，不阻塞当前调用方；失败仅打日志。
     pub fn spawn_refresh(&self, connection_id: &str) {
         let this = self.clone();

@@ -4,6 +4,7 @@
 pub struct ListConversationParticipantsQuery {
     pub conversation_id: String,
     pub cursor: Option<String>,
+    /// 0 或负数取默认 200。
     pub limit: i32,
     pub include_removed: bool,
     /// 跳过首页 total/version 元数据计算(COUNT(*) + MAX(updated_at) 各聚合整张成员表)。

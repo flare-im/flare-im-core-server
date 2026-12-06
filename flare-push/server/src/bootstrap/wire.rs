@@ -13,7 +13,7 @@ use flare_im_server_runtime::mq::consumer::MessageHandler;
 use flare_im_server_runtime::mq::consumer::TopicDispatcher;
 use flare_im_server_runtime::mq::consumer::dispatcher::Dispatcher;
 
-use crate::application::{NotifyGate, NotifyWaves, PushRouterHandler};
+use crate::application::{DeadLetterHandler, NotifyGate, NotifyWaves, PushRouterHandler};
 use crate::bootstrap::config::PushServerConfig;
 use crate::infrastructure::adapters::GateKeys;
 use crate::infrastructure::adapters::online_status_grpc::{
@@ -194,9 +194,10 @@ pub async fn initialize(
             config.notify.due_batch,
         )
     });
-    let message_handler = PushMessageHandler::new(route_handler.clone(), publisher.clone());
-    let event_handler = PushEventHandler::new(route_handler.clone(), publisher.clone());
-    let handoff_handler = PushHandoffHandler::new(route_handler.clone(), publisher.clone());
+    let dead_letters = Arc::new(DeadLetterHandler::new(publisher.clone()));
+    let message_handler = PushMessageHandler::new(route_handler.clone(), dead_letters.clone());
+    let event_handler = PushEventHandler::new(route_handler.clone(), dead_letters.clone());
+    let handoff_handler = PushHandoffHandler::new(route_handler.clone(), dead_letters);
     let push_handler = PushHandler::new(route_handler);
 
     let consumer_cfg = push_server_consumer_config();

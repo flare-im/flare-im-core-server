@@ -41,6 +41,7 @@ use crate::domain::ports::presence::PresenceChangeEvent;
 use crate::domain::ports::push_binding::{
     BindingRevocation, BindingRevocationReason, BindingRevocationSink,
 };
+use crate::domain::ports::{SessionRevocation, SessionRevocationProjection};
 use crate::domain::write_repo::{
     EvictedConnection,
     staff_kick::{KickPlan, KickTarget, PhysicalKick, StaffKick},
@@ -384,6 +385,27 @@ fn pem(seed: [u8; 32]) -> (String, String) {
     )
 }
 
+/// 身份吊销投影替身：记下每次投影；`refuse` 时像 Capability 不可达那样失败。
+#[derive(Default)]
+struct Projections {
+    recorded: Mutex<Vec<SessionRevocation>>,
+    refuse: bool,
+}
+
+#[async_trait::async_trait]
+impl SessionRevocationProjection for Projections {
+    async fn record(&self, revocation: &SessionRevocation) -> FlareResult<()> {
+        if self.refuse {
+            return Err(flare_im_server_runtime::error::FlareError::localized(
+                flare_im_server_runtime::error::ErrorCode::ServiceUnavailable,
+                "capability unavailable",
+            ));
+        }
+        self.recorded.lock().unwrap().push(revocation.clone());
+        Ok(())
+    }
+}
+
 fn handler(repo: Arc<AppSessions>, with_key: bool) -> Handler {
     handler_revoking(repo, with_key, None)
 }
@@ -393,6 +415,21 @@ fn handler_revoking(
     repo: Arc<AppSessions>,
     with_key: bool,
     revocations: Option<Arc<dyn BindingRevocationSink>>,
+) -> Handler {
+    handler_projecting(
+        repo,
+        with_key,
+        revocations,
+        Arc::new(Projections::default()),
+    )
+}
+
+/// 同 [`handler_revoking`]，身份吊销投影用给定的替身。
+fn handler_projecting(
+    repo: Arc<AppSessions>,
+    with_key: bool,
+    revocations: Option<Arc<dyn BindingRevocationSink>>,
+    projections: Arc<Projections>,
 ) -> Handler {
     let control = with_key.then(|| {
         flare_im_core_service_kit::control_auth::fixtures::verifier(&pem(PLATFORM_KEY).1).unwrap()
@@ -412,9 +449,10 @@ fn handler_revoking(
             )),
         )),
         Arc::new(OnlineQueryHandler::new(repo.clone())),
-        Arc::new(OnlineUserHandler::new(Arc::new(
-            UserService::new(repo).with_binding_revocations(revocations),
-        ))),
+        Arc::new(OnlineUserHandler::new(
+            Arc::new(UserService::new(repo).with_binding_revocations(revocations)),
+            projections,
+        )),
         Arc::new(OnlinePresenceWatcherHandler::new(Arc::new(NoWatcher))),
     )
     .with_control_verifier(control)

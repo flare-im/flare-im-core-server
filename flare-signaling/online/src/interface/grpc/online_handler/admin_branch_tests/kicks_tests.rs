@@ -293,6 +293,57 @@ pub(super) async fn identity_revocation_is_owner_only_and_uses_the_verified_app(
 }
 
 #[tokio::test]
+pub(super) async fn identity_revocation_projects_before_ending_sessions() {
+    use flare_grpc_proto::auth_revoke::RevokeIdentitySessionsRequest;
+    let identity = SignedContextIdentity::new(SignedActorType::Service, INTEGRATION, "app-b", "r1")
+        .with_roles(vec!["identity.revoke".into()]);
+    let token = SignedContextSigner::from_private_key(&pem(GATEWAY_KEY).0)
+        .unwrap()
+        .sign(&identity)
+        .unwrap();
+    let input = RevokeIdentitySessionsRequest {
+        user_id: "u1".into(),
+        revocation_id: uuid::Uuid::new_v4().to_string(),
+        cutoff_ms: chrono::Utc::now().timestamp_millis(),
+        session_ids: vec![uuid::Uuid::new_v4().to_string()],
+    };
+    let verifier = || SignedContextVerifier::from_public_key(&pem(GATEWAY_KEY).1).unwrap();
+
+    // Capability 记不下投影：一条会话也不结束。
+    let repo = seeded();
+    let refusing = Arc::new(Projections {
+        refuse: true,
+        ..Default::default()
+    });
+    let online = handler_projecting(repo.clone(), true, None, refusing)
+        .with_identity_verifier(Some(verifier()));
+    let refused = online
+        .handle_revoke_identity_sessions(with_ctx(input.clone(), &token))
+        .await
+        .unwrap_err();
+    assert_eq!(refused.code(), Code::Unavailable);
+    assert!(repo.kicked.lock().unwrap().is_empty());
+
+    // 投影成功后才结束会话；投影带签名应用与签名上下文原文。
+    let projections = Arc::new(Projections::default());
+    let online = handler_projecting(repo.clone(), true, None, projections.clone())
+        .with_identity_verifier(Some(verifier()));
+    online
+        .handle_revoke_identity_sessions(with_ctx(input.clone(), &token))
+        .await
+        .unwrap();
+    let recorded = projections.recorded.lock().unwrap();
+    assert_eq!(recorded.len(), 1);
+    assert_eq!(recorded[0].app_id, "app-b");
+    assert_eq!(recorded[0].revocation_id, input.revocation_id);
+    assert_eq!(recorded[0].signed_context, token);
+    assert_eq!(
+        repo.kicked.lock().unwrap().as_slice(),
+        &[("app-b".into(), "u1".into())]
+    );
+}
+
+#[tokio::test]
 pub(super) async fn login_rejects_unbound_or_tampered_identity_sid_metadata() {
     let verifier = SignedContextVerifier::from_public_key(&pem(GATEWAY_KEY).1).unwrap();
     let online = handler(seeded(), true).with_identity_verifier(Some(verifier));

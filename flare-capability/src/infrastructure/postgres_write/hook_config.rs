@@ -14,7 +14,11 @@ use sqlx::{FromRow, PgPool};
 
 pub(crate) mod management_commands;
 
-use crate::domain::aggregate::{HookConfigItem, HookSelectorConfig, HookTransportConfig};
+use crate::domain::aggregate::{
+    DeploymentHookSummary, HookConfigItem, HookDeploymentProfile, HookSelectorConfig,
+    HookTransportConfig, StoredHookConfig,
+};
+use crate::domain::read_repo::HookConfigReadRepository;
 
 const DEFAULT_MAX_CONNECTIONS: u32 = 10;
 
@@ -68,6 +72,19 @@ pub struct HookConfigRow {
     pub created_by: Option<String>,
 }
 
+impl TryFrom<HookConfigRow> for StoredHookConfig {
+    type Error = FlareError;
+
+    fn try_from(row: HookConfigRow) -> std::result::Result<Self, Self::Error> {
+        Ok(Self {
+            id: row.id,
+            app_id: row.app_id.clone(),
+            hook_type: row.hook_type.clone(),
+            item: row.try_into()?,
+        })
+    }
+}
+
 impl TryFrom<HookConfigRow> for HookConfigItem {
     type Error = FlareError;
 
@@ -103,7 +120,7 @@ impl TryFrom<HookConfigRow> for HookConfigItem {
 
 /// `hook_deployment_summary` 的一行：一个服务装载的部署 Hook。
 #[derive(Debug, Clone, FromRow)]
-pub struct HookDeploymentSummaryRow {
+struct HookDeploymentSummaryRow {
     pub service: String,
     pub source: Option<String>,
     pub hooks: Value,
@@ -158,20 +175,6 @@ impl PostgresHookConfigRepository {
         Ok(Self {
             pool: Arc::new(pool),
         })
-    }
-
-    /// 保存Hook配置
-    pub async fn save(
-        &self,
-        app_id: Option<&str>,
-        hook_type: &str,
-        hook_item: &HookConfigItem,
-        created_by: Option<&str>,
-    ) -> Result<i64> {
-        let mut tx = self.pool.begin().await.map_err(write_error)?;
-        let result = Self::save_in(&mut tx, app_id, hook_type, hook_item, created_by).await?;
-        tx.commit().await.map_err(write_error)?;
-        Ok(result)
     }
 
     pub(crate) async fn save_in(
@@ -254,74 +257,11 @@ impl PostgresHookConfigRepository {
         Ok(row.0)
     }
 
-    /// 根据ID查询Hook配置
-    pub async fn get_by_id(&self, hook_id: i64) -> Result<Option<(HookConfigRow, HookConfigItem)>> {
-        let row = sqlx::query_as::<_, HookConfigRow>(
-            r#"
-            SELECT * FROM hook_configs
-            WHERE id = $1
-            "#,
-        )
-        .bind(hook_id)
-        .fetch_optional(&*self.pool)
-        .await
-        .map_err(|e| {
-            flare_im_server_runtime::error::FlareError::system(format!(
-                "failed to fetch hook config by id: {}",
-                e
-            ))
-        })?;
-
-        match row {
-            Some(r) => {
-                let hook_item: HookConfigItem = r.clone().try_into()?;
-                Ok(Some((r, hook_item)))
-            }
-            None => Ok(None),
-        }
-    }
-
-    /// 根据应用ID、Hook类型和名称查询Hook配置
-    pub async fn get_by_name(
-        &self,
-        app_id: Option<&str>,
-        hook_type: &str,
-        name: &str,
-    ) -> Result<Option<(HookConfigRow, HookConfigItem)>> {
-        let row = sqlx::query_as::<_, HookConfigRow>(
-            r#"
-            SELECT * FROM hook_configs
-            WHERE (app_id IS NULL AND $1::TEXT IS NULL OR app_id = $1)
-              AND hook_type = $2
-              AND name = $3
-            "#,
-        )
-        .bind(app_id)
-        .bind(hook_type)
-        .bind(name)
-        .fetch_optional(&*self.pool)
-        .await
-        .map_err(|e| {
-            flare_im_server_runtime::error::FlareError::system(format!(
-                "failed to fetch hook config by name: {}",
-                e
-            ))
-        })?;
-
-        match row {
-            Some(r) => {
-                let hook_item: HookConfigItem = r.clone().try_into()?;
-                Ok(Some((r, hook_item)))
-            }
-            None => Ok(None),
-        }
-    }
-
     pub(crate) async fn lookup_for_update(
         tx: &mut sqlx::PgConnection,
         scope: Option<&str>,
         hook_id: &str,
-    ) -> Result<Option<(HookConfigRow, HookConfigItem)>> {
+    ) -> Result<Option<StoredHookConfig>> {
         let row = if let Ok(id) = hook_id.parse::<i64>() {
             sqlx::query_as::<_, HookConfigRow>("SELECT * FROM hook_configs WHERE id = $1 FOR UPDATE")
                 .bind(id).fetch_optional(tx).await
@@ -335,17 +275,7 @@ impl PostgresHookConfigRepository {
                 "hook id must be a numeric id or a type and name"
             ));
         }.map_err(write_error)?;
-        row.map(|row| {
-            let item = row.clone().try_into()?;
-            Ok((row, item))
-        })
-        .transpose()
-    }
-
-    /// 这个类型、这个名字有没有被平台或部署占用：全局行（`app_id IS NULL`，停用的也算），或部署
-    /// 摘要里的 Hook。
-    pub async fn global_name_exists(&self, hook_type: &str, name: &str) -> Result<bool> {
-        Self::global_name_exists_on(&*self.pool, hook_type, name).await
+        row.map(StoredHookConfig::try_from).transpose()
     }
 
     pub(crate) async fn global_name_exists_on<'a>(
@@ -379,14 +309,6 @@ impl PostgresHookConfigRepository {
                 e
             ))
         })
-    }
-
-    /// 更新Hook配置
-    pub async fn update(&self, hook_id: i64, hook_item: &HookConfigItem) -> Result<bool> {
-        let mut tx = self.pool.begin().await.map_err(write_error)?;
-        let result = Self::update_in(&mut tx, hook_id, hook_item).await?;
-        tx.commit().await.map_err(write_error)?;
-        Ok(result)
     }
 
     pub(crate) async fn update_in(
@@ -456,14 +378,6 @@ impl PostgresHookConfigRepository {
         Ok(app.is_some())
     }
 
-    /// 更新Hook状态（启用/禁用）
-    pub async fn update_enabled(&self, hook_id: i64, enabled: bool) -> Result<bool> {
-        let mut tx = self.pool.begin().await.map_err(write_error)?;
-        let result = Self::update_enabled_in(&mut tx, hook_id, enabled).await?;
-        tx.commit().await.map_err(write_error)?;
-        Ok(result)
-    }
-
     pub(crate) async fn update_enabled_in(
         tx: &mut sqlx::PgConnection,
         hook_id: i64,
@@ -512,51 +426,6 @@ impl PostgresHookConfigRepository {
         Ok(app.is_some())
     }
 
-    /// 删除Hook配置
-    pub async fn delete(&self, app_id: Option<&str>, hook_type: &str, name: &str) -> Result<bool> {
-        let mut tx = self.pool.begin().await.map_err(write_error)?;
-        let id = sqlx::query_scalar::<_, i64>(
-            r#"
-            DELETE FROM hook_configs
-            WHERE (app_id IS NULL AND $1::TEXT IS NULL OR app_id = $1)
-              AND hook_type = $2
-              AND name = $3
-            RETURNING id
-            "#,
-        )
-        .bind(app_id)
-        .bind(hook_type)
-        .bind(name)
-        .fetch_optional(&mut *tx)
-        .await
-        .map_err(write_error)?;
-
-        if let Some(id) = id {
-            flare_im_core_service_kit::audit_effects::durable::record(
-                &mut tx,
-                app_id.unwrap_or(flare_im_server_runtime::auth::management::DEPLOYMENT_SCOPE_APP),
-                "hook_config",
-                &id.to_string(),
-                "delete",
-            )
-            .await
-            .map_err(write_error)?;
-            bump_config_version(&mut tx, app_id)
-                .await
-                .map_err(write_error)?;
-        }
-        tx.commit().await.map_err(write_error)?;
-        Ok(id.is_some())
-    }
-
-    /// Delete the immutable identity, not a name read before a concurrent rename/recreate.
-    pub async fn delete_by_id(&self, hook_id: i64) -> Result<bool> {
-        let mut tx = self.pool.begin().await.map_err(write_error)?;
-        let result = Self::delete_by_id_in(&mut tx, hook_id).await?;
-        tx.commit().await.map_err(write_error)?;
-        Ok(result)
-    }
-
     pub(crate) async fn delete_by_id_in(tx: &mut sqlx::PgConnection, hook_id: i64) -> Result<bool> {
         let app = sqlx::query_scalar::<_, Option<String>>(
             "DELETE FROM hook_configs WHERE id=$1 RETURNING app_id",
@@ -582,15 +451,60 @@ impl PostgresHookConfigRepository {
         }
         Ok(app.is_some())
     }
+}
 
-    /// 一个范围自己的 Hook：`app_id` 为应用，`None` 为平台。应用的列表不含平台行，平台 Hook 的目标
-    /// 不给应用看。
-    pub async fn query(
+fn read_error(what: &str) -> impl FnOnce(sqlx::Error) -> FlareError + '_ {
+    move |e| FlareError::system(format!("failed to {what}: {e}"))
+}
+
+#[async_trait::async_trait]
+impl HookConfigReadRepository for PostgresHookConfigRepository {
+    async fn get_by_id(&self, id: i64) -> Result<Option<StoredHookConfig>> {
+        sqlx::query_as::<_, HookConfigRow>("SELECT * FROM hook_configs WHERE id = $1")
+            .bind(id)
+            .fetch_optional(&*self.pool)
+            .await
+            .map_err(read_error("fetch hook config by id"))?
+            .map(StoredHookConfig::try_from)
+            .transpose()
+    }
+
+    async fn get_by_name(
         &self,
-        app_id: Option<&str>,
+        scope: Option<&str>,
+        hook_type: &str,
+        name: &str,
+    ) -> Result<Option<StoredHookConfig>> {
+        sqlx::query_as::<_, HookConfigRow>(
+            r#"
+            SELECT * FROM hook_configs
+            WHERE (app_id IS NULL AND $1::TEXT IS NULL OR app_id = $1)
+              AND hook_type = $2
+              AND name = $3
+            "#,
+        )
+        .bind(scope)
+        .bind(hook_type)
+        .bind(name)
+        .fetch_optional(&*self.pool)
+        .await
+        .map_err(read_error("fetch hook config by name"))?
+        .map(StoredHookConfig::try_from)
+        .transpose()
+    }
+
+    /// 全局行（`app_id IS NULL`，停用的也算），或部署摘要里的 Hook。
+    async fn global_name_exists(&self, hook_type: &str, name: &str) -> Result<bool> {
+        Self::global_name_exists_on(&*self.pool, hook_type, name).await
+    }
+
+    /// 应用的列表不含平台行，平台 Hook 的目标不给应用看。
+    async fn list(
+        &self,
+        scope: Option<&str>,
         hook_type: Option<&str>,
         enabled_only: bool,
-    ) -> Result<Vec<HookConfigRow>> {
+    ) -> Result<Vec<StoredHookConfig>> {
         sqlx::query_as::<_, HookConfigRow>(
             r#"
             SELECT * FROM hook_configs
@@ -600,22 +514,19 @@ impl PostgresHookConfigRepository {
             ORDER BY hook_type, hook_order ASC, id ASC
             "#,
         )
-        .bind(app_id)
+        .bind(scope)
         .bind(hook_type)
         .bind(enabled_only)
         .fetch_all(&*self.pool)
         .await
-        .map_err(|e| {
-            flare_im_server_runtime::error::FlareError::system(format!(
-                "failed to query hook configs: {}",
-                e
-            ))
-        })
+        .map_err(read_error("query hook configs"))?
+        .into_iter()
+        .map(StoredHookConfig::try_from)
+        .collect()
     }
 
-    /// 部署摘要，每个服务一行。
-    pub async fn deployment_summaries(&self) -> Result<Vec<HookDeploymentSummaryRow>> {
-        sqlx::query_as::<_, HookDeploymentSummaryRow>(
+    async fn deployment_profiles(&self) -> Result<Vec<HookDeploymentProfile>> {
+        let rows = sqlx::query_as::<_, HookDeploymentSummaryRow>(
             r#"
             SELECT service, source, hooks, instance_id, loaded_at
             FROM hook_deployment_summary
@@ -624,25 +535,54 @@ impl PostgresHookConfigRepository {
         )
         .fetch_all(&*self.pool)
         .await
-        .map_err(|e| {
-            flare_im_server_runtime::error::FlareError::system(format!(
-                "failed to read hook deployment summary: {}",
-                e
-            ))
-        })
+        .map_err(read_error("read hook deployment summary"))?;
+        Ok(rows.into_iter().map(deployment_profile).collect())
     }
 }
 
-#[cfg(test)]
-impl PostgresHookConfigRepository {
-    /// 指向不监听端口的惰性连接池：只给在查库之前就该拒绝的测试用，真查库会很快失败。
-    pub(crate) fn unconnected() -> Self {
-        let pool = PgPoolOptions::new()
-            .acquire_timeout(std::time::Duration::from_millis(200))
-            .connect_lazy("postgres://flare@127.0.0.1:1/none")
-            .expect("a lazy pool does not connect");
-        Self {
-            pool: Arc::new(pool),
-        }
+/// `hooks` 是 Ingest 写的 JSON：读不懂的条目跳过，页面是只读的展示，不因一条坏数据打不开。
+fn deployment_profile(row: HookDeploymentSummaryRow) -> HookDeploymentProfile {
+    HookDeploymentProfile {
+        service: row.service,
+        source: row.source.unwrap_or_default(),
+        instance_id: row.instance_id.unwrap_or_default(),
+        loaded_at_ms: row.loaded_at.timestamp_millis(),
+        hooks: row
+            .hooks
+            .as_array()
+            .map(|hooks| hooks.iter().filter_map(deployment_hook).collect())
+            .unwrap_or_default(),
     }
+}
+
+fn deployment_hook(value: &Value) -> Option<DeploymentHookSummary> {
+    let text = |key: &str| value.get(key)?.as_str().map(str::to_string);
+    let strings = |key: &str| -> Vec<String> {
+        value
+            .pointer(&format!("/selector/{key}"))
+            .and_then(Value::as_array)
+            .map(|values| {
+                values
+                    .iter()
+                    .filter_map(|value| value.as_str().map(str::to_string))
+                    .collect()
+            })
+            .unwrap_or_default()
+    };
+    Some(DeploymentHookSummary {
+        name: text("name")?,
+        hook_type: text("hook_type")?,
+        description: text("description").unwrap_or_default(),
+        enabled: value.get("enabled")?.as_bool()?,
+        order: i32::try_from(value.get("order")?.as_i64()?).ok()?,
+        required: value.get("required")?.as_bool()?,
+        timeout_ms: value.get("timeout_ms")?.as_i64()?,
+        target_type: value.pointer("/target/type")?.as_str()?.to_string(),
+        target_endpoint: value.pointer("/target/endpoint")?.as_str()?.to_string(),
+        selector: HookSelectorConfig {
+            apps: strings("apps"),
+            conversation_types: strings("conversation_types"),
+            message_types: strings("message_types"),
+        },
+    })
 }

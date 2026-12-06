@@ -4,7 +4,6 @@ use std::sync::Arc;
 use base64::{Engine, engine::general_purpose::STANDARD};
 use flare_grpc_proto::capability::{GenericRequest, GenericResponse};
 use flare_im_core_capability_core::plugin::data::DataRequest;
-use flare_im_core_capability_core::plugin::signature::PublisherTrustStore;
 use flare_im_core_service_kit::control_auth::{
     CORE_PROJECTION_AUDIENCE, ControlTicketVerifier, require_control_ticket,
 };
@@ -15,15 +14,15 @@ use serde_json::{Value, json};
 use tonic::{Request, Response, Status};
 
 use super::service::CapabilityGrpcServer;
-use crate::application::commands::PluginRegistryCommands;
 use crate::application::handlers::command::plugin_reconcile::PluginReconciler;
-use crate::application::queries::PluginRegistryQueries;
+use crate::application::handlers::command::plugin_registry::{
+    PluginRegistryHandler, RegistryWriteRecord,
+};
 use crate::domain::aggregate::plugin::{
     DeploymentFilter, DeploymentRegistration, DesiredAppState, DevAppFlag, DevRegistration,
-    PluginRegistryError, RuntimePatch, VersionFilter, VersionKey, VersionStateChange,
-    WebBundleApproval, WebBundleFilter, WebBundleRef,
+    PluginRegistryError, VersionFilter, VersionKey, VersionStateChange, WebBundleApproval,
+    WebBundleFilter, WebBundleRef,
 };
-use crate::domain::write_repo::plugin_registry::PluginRegistryRepository;
 
 const VERSION_SET_STATE: &str = "flare.extension.v1.plugin_version.set_state";
 const VERSION_LIST: &str = "flare.extension.v1.plugin_version.list";
@@ -90,15 +89,6 @@ pub(super) fn spec_of(operation: &str) -> Option<OperationSpec> {
         machine_only,
         development: matches!(operation, DEV_REGISTER | DEV_FLAG_APP),
     })
-}
-
-/// What `Administer` serves the registry with.
-pub(crate) struct PluginRegistryApi {
-    pub(super) commands: PluginRegistryCommands,
-    pub(super) queries: PluginRegistryQueries,
-    pub(super) development: bool,
-    /// Absent without a plugin call signing key: nothing converges.
-    reconciler: Option<Arc<PluginReconciler>>,
 }
 
 enum Caller {
@@ -238,19 +228,10 @@ struct ApplyRuntime {
 impl CapabilityGrpcServer {
     pub fn with_plugin_registry(
         mut self,
-        repository: Arc<dyn PluginRegistryRepository>,
-        trust: PublisherTrustStore,
+        registry: Arc<PluginRegistryHandler>,
         control_verifier: Option<ControlTicketVerifier>,
-        development: bool,
-        reconciler: Option<Arc<PluginReconciler>>,
-        staging: Option<Arc<dyn crate::domain::ports::plugin_package::PackageStaging>>,
     ) -> Self {
-        self.plugin_registry = Some(Arc::new(PluginRegistryApi {
-            commands: PluginRegistryCommands::new(Arc::clone(&repository), trust, staging),
-            queries: PluginRegistryQueries::new(repository),
-            development,
-            reconciler,
-        }));
+        self.plugin_registry = Some(registry);
         self.control_verifier = control_verifier;
         self
     }
@@ -259,7 +240,7 @@ impl CapabilityGrpcServer {
     pub(crate) fn plugin_reconciler(&self) -> Option<Arc<PluginReconciler>> {
         self.plugin_registry
             .as_ref()
-            .and_then(|registry| registry.reconciler.clone())
+            .and_then(|registry| registry.reconciler().cloned())
     }
 
     fn registry_caller(&self, request: &Request<GenericRequest>) -> Result<Caller, Status> {
@@ -288,10 +269,8 @@ impl CapabilityGrpcServer {
             .plugin_registry
             .clone()
             .ok_or_else(|| Status::failed_precondition("plugin registry needs a database"))?;
-        if spec.development && !registry.development {
-            return Err(Status::permission_denied(
-                "plugin development mode is not enabled",
-            ));
+        if spec.development {
+            registry.require_development().map_err(into_status)?;
         }
         if spec.scope == Scope::Deployment {
             caller.require_deployment()?;
@@ -306,20 +285,15 @@ impl CapabilityGrpcServer {
             .ok_or_else(|| Status::invalid_argument("payload required"))?
             .value;
         let (app, value) = run(&registry, &caller, &operation, payload).await?;
-        if spec.access == Access::Write
-            && !spec.machine_only
-            && let Some(audit) = &self.audit
-        {
-            audit
-                .record_policy_event(
-                    "plugin_registry",
-                    &app,
-                    Some(stated_actor.as_deref().unwrap_or(caller.actor())),
-                    None,
-                    Some(operation.as_str()),
-                    json!({"requestId": request_id, "reason": stated_reason}),
-                    None,
-                )
+        if spec.access == Access::Write && !spec.machine_only {
+            registry
+                .record_write(RegistryWriteRecord {
+                    app_id: &app,
+                    actor_id: stated_actor.as_deref().unwrap_or(caller.actor()),
+                    operation: &operation,
+                    request_id: &request_id,
+                    reason: stated_reason.as_deref(),
+                })
                 .await;
         }
         answer(request_id, &value)
@@ -327,7 +301,7 @@ impl CapabilityGrpcServer {
 }
 
 async fn run(
-    registry: &PluginRegistryApi,
+    registry: &PluginRegistryHandler,
     caller: &Caller,
     operation: &str,
     payload: Vec<u8>,
@@ -345,7 +319,7 @@ async fn run(
 }
 
 async fn run_version(
-    registry: &PluginRegistryApi,
+    registry: &PluginRegistryHandler,
     operation: &str,
     payload: Vec<u8>,
 ) -> Result<(String, Value), Status> {
@@ -412,7 +386,7 @@ async fn run_version(
 }
 
 async fn run_distribution(
-    registry: &PluginRegistryApi,
+    registry: &PluginRegistryHandler,
     operation: &str,
     payload: Vec<u8>,
 ) -> Result<(String, Value), Status> {
@@ -480,7 +454,7 @@ async fn run_distribution(
 }
 
 async fn run_application(
-    registry: &PluginRegistryApi,
+    registry: &PluginRegistryHandler,
     caller: &Caller,
     operation: &str,
     payload: Vec<u8>,
@@ -505,14 +479,9 @@ async fn run_application(
             caller.require_application(&input.desired.app_id)?;
             let app = input.desired.app_id.clone();
             let row = registry
-                .commands
-                .put_config(
-                    &input.desired,
-                    input.deployment_id.map(RuntimePatch::rebound),
-                )
+                .put_config(&input.desired, input.deployment_id)
                 .await
                 .map_err(into_status)?;
-            let row = registry.queries.present(row).await.map_err(into_status)?;
             Ok((app, value(serde_json::to_value(row))?))
         }
         CONFIG_GET => {
@@ -549,8 +518,7 @@ async fn run_application(
             let input: ApplyRuntime = parse(&payload)?;
             caller.require_application(&input.app_id)?;
             registry
-                .reconciler
-                .as_ref()
+                .reconciler()
                 .ok_or_else(|| Status::unavailable("plugin runtime delivery is not configured"))?
                 .deliver_disabled(
                     &input.app_id,
@@ -567,8 +535,7 @@ async fn run_application(
             caller.require_application(&input.app_id)?;
             let app = input.app_id.clone();
             let answer = registry
-                .reconciler
-                .as_ref()
+                .reconciler()
                 .ok_or_else(|| Status::unavailable("plugin runtime delivery is not configured"))?
                 .forward_data(&input)
                 .await

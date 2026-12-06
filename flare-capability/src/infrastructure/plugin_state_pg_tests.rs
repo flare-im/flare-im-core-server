@@ -77,13 +77,7 @@ impl PushRepository for Topics {
             .lock()
             .unwrap()
             .push((event.clone(), recipients));
-        let mut stored =
-            flare_storage_writer::infrastructure::mapping::proto::event_from_proto(&event);
-        flare_storage_writer::infrastructure::mapping::proto::enrich_operation_event_from_ctx(
-            &mut stored,
-            ctx,
-        )
-        .expect("app header");
+        let stored = stored_plugin_state(&event, ctx);
         self.writer.process_event(ctx, &stored).await
     }
     async fn persistence_only_message(&self, _: &Ctx, _: Message, _: String) -> Result<()> {
@@ -164,12 +158,12 @@ impl PluginStateEventSink for InProcessOrchestrator {
         conversation_id: &str,
         event: PluginStateEvent,
     ) -> Result<()> {
-        self.0
-            .handle_event(
-                &verified_publisher_context(app_id),
-                plugin_state_event(conversation_id, event),
-            )
-            .await
+        // Boxed: the orchestrator's event future is too deep to lay out inline here.
+        Box::pin(self.0.handle_event(
+            &verified_publisher_context(app_id),
+            plugin_state_event(conversation_id, event),
+        ))
+        .await
     }
 }
 
@@ -467,8 +461,7 @@ async fn two_voters_publish_a_third_member_receives_and_offline_sync_converges()
     let synced: Vec<u64> = events
         .iter()
         .map(|event| {
-            let event = flare_storage_reader::infrastructure::mapping::proto::event_to_proto(event)
-                .expect("event");
+            let event = event.wire_event().expect("event");
             assert_eq!(event.r#type, EventType::EventMessagePluginState as i32);
             let Some(flare_proto::common::event::Payload::PluginState(state)) = event.payload
             else {
@@ -868,4 +861,32 @@ async fn the_lifecycle_outbox_and_platform_bindings_hold_on_postgres() {
         "a recall is never unconfirmed"
     );
     reset(&pool).await;
+}
+
+/// The writer's domain event for a fanned-out plugin-state event, as its consumer would store it:
+/// the app comes from the verified publisher context. Only plugin-state events reach this fake.
+fn stored_plugin_state(event: &Event, ctx: &Ctx) -> flare_storage_writer::domain::aggregate::Event {
+    use flare_storage_writer::domain::aggregate::{
+        Event as StoredEvent, EventPayload, EventType as StoredEventType, PluginStatePayload,
+    };
+    let Some(flare_proto::common::event::Payload::PluginState(state)) = &event.payload else {
+        panic!("only plugin-state events are published here");
+    };
+    StoredEvent {
+        app_id: ctx.app_id().expect("app header").to_string(),
+        conversation_id: event.conversation_id.clone(),
+        seq: event.conversation_seq,
+        r#type: StoredEventType::PluginState,
+        created_at_ms: (event.created_at > 0).then_some(event.created_at),
+        operator_id: ctx.user_id().unwrap_or_default().to_string(),
+        event_seq: None,
+        request_id: event.request_id.clone(),
+        payload: Some(EventPayload::PluginState(PluginStatePayload {
+            server_msg_id: state.server_msg_id.clone(),
+            plugin_id: state.plugin_id.clone(),
+            entity: state.entity.clone(),
+            version: state.version,
+            values_json: state.values_json.clone(),
+        })),
+    }
 }

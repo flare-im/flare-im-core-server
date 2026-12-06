@@ -21,8 +21,7 @@ use flare_im_server_runtime::mq::consumer::{
 use tracing::instrument;
 
 use super::acknowledge_after_dlq;
-use crate::application::PushRouterHandler;
-use crate::infrastructure::adapters::push_task_mq::PushServerMqPublisher;
+use crate::application::{DeadLetterHandler, PushRouterHandler};
 
 /// 按交接 Topic 的线格式解码一条记录：字节就是 protobuf `DeviceHandoff`，不套信封。
 pub fn decode_device_handoff_record(payload: &[u8]) -> Result<DeviceHandoff, FlareError> {
@@ -55,19 +54,19 @@ fn failure_action(error: &FlareError) -> FailureAction {
 pub struct PushHandoffHandler {
     /// 推送路由处理器（应用层）
     route_handler: Arc<PushRouterHandler>,
-    /// MQ 发布器（用于发送 DLQ）
-    publisher: Arc<PushServerMqPublisher>,
+    /// 死信用例（写 DLQ）
+    dead_letters: Arc<DeadLetterHandler>,
 }
 
 impl PushHandoffHandler {
     /// 创建新的设备交接消费者处理器
     pub fn new(
         route_handler: Arc<PushRouterHandler>,
-        publisher: Arc<PushServerMqPublisher>,
+        dead_letters: Arc<DeadLetterHandler>,
     ) -> Self {
         Self {
             route_handler,
-            publisher,
+            dead_letters,
         }
     }
 }
@@ -96,8 +95,8 @@ impl MessageHandler for PushHandoffHandler {
                     "Failed to deserialize DeviceHandoff, sending raw payload to DLQ"
                 );
                 return acknowledge_after_dlq(
-                    self.publisher
-                        .publish_dlq(ctx, message.context.key.as_deref(), message.payload.clone())
+                    self.dead_letters
+                        .dead_letter(ctx, message.context.key.as_deref(), message.payload.clone())
                         .await,
                 );
             }
@@ -130,8 +129,8 @@ impl MessageHandler for PushHandoffHandler {
                         "Failed to process DeviceHandoff, sending to DLQ"
                     );
                     acknowledge_after_dlq(
-                        self.publisher
-                            .publish_dlq(
+                        self.dead_letters
+                            .dead_letter(
                                 ctx,
                                 message.context.key.as_deref(),
                                 message.payload.clone(),

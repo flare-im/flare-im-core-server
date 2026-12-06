@@ -1,9 +1,9 @@
-//! `flare.capability.v1.CapabilityService` gRPC 实现（生产护栏：超时、限流、Staff 上下文、审计）。
+//! `flare.capability.v1.CapabilityService` gRPC 入口：核对签名身份与请求格式，交给应用层的分发与
+//! 插件管理用例。
 //!
 //! Registry workloads use control tickets. Plugin staff calls use verified management contexts.
 
 use std::sync::Arc;
-use std::sync::atomic::{AtomicU64, Ordering};
 
 use flare_grpc_proto::capability::capability_service_server::CapabilityService;
 use flare_grpc_proto::capability::plugin_invocation_admin_service_server::PluginInvocationAdminService;
@@ -14,119 +14,53 @@ use flare_grpc_proto::capability::{
 use flare_grpc_proto::capability::{PluginAdminAnswer, PluginAdminCall};
 use flare_grpc_proto::flare::gateway::v1::JsonValue;
 use flare_im_core_contracts::app::normalize_app_id;
-use flare_im_core_service_kit::audit_effects::durable::StaffAudit;
 use flare_im_core_service_kit::staff_context::{VerifiedStaff, require_staff};
 use flare_im_server_runtime::SignedContextVerifier;
 use tonic::{Request, Response, Status};
 
 use super::dispatch_origin::{require_user_binding, verify_dispatch_origin};
+use crate::application::commands::capability_dispatch::DispatchCapability;
 use crate::application::commands::dispatch_context;
 use crate::application::handlers::command::admin_dispatch::{
-    AdminCall, AdminEvidence, AdminIntent, AdminOutcome, AdminPluginRequest,
-    MAX_ADMIN_REQUEST_BYTES, admin_evidence_action, dispatch_admin,
+    AdminCall, AdminPluginRequest, MAX_ADMIN_REQUEST_BYTES,
 };
-use crate::application::handlers::command::capability_dispatch::dispatch_capability_command;
-use crate::application::handlers::command::plugin_route_book::PluginRouteBook;
-use crate::domain::aggregate::capability::CapabilityDispatchCommand;
-use crate::domain::ports::capability::CapabilityPolicyBackend;
-use crate::infrastructure::adapters::capability::{
-    CapabilityExtensionRegistry, DispatchRateLimiter,
+use crate::application::handlers::command::capability_dispatch::{
+    CapabilityDispatchHandler, DispatchFailure,
 };
-use crate::infrastructure::adapters::capability_runtime_config::CapabilityRuntimeConfig;
-use crate::infrastructure::postgres_write::capability_audit::PostgresCapabilityAuditLog;
+use crate::application::handlers::command::plugin_admin::PluginAdminHandler;
+use crate::application::handlers::command::plugin_registry::PluginRegistryHandler;
 use crate::interface::grpc::shared::grpc_context::capability_error_to_status;
 
-/// 可观测计数（后续可对接 Prometheus / OTel）。
-#[derive(Debug, Default)]
-pub struct CapabilityInvocationMetrics {
-    dispatch_ok: AtomicU64,
-    dispatch_err: AtomicU64,
-    dispatch_deadline: AtomicU64,
-    dispatch_rate_limited: AtomicU64,
-    policy_app_switch: AtomicU64,
-}
-
-impl CapabilityInvocationMetrics {
-    pub(crate) fn record_app_switch(&self) {
-        self.policy_app_switch.fetch_add(1, Ordering::Relaxed);
-    }
-
-    pub fn snapshot(&self) -> CapabilityMetricsSnapshot {
-        CapabilityMetricsSnapshot {
-            dispatch_ok: self.dispatch_ok.load(Ordering::Relaxed),
-            dispatch_err: self.dispatch_err.load(Ordering::Relaxed),
-            dispatch_deadline: self.dispatch_deadline.load(Ordering::Relaxed),
-            dispatch_rate_limited: self.dispatch_rate_limited.load(Ordering::Relaxed),
-            policy_app_switch: self.policy_app_switch.load(Ordering::Relaxed),
-        }
-    }
-}
-
-#[derive(Debug, Clone, Copy)]
-pub struct CapabilityMetricsSnapshot {
-    pub dispatch_ok: u64,
-    pub dispatch_err: u64,
-    pub dispatch_deadline: u64,
-    pub dispatch_rate_limited: u64,
-    pub policy_app_switch: u64,
-}
-
-/// Capability 控制面 gRPC：能力目录 / 策略 / Dispatch / 插件路由 / Hook 治理（`Administer`）。
+/// Capability 控制面 gRPC：Dispatch、插件管理调用与插件注册表（`Administer`）。
 pub struct CapabilityGrpcServer {
-    registry: CapabilityExtensionRegistry,
-    policy: Arc<dyn CapabilityPolicyBackend>,
-    runtime: Arc<CapabilityRuntimeConfig>,
-    pub(super) audit: Option<Arc<PostgresCapabilityAuditLog>>,
-    rate_limiter: Option<Arc<DispatchRateLimiter>>,
-    metrics: Arc<CapabilityInvocationMetrics>,
-    /// Hook 配置等治理命令（CQRS 写模型）；无 DB 时不挂载。
-    /// 远端插件调用的装配：授权快照、票据签名、卡片与共享状态。
-    plugin_routes: Arc<PluginRouteBook>,
+    dispatcher: Arc<CapabilityDispatchHandler>,
+    plugin_admin: Arc<PluginAdminHandler>,
     /// Dispatch requires cell-signed identity (any component key).
     dispatch_verifier: Option<SignedContextVerifier>,
     /// Staff management RPCs verify the Core management gateway's dedicated key.
     pub(super) staff_verifier: Option<SignedContextVerifier>,
     /// The plugin registry operations of `Administer`; without a database they are refused.
-    pub(super) plugin_registry: Option<Arc<super::plugin_registry::PluginRegistryApi>>,
+    pub(super) plugin_registry: Option<Arc<PluginRegistryHandler>>,
     /// Verifies the platform worker on those operations, the same assertion as the projection.
     pub(super) control_verifier:
         Option<flare_im_core_service_kit::control_auth::ControlTicketVerifier>,
 }
 
 impl CapabilityGrpcServer {
-    #[allow(clippy::too_many_arguments)]
     pub fn new(
-        registry: CapabilityExtensionRegistry,
-        policy: Arc<dyn CapabilityPolicyBackend>,
-        runtime: Arc<CapabilityRuntimeConfig>,
-        audit: Option<Arc<PostgresCapabilityAuditLog>>,
-        rate_limiter: Option<Arc<DispatchRateLimiter>>,
-        metrics: Arc<CapabilityInvocationMetrics>,
-        plugin_routes: Arc<PluginRouteBook>,
+        dispatcher: Arc<CapabilityDispatchHandler>,
+        plugin_admin: Arc<PluginAdminHandler>,
         dispatch_verifier: Option<SignedContextVerifier>,
         staff_verifier: Option<SignedContextVerifier>,
     ) -> Self {
         Self {
-            registry,
-            policy,
-            runtime,
-            audit,
-            rate_limiter,
-            metrics,
-            plugin_routes,
+            dispatcher,
+            plugin_admin,
             dispatch_verifier,
             staff_verifier,
             plugin_registry: None,
             control_verifier: None,
         }
-    }
-
-    pub(crate) fn management_metrics(&self) -> Arc<CapabilityInvocationMetrics> {
-        self.metrics.clone()
-    }
-
-    pub fn metrics(&self) -> CapabilityMetricsSnapshot {
-        self.metrics.snapshot()
     }
 
     async fn administer_plugin(
@@ -138,71 +72,12 @@ impl CapabilityGrpcServer {
         if call == AdminCall::Dispatch && staff.reason.is_none() {
             return Err(Status::permission_denied("signed audit reason required"));
         }
-        let trace = staff.trace_id.clone();
         let admin = plugin_admin_input(request, call)?;
-        // Audited like every other governance RPC: inside the Staff scope, the durable evidence
-        // (`plugin_admin`, `<pluginId>:<operation>`) is an intent written before the plugin is
-        // called (no evidence store, or a failed write: the plugin is not called) and the outcome
-        // after it (`*_succeeded`, `*_refused`, `*_unknown`); every attempt is also logged in
-        // capability_audit_log. Reads are audited too: an admin page may show personal data (a
-        // poll's voter list).
-        let plugin_id = admin.plugin_id.clone();
-        let operation = admin.operation.clone();
-        let effect = match call {
-            AdminCall::Query => "query",
-            AdminCall::Dispatch => "dispatch",
-        };
-        let evidence = StaffEffectEvidence {
-            audit: self.audit.as_deref(),
-            actor_id: &staff.actor_id,
-            plugin_id: &plugin_id,
-            operation: &operation,
-            request_id: &staff.request_id,
-            trace_id: trace.as_deref(),
-        };
-        let outcome = dispatch_admin(
-            &staff,
-            &self.plugin_routes,
-            call,
-            admin,
-            self.runtime.plugin_call_timeout,
-            &evidence,
-        )
-        .staff_audit(&staff.ctx, "flare-capability")
-        .await;
-        if let Some(audit) = &self.audit {
-            let detail = match &outcome {
-                Ok(result) => serde_json::json!({
-                    "pluginId": plugin_id,
-                    "call": effect,
-                    "requestId": result.request_id,
-                    "success": result.success,
-                    "errorCode": result.error_code,
-                    "auditTarget": result.audit_target,
-                    "reason": staff.reason,
-                }),
-                Err(error) => serde_json::json!({
-                    "pluginId": plugin_id,
-                    "call": effect,
-                    "requestId": staff.request_id,
-                    "success": false,
-                    "error": error.plugin_code().unwrap_or("CAPABILITY_ERROR"),
-                    "reason": staff.reason,
-                }),
-            };
-            audit
-                .record_policy_event(
-                    "plugin_admin",
-                    &staff.app_id,
-                    Some(staff.actor_id.as_str()),
-                    None,
-                    Some(operation.as_str()),
-                    detail,
-                    trace.as_deref(),
-                )
-                .await;
-        }
-        let result = outcome.map_err(capability_error_to_status)?;
+        let result = self
+            .plugin_admin
+            .call(&staff, call, admin)
+            .await
+            .map_err(capability_error_to_status)?;
         let utf8 = serde_json::to_vec(&result.data)
             .map_err(|_| Status::internal("plugin admin result encoding"))?;
         Ok(Response::new(PluginAdminAnswer {
@@ -231,27 +106,6 @@ impl CapabilityGrpcServer {
         )
         .ok_or_else(|| Status::invalid_argument("invalid plugin permission target"))?;
         require_staff(request, &verifier, &code)
-    }
-
-    pub fn runtime_config(&self) -> Arc<CapabilityRuntimeConfig> {
-        Arc::clone(&self.runtime)
-    }
-
-    /// 按应用与用户的每分钟限流；应用已通过规范写法检查。
-    fn admit_dispatch(&self, normalized_app_id: &str, user_id: Option<&str>) -> Result<(), Status> {
-        if let Some(ref lim) = self.rate_limiter {
-            // 限流键的应用就是已通过规范写法检查的应用（必然非空），不再有 "_" 占位（W14-D）。
-            let u = user_id.unwrap_or("_");
-            if !lim.check_and_record(normalized_app_id, u) {
-                self.metrics
-                    .dispatch_rate_limited
-                    .fetch_add(1, Ordering::Relaxed);
-                return Err(Status::resource_exhausted(
-                    "capability dispatch rate limit exceeded for this app and user (per minute)",
-                ));
-            }
-        }
-        Ok(())
     }
 }
 
@@ -320,34 +174,22 @@ fn require_canonical_dispatch_app_id(app_id: &str) -> Result<String, Status> {
     Ok(normalized)
 }
 
-fn dispatch_command(
-    r: DispatchCapabilityRequest,
-    normalized_app_id: String,
-) -> Result<CapabilityDispatchCommand, Status> {
-    let user_id = (!r.user_id.is_empty()).then_some(r.user_id.as_str());
-    let payload = if r.payload_json.trim().is_empty() {
-        serde_json::Value::Null
-    } else {
-        serde_json::from_str(&r.payload_json)
-            .map_err(|e| Status::invalid_argument(format!("payload_json: {e}")))?
-    };
-    Ok(CapabilityDispatchCommand {
-        capability_id: r.capability_id,
-        app_id: Some(normalized_app_id),
-        user_id: user_id.map(str::to_string),
-        conversation_id: if r.conversation_id.is_empty() {
-            None
-        } else {
-            Some(r.conversation_id)
-        },
-        payload: Some(payload),
-        request_id: if r.request_id.is_empty() {
-            None
-        } else {
-            Some(r.request_id)
-        },
-        message_id: (!r.message_id.is_empty()).then_some(r.message_id),
-    })
+fn dispatch_failure_status(failure: DispatchFailure) -> Status {
+    match failure {
+        DispatchFailure::PayloadTooLarge(max) => {
+            Status::invalid_argument(format!("payload_json exceeds max {max} bytes"))
+        }
+        DispatchFailure::InvalidPayload(error) => {
+            Status::invalid_argument(format!("payload_json: {error}"))
+        }
+        DispatchFailure::RateLimited => Status::resource_exhausted(
+            "capability dispatch rate limit exceeded for this app and user (per minute)",
+        ),
+        DispatchFailure::Deadline(timeout) => {
+            Status::deadline_exceeded(format!("capability dispatch exceeded timeout {timeout:?}"))
+        }
+        DispatchFailure::Capability(error) => capability_error_to_status(error),
+    }
 }
 
 impl CapabilityGrpcServer {
@@ -365,7 +207,7 @@ impl CapabilityGrpcServer {
         // Bind the body before policy lookup or plugin routing; normalization or
         // defaults must not turn a caller-supplied app/user into signed identity.
         require_user_binding(&origin, &r.app_id, &r.user_id, &r.request_id)?;
-        let normalized_app_id = require_canonical_dispatch_app_id(&r.app_id)?;
+        let app_id = require_canonical_dispatch_app_id(&r.app_id)?;
         let ctx = dispatch_context(origin);
 
         if r.capability_id.is_empty() {
@@ -374,70 +216,27 @@ impl CapabilityGrpcServer {
         if r.message_id.len() > 256 || r.message_id.chars().any(char::is_control) {
             return Err(Status::invalid_argument("invalid message_id"));
         }
-        // 规范写法检查已拒绝空应用，这里的应用必然非空，日志直接记它，不再有 "0" 兜底（W13-D）。
         tracing::trace!(
             capability_id = %r.capability_id,
-            app_id = %normalized_app_id,
+            app_id = %app_id,
             "capability.dispatch"
         );
-
-        let payload_raw = r.payload_json.as_str();
-        if payload_raw.len() > self.runtime.max_payload_json_bytes {
-            self.metrics.dispatch_err.fetch_add(1, Ordering::Relaxed);
-            return Err(Status::invalid_argument(format!(
-                "payload_json exceeds max {} bytes",
-                self.runtime.max_payload_json_bytes
-            )));
-        }
-
-        let user_id = if r.user_id.is_empty() {
-            None
-        } else {
-            Some(r.user_id.as_str())
-        };
-
-        self.admit_dispatch(&normalized_app_id, user_id)?;
-
-        let cmd = dispatch_command(r, normalized_app_id)?;
-
-        let dispatch_routes = self.registry.dispatch_routes().await;
-        let fut = dispatch_capability_command(
-            &ctx,
-            &dispatch_routes,
-            &self.plugin_routes,
-            &self.policy,
-            self.runtime.plugin_call_timeout,
-            &cmd,
-        );
-        let out = match tokio::time::timeout(self.runtime.dispatch_timeout, fut).await {
-            Ok(Ok(v)) => v,
-            Ok(Err(e)) => {
-                self.metrics.dispatch_err.fetch_add(1, Ordering::Relaxed);
-                let kind = match &e {
-                    crate::domain::aggregate::capability::CapabilityError::Timeout(_) => "timeout",
-                    crate::domain::aggregate::capability::CapabilityError::System(_) => "system",
-                    crate::domain::aggregate::capability::CapabilityError::Flare(_) => {
-                        "infrastructure"
-                    }
-                    _ => "refused",
-                };
-                if kind != "refused" {
-                    tracing::warn!(kind, "capability dispatch failed");
-                }
-                return Err(capability_error_to_status(e));
-            }
-            Err(_) => {
-                self.metrics
-                    .dispatch_deadline
-                    .fetch_add(1, Ordering::Relaxed);
-                return Err(Status::deadline_exceeded(format!(
-                    "capability dispatch exceeded timeout {:?}",
-                    self.runtime.dispatch_timeout
-                )));
-            }
-        };
-
-        self.metrics.dispatch_ok.fetch_add(1, Ordering::Relaxed);
+        let out = self
+            .dispatcher
+            .dispatch(
+                &ctx,
+                DispatchCapability {
+                    capability_id: r.capability_id,
+                    app_id,
+                    user_id: (!r.user_id.is_empty()).then_some(r.user_id),
+                    conversation_id: (!r.conversation_id.is_empty()).then_some(r.conversation_id),
+                    request_id: (!r.request_id.is_empty()).then_some(r.request_id),
+                    message_id: (!r.message_id.is_empty()).then_some(r.message_id),
+                    payload_json: r.payload_json,
+                },
+            )
+            .await
+            .map_err(dispatch_failure_status)?;
         let result_json = serde_json::to_string(&out.data).unwrap_or_else(|_| "{}".into());
         let result = ProtoDispatchResult {
             request_id: out.request_id,
@@ -479,86 +278,6 @@ impl CapabilityService for CapabilityGrpcServer {
             return self.administer_registry(request, spec).await;
         }
         Err(Status::unimplemented("unknown registry operation"))
-    }
-}
-
-/// [`AdminEvidence`] on the durable audit outbox (`record_staff_effect`, inside the Staff scope);
-/// the intent also keeps the stated reason and the audited target in `capability_audit_log`, in
-/// the same transaction. Without an audit store no admin call reaches a plugin.
-struct StaffEffectEvidence<'a> {
-    audit: Option<&'a PostgresCapabilityAuditLog>,
-    actor_id: &'a str,
-    plugin_id: &'a str,
-    operation: &'a str,
-    request_id: &'a str,
-    trace_id: Option<&'a str>,
-}
-
-#[async_trait::async_trait]
-impl AdminEvidence for StaffEffectEvidence<'_> {
-    async fn intent(
-        &self,
-        app_id: &str,
-        aggregate_id: &str,
-        call: AdminCall,
-        intent: AdminIntent<'_>,
-    ) -> std::result::Result<(), String> {
-        let audit = self
-            .audit
-            .ok_or_else(|| "plugin admin audit store is not configured".to_owned())?;
-        let action = admin_evidence_action(call, None);
-        let detail = serde_json::json!({
-            "pluginId": self.plugin_id,
-            "call": action,
-            "requestId": self.request_id,
-            "reason": intent.reason,
-            "auditTarget": intent.audit_target,
-        });
-        audit
-            .record_staff_intent(
-                app_id,
-                "plugin_admin",
-                aggregate_id,
-                action,
-                self.actor_id,
-                self.operation,
-                detail,
-                self.trace_id,
-            )
-            .await
-            .map_err(|error| error.to_string())
-    }
-
-    async fn outcome(
-        &self,
-        app_id: &str,
-        aggregate_id: &str,
-        call: AdminCall,
-        outcome: AdminOutcome,
-    ) -> std::result::Result<(), String> {
-        self.record(
-            app_id,
-            aggregate_id,
-            admin_evidence_action(call, Some(outcome)),
-        )
-        .await
-    }
-}
-
-impl StaffEffectEvidence<'_> {
-    async fn record(
-        &self,
-        app_id: &str,
-        aggregate_id: &str,
-        action: &'static str,
-    ) -> std::result::Result<(), String> {
-        let audit = self
-            .audit
-            .ok_or_else(|| "plugin admin audit store is not configured".to_owned())?;
-        audit
-            .record_staff_effect(app_id, "plugin_admin", aggregate_id, action)
-            .await
-            .map_err(|error| error.to_string())
     }
 }
 

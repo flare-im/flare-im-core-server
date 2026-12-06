@@ -1,4 +1,4 @@
-use std::{sync::Arc, time::Duration};
+use std::sync::Arc;
 
 use flare_grpc_proto::auth_revoke::RevokeIdentitySessionsRequest;
 use flare_grpc_proto::control::{
@@ -24,8 +24,10 @@ use tonic::{Request, Response, Status};
 use crate::{
     application::commands::application_tokens::{
         ApplicationTokens, ExchangeApplicationToken, IssuedApplicationTokens,
+        RecordSessionRevocation,
     },
-    domain::ports::application_tokens::{ApplicationTokenStore, Revocation, VerificationKey},
+    application::handlers::command::application_token_material::ApplicationTokenMaterialHandler,
+    domain::ports::application_tokens::{Revocation, VerificationKey, VerificationKeyError},
 };
 
 pub const SERVICE: &str = "flare.control.v1.ApplicationTokenService";
@@ -95,7 +97,7 @@ fn issued(value: IssuedApplicationTokens) -> IssuedApplicationToken {
 
 #[derive(Clone)]
 pub struct ApplicationTokenMaterial {
-    pub store: Arc<dyn ApplicationTokenStore>,
+    pub material: Arc<ApplicationTokenMaterialHandler>,
     pub verifier: Option<ControlTicketVerifier>,
     pub identity_verifier: Option<flare_im_server_runtime::SignedContextVerifier>,
     pub trusted_integrations:
@@ -115,17 +117,6 @@ impl ApplicationTokenMaterial {
         }
         Ok(())
     }
-
-    async fn wait_for_version(&self, after: u64) -> Result<u64, Status> {
-        let heartbeat = tokio::time::Instant::now() + Duration::from_secs(15);
-        loop {
-            let version = self.store.current_version().await.into_grpc()?;
-            if version != after || tokio::time::Instant::now() >= heartbeat {
-                return Ok(version);
-            }
-            tokio::time::sleep(Duration::from_secs(1)).await;
-        }
-    }
 }
 
 #[tonic::async_trait]
@@ -135,7 +126,7 @@ impl ApplicationTokenMaterialService for ApplicationTokenMaterial {
         request: Request<ApplicationTokenSnapshotRequest>,
     ) -> Result<Response<ApplicationTokenSnapshot>, Status> {
         self.authorize(&request, APPLICATION_TOKEN_SNAPSHOT)?;
-        let material = self.store.material().await.into_grpc()?;
+        let material = self.material.material().await.into_grpc()?;
         Ok(Response::new(ApplicationTokenSnapshot {
             version: material.version,
             keys: material
@@ -163,12 +154,12 @@ impl ApplicationTokenMaterialService for ApplicationTokenMaterial {
         request: Request<GatewayCredentialWatchRequest>,
     ) -> Result<Response<GatewayCredentialVersion>, Status> {
         self.authorize(&request, APPLICATION_TOKEN_WATCH)?;
-        let version = tokio::time::timeout(
-            Duration::from_secs(18),
-            self.wait_for_version(request.into_inner().after_version),
-        )
-        .await
-        .map_err(|_| Status::unavailable("application token Watch timed out"))??;
+        let version = self
+            .material
+            .watch(request.into_inner().after_version)
+            .await
+            .into_grpc()?
+            .ok_or_else(|| Status::unavailable("application token Watch timed out"))?;
         Ok(Response::new(GatewayCredentialVersion { version }))
     }
 }
@@ -212,16 +203,19 @@ impl ApplicationTokenProjectionService for ApplicationTokenMaterial {
                 "invalid token audience or purpose",
             ));
         }
-        let public_key: [u8; 32] = input
-            .ed25519_public_key
-            .try_into()
-            .map_err(|_| Status::invalid_argument("invalid Ed25519 verification key"))?;
-        let key = ed25519_dalek::VerifyingKey::from_bytes(&public_key)
-            .map_err(|_| Status::invalid_argument("invalid Ed25519 verification key"))?;
-        if key.is_weak() {
-            return Err(Status::invalid_argument("weak Ed25519 verification key"));
-        }
-        self.store
+        let public_key =
+            VerificationKey::ed25519_public_key(input.ed25519_public_key).map_err(|error| {
+                match error {
+                    VerificationKeyError::Invalid => {
+                        Status::invalid_argument("invalid Ed25519 verification key")
+                    }
+                    VerificationKeyError::Weak => {
+                        Status::invalid_argument("weak Ed25519 verification key")
+                    }
+                }
+            })?;
+        let version = self
+            .material
             .register_key(&VerificationKey {
                 app_id: input.app_id,
                 issuer: input.issuer,
@@ -238,7 +232,7 @@ impl ApplicationTokenProjectionService for ApplicationTokenMaterial {
                     Status::from(error)
                 }
             })?;
-        self.projection_ack().await
+        Ok(projection_ack(version))
     }
 
     async fn retire_verification_key(
@@ -249,11 +243,12 @@ impl ApplicationTokenProjectionService for ApplicationTokenMaterial {
         let input = request.into_inner();
         actor.require_app(&input.app_id)?;
         validate_key_ref(&input.issuer, &input.key_id)?;
-        self.store
+        let version = self
+            .material
             .retire_key(&input.app_id, &input.issuer, &input.key_id)
             .await
             .into_grpc()?;
-        self.projection_ack().await
+        Ok(projection_ack(version))
     }
 
     async fn record_session_revocation(
@@ -278,16 +273,17 @@ impl ApplicationTokenProjectionService for ApplicationTokenMaterial {
             claims,
             input,
         )?;
-        self.store
-            .record_session_revocation(
-                &claims.app_id,
-                &input.user_id,
-                &input.session_ids,
-                input.cutoff_ms,
-            )
+        let version = self
+            .material
+            .record_session_revocation(&RecordSessionRevocation {
+                app_id: claims.app_id.clone(),
+                user_id: input.user_id.clone(),
+                session_ids: input.session_ids.clone(),
+                cutoff_ms: input.cutoff_ms,
+            })
             .await
             .into_grpc()?;
-        self.projection_ack().await
+        Ok(projection_ack(version))
     }
 }
 
@@ -304,13 +300,13 @@ impl ApplicationTokenMaterial {
             operation,
         )
     }
+}
 
-    async fn projection_ack(&self) -> Result<Response<ProjectionAck>, Status> {
-        Ok(Response::new(ProjectionAck {
-            accepted: true,
-            current_version: self.store.current_version().await.into_grpc()?,
-        }))
-    }
+fn projection_ack(current_version: u64) -> Response<ProjectionAck> {
+    Response::new(ProjectionAck {
+        accepted: true,
+        current_version,
+    })
 }
 
 fn validate_key_ref(issuer: &str, key_id: &str) -> Result<(), Status> {

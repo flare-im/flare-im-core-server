@@ -27,6 +27,16 @@ impl OnlineServiceClient {
         }
     }
 
+    /// 测试用：按地址懒连接，不在构造时建连。
+    #[cfg(test)]
+    pub fn lazy(endpoint: &str) -> Self {
+        Self::from_channel(
+            tonic::transport::Endpoint::from_shared(endpoint.to_string())
+                .expect("valid endpoint")
+                .connect_lazy(),
+        )
+    }
+
     #[instrument(skip(self, ctx), fields(
         request_id = %ctx.request_id(),
         trace_id = %ctx.trace_id(),

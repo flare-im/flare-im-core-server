@@ -16,6 +16,21 @@ pub struct CreateConversationCommand {
     pub visibility: ConversationVisibility,
     /// 落库：单聊由领域强制清空；非单聊写入 conversations.channel_id
     pub channel_id: String,
+    /// 调用方指定的会话 ID（wire `attributes["conversation_id"]`）：存在则取回或按它新建。
+    pub conversation_id: Option<String>,
+    /// 业务键（只有受信业务集成能带）：会话 ID 由它推导，与 `conversation_id` 互斥。
+    pub external_key: Option<String>,
+}
+
+/// 确保会话存在命令（会话确保事件）：幂等按给定 ID 建私有会话，初始成员只给 user id。
+#[derive(Debug, Clone)]
+pub struct EnsureConversationCommand {
+    pub conversation_id: String,
+    pub conversation_type: ConversationType,
+    pub business_type: String,
+    pub participant_ids: Vec<String>,
+    /// 非单聊时与消息 channel_id 一致；单聊为空。
+    pub channel_id: String,
 }
 
 /// 更新会话命令

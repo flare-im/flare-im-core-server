@@ -39,6 +39,14 @@ pub struct ExchangeApplicationToken {
     pub secret: String,
 }
 
+/// A session revocation of one user, as the signed identity context reported it.
+pub struct RecordSessionRevocation {
+    pub app_id: String,
+    pub user_id: String,
+    pub session_ids: Vec<String>,
+    pub cutoff_ms: i64,
+}
+
 pub struct IssuedApplicationTokens {
     pub session: ApplicationSession,
     pub token: String,

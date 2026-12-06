@@ -13,14 +13,19 @@
 //! **本文件里 grep 任何具体插件名，应当零命中。**
 
 use std::sync::Arc;
+use std::sync::atomic::{AtomicU64, Ordering};
 use std::time::Duration;
 
 use flare_im_server_runtime_base::context::Ctx;
 
+use crate::application::commands::capability_dispatch::DispatchCapability;
 use crate::domain::aggregate::capability::{
-    CapabilityDispatchCommand, CapabilityDispatchResult, Result, require_dispatch_app,
+    CapabilityDispatchCommand, CapabilityDispatchResult, CapabilityError, Result,
+    require_dispatch_app,
 };
-use crate::domain::ports::capability::{CapabilityDispatchRoute, CapabilityPolicyBackend};
+use crate::domain::ports::capability::{
+    CapabilityDispatchRoute, CapabilityPolicyBackend, DispatchAdmission, DispatchRouteSource,
+};
 
 use crate::application::handlers::command::plugin_route_book::PluginRouteBook;
 
@@ -59,6 +64,163 @@ pub async fn dispatch_capability_command(
     }
 
     super::remote_dispatch::dispatch_remote(ctx, req, plugin_routes, policy, plugin_timeout).await
+}
+
+/// 可观测计数（后续可对接 Prometheus / OTel）。
+#[derive(Debug, Default)]
+pub struct CapabilityInvocationMetrics {
+    dispatch_ok: AtomicU64,
+    dispatch_err: AtomicU64,
+    dispatch_deadline: AtomicU64,
+    dispatch_rate_limited: AtomicU64,
+    policy_app_switch: AtomicU64,
+}
+
+impl CapabilityInvocationMetrics {
+    pub(crate) fn record_app_switch(&self) {
+        self.policy_app_switch.fetch_add(1, Ordering::Relaxed);
+    }
+
+    pub fn snapshot(&self) -> CapabilityMetricsSnapshot {
+        CapabilityMetricsSnapshot {
+            dispatch_ok: self.dispatch_ok.load(Ordering::Relaxed),
+            dispatch_err: self.dispatch_err.load(Ordering::Relaxed),
+            dispatch_deadline: self.dispatch_deadline.load(Ordering::Relaxed),
+            dispatch_rate_limited: self.dispatch_rate_limited.load(Ordering::Relaxed),
+            policy_app_switch: self.policy_app_switch.load(Ordering::Relaxed),
+        }
+    }
+}
+
+#[derive(Debug, Clone, Copy)]
+pub struct CapabilityMetricsSnapshot {
+    pub dispatch_ok: u64,
+    pub dispatch_err: u64,
+    pub dispatch_deadline: u64,
+    pub dispatch_rate_limited: u64,
+    pub policy_app_switch: u64,
+}
+
+/// `Dispatch` 的护栏（`services.capability.runtime`）。
+#[derive(Debug, Clone, Copy)]
+pub struct DispatchLimits {
+    pub max_payload_json_bytes: usize,
+    pub dispatch_timeout: Duration,
+    pub plugin_call_timeout: Duration,
+}
+
+/// 分发没有走到能力本身的原因，以及能力给出的错误。
+#[derive(Debug)]
+pub enum DispatchFailure {
+    /// 载荷超过上限（字节）。
+    PayloadTooLarge(usize),
+    InvalidPayload(String),
+    RateLimited,
+    /// 端到端超时。
+    Deadline(Duration),
+    Capability(CapabilityError),
+}
+
+/// `CapabilityService.Dispatch`：准入（大小、按应用与用户的每分钟频率）、解析载荷、在时限内分发。
+pub struct CapabilityDispatchHandler {
+    routes: Arc<dyn DispatchRouteSource>,
+    plugin_routes: Arc<PluginRouteBook>,
+    policy: Arc<dyn CapabilityPolicyBackend>,
+    admission: Option<Arc<dyn DispatchAdmission>>,
+    limits: DispatchLimits,
+    metrics: Arc<CapabilityInvocationMetrics>,
+}
+
+impl CapabilityDispatchHandler {
+    pub fn new(
+        routes: Arc<dyn DispatchRouteSource>,
+        plugin_routes: Arc<PluginRouteBook>,
+        policy: Arc<dyn CapabilityPolicyBackend>,
+        admission: Option<Arc<dyn DispatchAdmission>>,
+        limits: DispatchLimits,
+        metrics: Arc<CapabilityInvocationMetrics>,
+    ) -> Self {
+        Self {
+            routes,
+            plugin_routes,
+            policy,
+            admission,
+            limits,
+            metrics,
+        }
+    }
+
+    pub async fn dispatch(
+        &self,
+        ctx: &Ctx,
+        command: DispatchCapability,
+    ) -> std::result::Result<CapabilityDispatchResult, DispatchFailure> {
+        if command.payload_json.len() > self.limits.max_payload_json_bytes {
+            self.metrics.dispatch_err.fetch_add(1, Ordering::Relaxed);
+            return Err(DispatchFailure::PayloadTooLarge(
+                self.limits.max_payload_json_bytes,
+            ));
+        }
+        if let Some(admission) = &self.admission {
+            // 限流键的应用就是已通过规范写法检查的应用（必然非空）。
+            let user = command.user_id.as_deref().unwrap_or("_");
+            if !admission.admit(&command.app_id, user) {
+                self.metrics
+                    .dispatch_rate_limited
+                    .fetch_add(1, Ordering::Relaxed);
+                return Err(DispatchFailure::RateLimited);
+            }
+        }
+        let payload = if command.payload_json.trim().is_empty() {
+            serde_json::Value::Null
+        } else {
+            serde_json::from_str(&command.payload_json)
+                .map_err(|e| DispatchFailure::InvalidPayload(e.to_string()))?
+        };
+        let command = CapabilityDispatchCommand {
+            capability_id: command.capability_id,
+            app_id: Some(command.app_id),
+            user_id: command.user_id,
+            conversation_id: command.conversation_id,
+            payload: Some(payload),
+            request_id: command.request_id,
+            message_id: command.message_id,
+        };
+        let routes = self.routes.dispatch_routes().await;
+        let dispatch = dispatch_capability_command(
+            ctx,
+            &routes,
+            &self.plugin_routes,
+            &self.policy,
+            self.limits.plugin_call_timeout,
+            &command,
+        );
+        match tokio::time::timeout(self.limits.dispatch_timeout, dispatch).await {
+            Ok(Ok(result)) => {
+                self.metrics.dispatch_ok.fetch_add(1, Ordering::Relaxed);
+                Ok(result)
+            }
+            Ok(Err(error)) => {
+                self.metrics.dispatch_err.fetch_add(1, Ordering::Relaxed);
+                let kind = match &error {
+                    CapabilityError::Timeout(_) => "timeout",
+                    CapabilityError::System(_) => "system",
+                    CapabilityError::Flare(_) => "infrastructure",
+                    _ => "refused",
+                };
+                if kind != "refused" {
+                    tracing::warn!(kind, "capability dispatch failed");
+                }
+                Err(DispatchFailure::Capability(error))
+            }
+            Err(_) => {
+                self.metrics
+                    .dispatch_deadline
+                    .fetch_add(1, Ordering::Relaxed);
+                Err(DispatchFailure::Deadline(self.limits.dispatch_timeout))
+            }
+        }
+    }
 }
 
 #[cfg(test)]

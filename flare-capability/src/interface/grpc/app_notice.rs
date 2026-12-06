@@ -17,28 +17,19 @@ use flare_im_server_runtime::grpc::middleware::signed_context::{
 use tonic::metadata::MetadataMap;
 use tonic::{Request, Response, Status};
 
-use crate::application::commands::publish_app_notice;
-use crate::domain::aggregate::{NoticeDenied, NoticePublishers};
-use crate::domain::ports::app_notice::AppNotices;
+use crate::application::commands::app_notice::PublishAppNotice;
+use crate::application::handlers::command::app_notice::{AppNoticeHandler, NoticeFailure};
+use crate::domain::aggregate::NoticeDenied;
 
 #[derive(Clone)]
 pub struct AppNoticeGrpcServer {
-    notices: Option<Arc<dyn AppNotices>>,
-    publishers: Arc<NoticePublishers>,
+    notices: Arc<AppNoticeHandler>,
     verifier: Option<SignedContextVerifier>,
 }
 
 impl AppNoticeGrpcServer {
-    pub fn new(
-        notices: Option<Arc<dyn AppNotices>>,
-        publishers: NoticePublishers,
-        verifier: Option<SignedContextVerifier>,
-    ) -> Self {
-        Self {
-            notices,
-            publishers: Arc::new(publishers),
-            verifier,
-        }
+    pub fn new(notices: Arc<AppNoticeHandler>, verifier: Option<SignedContextVerifier>) -> Self {
+        Self { notices, verifier }
     }
 }
 
@@ -67,7 +58,14 @@ fn signed_service(
     Ok((claims.actor_id.clone(), claims.app_id.clone()))
 }
 
-fn denied(reason: NoticeDenied) -> Status {
+fn status(failure: NoticeFailure) -> Status {
+    let reason = match failure {
+        NoticeFailure::ChannelMissing => {
+            return Status::unavailable("app notice channel not configured");
+        }
+        NoticeFailure::Unavailable(error) => return Status::unavailable(error.to_string()),
+        NoticeFailure::Denied(reason) => reason,
+    };
     match reason {
         NoticeDenied::InvalidTopic | NoticeDenied::InvalidVersion => {
             Status::invalid_argument(reason.to_string())
@@ -85,22 +83,17 @@ impl AppNoticeService for AppNoticeGrpcServer {
         request: Request<PublishAppNoticeRequest>,
     ) -> Result<Response<PublishAppNoticeResponse>, Status> {
         let (service, app) = signed_service(request.metadata(), self.verifier.as_ref())?;
-        let notices = self
-            .notices
-            .as_deref()
-            .ok_or_else(|| Status::unavailable("app notice channel not configured"))?;
         let body = request.into_inner();
-        let outcome = publish_app_notice(
-            notices,
-            &self.publishers,
-            &service,
-            &app,
-            &body.topic,
-            body.version,
-        )
-        .await
-        .map_err(denied)?
-        .map_err(|error| Status::unavailable(error.to_string()))?;
+        let outcome = self
+            .notices
+            .publish(&PublishAppNotice {
+                service,
+                app_id: app,
+                topic: body.topic,
+                version: body.version,
+            })
+            .await
+            .map_err(status)?;
         Ok(Response::new(PublishAppNoticeResponse {
             accepted: outcome.accepted,
             current_version: outcome.current_version,
@@ -111,7 +104,8 @@ impl AppNoticeService for AppNoticeGrpcServer {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::domain::aggregate::NoticeOutcome;
+    use crate::domain::aggregate::{NoticeOutcome, NoticePublishers};
+    use crate::domain::ports::app_notice::AppNotices;
     use ed25519_dalek::SigningKey;
     use ed25519_dalek::pkcs8::{EncodePrivateKey, EncodePublicKey};
     use flare_im_server_runtime::{SignedContextIdentity, SignedContextSigner};
@@ -196,8 +190,10 @@ mod tests {
         let (signer, verifier) = keys(seed);
         let recorded = Arc::new(Recorded::default());
         let server = AppNoticeGrpcServer::new(
-            Some(recorded.clone() as Arc<dyn AppNotices>),
-            NoticePublishers::parse("flare-im-bridge=im.,*").unwrap(),
+            Arc::new(AppNoticeHandler::new(
+                Some(recorded.clone() as Arc<dyn AppNotices>),
+                NoticePublishers::parse("flare-im-bridge=im.,*").unwrap(),
+            )),
             Some(verifier),
         );
         (recorded, server, signer)

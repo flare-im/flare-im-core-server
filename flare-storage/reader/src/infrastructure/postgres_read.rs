@@ -23,7 +23,7 @@ use crate::infrastructure::adapters::message_cache_redis::RedisMessageCache;
 use crate::infrastructure::mapping::DbResultExt;
 use crate::infrastructure::mapping::event_stream_row::proto_event_from_events_row;
 use crate::infrastructure::mapping::proto::{
-    event_from_proto, event_type_to_proto_i32, message_from_proto, message_to_proto,
+    event_from_proto, message_from_proto, message_to_proto,
 };
 use crate::infrastructure::postgres_read::base::PostgresBaseStorage;
 use crate::infrastructure::postgres_read::plugin_card_bindings::PostgresPluginCardBindings;
@@ -83,7 +83,7 @@ fn redact_deleted_edit_events(events: &mut [ProtoEvent], hidden_message_ids: &Ha
 /// `OPERATION_TYPE_*` 是 2026-03（`c1a0804`）之前的 Writer 写的串，小写名是更早的写法，存量行仍按原义读。
 pub fn event_type_from_operation_type(operation_type: &str) -> EventType {
     if let Some(proto) = flare_proto::common::EventType::from_str_name(operation_type) {
-        return crate::infrastructure::mapping::proto::event_type_from_proto_i32(proto as i32);
+        return EventType::from_wire(proto as i32);
     }
     match operation_type {
         "OPERATION_TYPE_RECALL" | "recall" => EventType::MessageRecall,
