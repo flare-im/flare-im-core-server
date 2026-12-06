@@ -20,11 +20,11 @@ use crate::domain::ports::connection_event_publisher::NoopConnectionEventPublish
 use crate::domain::ports::push_binding::BindingRevocationSink;
 use crate::infrastructure::adapters::GrpcPushProxyClient;
 use crate::infrastructure::adapters::app_kick_fence::PgAppKickFence;
+use crate::infrastructure::adapters::session_revocation_projection::GrpcSessionRevocationProjection;
 use crate::infrastructure::adapters::session_redis::{
     RedisConversationRepository, RedisGatewaySweepRepository, RedisPresencePublisher,
     RedisPresenceWatcher, RedisSubscriptionRepository,
 };
-use crate::infrastructure::adapters::session_revocation_projection::GrpcSessionRevocationProjection;
 use crate::interface::grpc::OnlineHandler;
 use flare_im_core_service_kit::app_runtime::AppRuntimeCache;
 use flare_im_server_runtime::SignedContextVerifier;
@@ -138,13 +138,8 @@ pub async fn initialize(
             .with_binding_revocations(binding_revocations),
     );
 
-    let user_handler = user_handler(
-        online_config,
-        consul,
-        user_domain_service.clone(),
-        &app_runtime,
-    )
-    .await?;
+    let user_handler =
+        user_handler(online_config, consul, user_domain_service.clone(), &app_runtime).await?;
     let presence_watcher_handler =
         Arc::new(OnlinePresenceWatcherHandler::new(presence_watcher.clone()));
 
@@ -384,10 +379,7 @@ fn load_rpc_verifiers(
     Option<flare_im_core_service_kit::control_auth::ControlTicketVerifier>,
     Option<SignedContextVerifier>,
 )> {
-    let control_verifier =
-        flare_im_core_service_kit::control_auth::ControlTicketVerifier::from_config(
-            &service.control_issuers,
-        )?;
+    let control_verifier = flare_im_core_service_kit::control_auth::ControlTicketVerifier::from_config(&service.control_issuers)?;
     if control_verifier.is_none() {
         tracing::warn!("control ticket issuers are missing; scheduler requests fail closed");
     }
@@ -419,10 +411,10 @@ fn load_rpc_verifiers(
 use flare_grpc_proto::signaling::online::online_admin_service_server::OnlineAdminService;
 use flare_grpc_proto::signaling::online::online_service_server::OnlineService;
 use flare_grpc_proto::signaling::online::*;
+use flare_grpc_proto::signaling::online::online_user_service_server::OnlineUserService;
 use tokio_stream::wrappers::ReceiverStream;
 use tonic::{Request, Response, Status};
 
-use flare_grpc_proto::signaling::online::online_user_service_server::OnlineUserService;
 #[tonic::async_trait]
 impl OnlineService for WiredOnlineHandler {
     async fn login(
@@ -567,10 +559,7 @@ impl flare_grpc_proto::auth_revoke::auth_revocation_service_server::AuthRevocati
     async fn revoke_identity_sessions(
         &self,
         request: Request<flare_grpc_proto::auth_revoke::RevokeIdentitySessionsRequest>,
-    ) -> std::result::Result<
-        Response<flare_grpc_proto::auth_revoke::RevokeIdentitySessionsResponse>,
-        Status,
-    > {
+    ) -> std::result::Result<Response<flare_grpc_proto::auth_revoke::RevokeIdentitySessionsResponse>, Status> {
         self.handle_revoke_identity_sessions(request).await
     }
 }
@@ -588,30 +577,20 @@ fn redis_session_settings(
 
 #[tonic::async_trait]
 impl OnlineUserService for WiredOnlineHandler {
-    async fn get_presence(
-        &self,
-        request: Request<GetUserPresenceRequest>,
-    ) -> std::result::Result<Response<GetUserPresenceResponse>, Status> {
+    async fn get_presence(&self, request: Request<GetUserPresenceRequest>) -> std::result::Result<Response<GetUserPresenceResponse>, Status> {
         self.handle_get_user_presence(request).await
     }
 
-    async fn list_devices(
-        &self,
-        request: Request<ListUserDevicesRequest>,
-    ) -> std::result::Result<Response<ListUserDevicesResponse>, Status> {
+    async fn list_devices(&self, request: Request<ListUserDevicesRequest>) -> std::result::Result<Response<ListUserDevicesResponse>, Status> {
         self.handle_list_user_devices(request).await
     }
 
-    async fn get_device(
-        &self,
-        request: Request<UserDeviceRequest>,
-    ) -> std::result::Result<Response<GetDeviceResponse>, Status> {
+    async fn get_device(&self, request: Request<UserDeviceRequest>) -> std::result::Result<Response<GetDeviceResponse>, Status> {
         let (_, claims) = self.verified_identity(&request)?;
         self.handle_get_device(request.map(|input| GetDeviceRequest {
             user_id: claims.actor_id,
             device_id: input.device_id,
-        }))
-        .await
+        })).await
     }
 
     async fn batch_get_presence(
@@ -628,28 +607,20 @@ impl OnlineUserService for WiredOnlineHandler {
         self.handle_watch_user_presence(request).await
     }
 
-    async fn kick_device(
-        &self,
-        request: Request<UserKickDeviceRequest>,
-    ) -> std::result::Result<Response<KickDeviceResponse>, Status> {
+    async fn kick_device(&self, request: Request<UserKickDeviceRequest>) -> std::result::Result<Response<KickDeviceResponse>, Status> {
         let (_, claims) = self.verified_identity(&request)?;
         self.handle_self_kick_device(request.map(|input| KickDeviceRequest {
             user_id: claims.actor_id,
             device_id: input.device_id,
             reason: input.reason,
-        }))
-        .await
+        })).await
     }
 
-    async fn logout(
-        &self,
-        request: Request<UserLogoutRequest>,
-    ) -> std::result::Result<Response<LogoutResponse>, Status> {
+    async fn logout(&self, request: Request<UserLogoutRequest>) -> std::result::Result<Response<LogoutResponse>, Status> {
         let (_, claims) = self.verified_identity(&request)?;
         self.handle_logout(request.map(|input| LogoutRequest {
             user_id: claims.actor_id,
             conversation_id: input.conversation_id,
-        }))
-        .await
+        })).await
     }
 }

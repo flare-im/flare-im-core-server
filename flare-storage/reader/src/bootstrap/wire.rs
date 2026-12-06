@@ -129,16 +129,9 @@ pub async fn initialize(
                 "invalid Cell public key set for storage reader: {error}"
             ))
         })?;
-    let head_verifier = cell_keys
-        .clone()
-        .map(flare_im_server_runtime::SignedContextVerifier::from_key_set);
-    let staff_verifier = management_rpc_verifier(
-        cell_keys.unwrap_or_else(flare_im_server_runtime::auth::KeySet::empty),
-    );
-    let admin_context = management_rpc_layer(
-        "flare.storage.v1.StorageAdminService",
-        staff_verifier.clone(),
-    )?;
+    let head_verifier = cell_keys.clone().map(flare_im_server_runtime::SignedContextVerifier::from_key_set);
+    let staff_verifier = management_rpc_verifier(cell_keys.unwrap_or_else(flare_im_server_runtime::auth::KeySet::empty));
+    let admin_context = management_rpc_layer("flare.storage.v1.StorageAdminService", staff_verifier.clone())?;
     // 会话头读（seq floor、同步、业务集成受理时读 max_seq）只认验过签的上下文。
     let trusted_integrations =
         flare_im_core_service_kit::trusted_integration::TrustedIntegrationPrincipals::from_list(

@@ -3,8 +3,8 @@ use flare_im_core_contracts::service_names::CONVERSATION;
 use flare_im_server_runtime::error::AnyhowContext;
 use flare_im_server_runtime_config::Registry;
 use flare_im_server_runtime_lifecycle::ServiceRuntime;
-use tower::Layer;
 use tracing::info;
+use tower::Layer;
 
 use self::config::{ConversationConfig, ConversationSection};
 

@@ -150,10 +150,10 @@ pub async fn initialize(
     // 12–13. 认证器与长连接服务器
     let long_connection_server = build_authenticated_server(
         &access_config,
+        token_validator,
         app_runtime,
         &metrics,
         &connection_manager,
-        token_validator,
         connection_handler,
         delivery.push_handle_slot,
     )
@@ -604,10 +604,10 @@ fn build_connection_handler_app(
 #[allow(clippy::too_many_arguments)]
 async fn build_authenticated_server(
     access_config: &Arc<SignalingGatewayConfig>,
+    token_validator: Arc<dyn TokenValidator>,
     app_runtime: flare_im_core_service_kit::app_runtime::AppRuntimeCache,
     metrics: &Arc<AccessGatewayMetrics>,
     connection_manager: &Arc<ConnectionRegistry>,
-    token_validator: Arc<dyn TokenValidator>,
     connection_handler: Arc<crate::interface::consumer::link::LongConnectionHandler>,
     push_handle_slot: PushHandleSlot,
 ) -> Result<Arc<Mutex<Option<flare_im_transport::server::builder::flare::FlareServer>>>> {
@@ -619,8 +619,7 @@ async fn build_authenticated_server(
             access_config.service.default_app_id.clone(),
             app_runtime,
             access_config.service.app_policy,
-        )
-        .with_metrics(metrics.clone()),
+        ).with_metrics(metrics.clone()),
     );
 
     // 13. 长连接服务器
