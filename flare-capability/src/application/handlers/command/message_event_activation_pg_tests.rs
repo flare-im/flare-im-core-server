@@ -9,9 +9,9 @@ async fn event_activation_survives_renewals_and_advances_on_new_body_grants_and_
     let mut connection = sqlx::PgConnection::connect(&url).await.unwrap();
     let mut tx = connection.begin().await.unwrap();
     let schema = format!("plugin_event_{}", uuid::Uuid::new_v4().simple());
-    sqlx::raw_sql(&format!(
+    sqlx::raw_sql(sqlx::AssertSqlSafe(format!(
         "CREATE SCHEMA {schema}; SET LOCAL search_path={schema},pg_temp;"
-    ))
+    )))
     .execute(&mut *tx)
     .await
     .unwrap();
@@ -30,7 +30,7 @@ async fn event_activation_survives_renewals_and_advances_on_new_body_grants_and_
     let activation = schema_sql
         .find("ALTER TABLE plugin_app_states ADD COLUMN IF NOT EXISTS event_active_since_ms")
         .expect("event activation DDL in initial/schema.sql");
-    sqlx::raw_sql(&schema_sql[activation..])
+    sqlx::raw_sql(sqlx::AssertSqlSafe(&schema_sql[activation..]))
         .execute(&mut *tx)
         .await
         .unwrap();

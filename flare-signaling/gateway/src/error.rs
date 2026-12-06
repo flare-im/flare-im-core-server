@@ -29,7 +29,7 @@ pub fn server_error_to_core(error: ServerFlareError) -> TransportError {
                 reason,
                 details,
                 params,
-                timestamp,
+                timestamp: timestamp.timestamp_millis(),
             }
         }
         ServerFlareError::System(message) => TransportError::System(message),

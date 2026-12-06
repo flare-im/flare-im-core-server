@@ -284,7 +284,7 @@ impl ConversationAdminRepository for PostgresConversationAdminRepository {
             LIMIT $3
             "#
         );
-        let query = sqlx::query(&sql)
+        let query = sqlx::query(sqlx::AssertSqlSafe(sql.as_str()))
             .bind(app_id)
             .bind(include_deleted)
             .bind(limit + 1);
@@ -353,7 +353,7 @@ impl ConversationAdminRepository for PostgresConversationAdminRepository {
             WHERE app_id = $1 AND conversation_id = $2
             "#
         );
-        let row = sqlx::query(&sql)
+        let row = sqlx::query(sqlx::AssertSqlSafe(sql.as_str()))
             .bind(app_id)
             .bind(conversation_id)
             .fetch_optional(&*self.pool)
@@ -429,7 +429,7 @@ impl ConversationAdminRepository for PostgresConversationAdminRepository {
             LIMIT $3
             "#
         );
-        let query = sqlx::query(&sql)
+        let query = sqlx::query(sqlx::AssertSqlSafe(sql.as_str()))
             .bind(app_id)
             .bind(conversation_id)
             .bind(i64::from(limit) + 1);
@@ -482,7 +482,7 @@ async fn admin_count_participants(
     pool: &PgPool,
     app_id: &str,
     conversation_id: &str,
-    active_filter: &str,
+    active_filter: &'static str,
 ) -> Result<i64> {
     let sql = format!(
         r#"
@@ -492,7 +492,7 @@ async fn admin_count_participants(
           {active_filter}
         "#
     );
-    sqlx::query_scalar::<_, i64>(&sql)
+    sqlx::query_scalar::<_, i64>(sqlx::AssertSqlSafe(sql.as_str()))
         .bind(app_id)
         .bind(conversation_id)
         .fetch_one(pool)

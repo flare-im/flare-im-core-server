@@ -96,7 +96,7 @@ serde_json = "1.0"
 toml = "0.9"
 
 # 数据库
-sqlx = { version = "0.8", features = ["runtime-tokio-rustls", "postgres", "chrono"] }
+sqlx = { version = "0.9.1", features = ["runtime-tokio", "tls-rustls-ring-webpki", "postgres", "chrono"] }
 redis = { version = "0.32", features = ["tokio-comp", "connection-manager"] }
 deadpool-redis = "0.18"
 
@@ -169,7 +169,7 @@ flare-grpc-proto = { version = "2.4.0", path = "../flare-im-protocol-grpc" }
 prometheus = "0.14"
 
 # 时间和时区
-chrono-tz = "0.9"
+jiff = { version = "0.2.46", default-features = false, features = ["std", "tzdb-bundle-always"] }
 
 # URL 处理
 url = "2.5"

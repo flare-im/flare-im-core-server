@@ -109,7 +109,7 @@ async fn owned_command_fixture(identity: bool) {
     .unwrap();
     let admin = PgPool::connect(&url).await.unwrap();
     let name = format!("flare_online_audit_test_{}", uuid::Uuid::new_v4().simple());
-    sqlx::query(&format!("CREATE DATABASE {name}"))
+    sqlx::query(sqlx::AssertSqlSafe(format!("CREATE DATABASE {name}")))
         .execute(&admin)
         .await
         .unwrap();
@@ -128,10 +128,12 @@ async fn owned_command_fixture(identity: bool) {
     })
     .await;
     pool.close().await;
-    sqlx::query(&format!("DROP DATABASE {name} WITH (FORCE)"))
-        .execute(&admin)
-        .await
-        .unwrap();
+    sqlx::query(sqlx::AssertSqlSafe(format!(
+        "DROP DATABASE {name} WITH (FORCE)"
+    )))
+    .execute(&admin)
+    .await
+    .unwrap();
     admin.close().await;
     drop(owned);
     if let Err(error) = result {
@@ -157,7 +159,7 @@ async fn create_tables(pool: &PgPool) {
     ] {
         let from = schema.find(start).unwrap();
         let to = from + schema[from..].find(end).unwrap();
-        sqlx::raw_sql(&schema[from..to])
+        sqlx::raw_sql(sqlx::AssertSqlSafe(&schema[from..to]))
             .execute(pool)
             .await
             .unwrap();

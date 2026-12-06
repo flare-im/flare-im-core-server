@@ -17,10 +17,10 @@ impl NotificationSettingsReadRepository for PostgresConversationRepository {
         user_id: &str,
     ) -> Result<Option<UserNotificationSettings>> {
         let app_id = required_app(ctx)?;
-        let row = sqlx::query(&format!(
+        let row = sqlx::query(sqlx::AssertSqlSafe(format!(
             "SELECT {SETTINGS_COLUMNS} FROM user_notification_settings \
              WHERE app_id = $1 AND user_id = $2"
-        ))
+        )))
         .bind(app_id)
         .bind(user_id)
         .fetch_optional(&*self.pool)
@@ -44,10 +44,10 @@ impl NotificationSettingsReadRepository for PostgresConversationRepository {
         if user_ids.is_empty() {
             return Ok(Vec::new());
         }
-        let rows = sqlx::query(&format!(
+        let rows = sqlx::query(sqlx::AssertSqlSafe(format!(
             "SELECT user_id, {SETTINGS_COLUMNS} FROM user_notification_settings \
              WHERE app_id = $1 AND user_id = ANY($2)"
-        ))
+        )))
         .bind(app_id)
         .bind(user_ids)
         .fetch_all(&*self.pool)

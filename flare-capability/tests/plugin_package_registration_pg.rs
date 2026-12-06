@@ -22,7 +22,9 @@ async fn registration_receipt_and_audit_share_the_version_transaction() {
             move |connection, _| {
                 let statement = format!("SET search_path TO {schema}");
                 Box::pin(async move {
-                    sqlx::query(&statement).execute(connection).await?;
+                    sqlx::query(sqlx::AssertSqlSafe(statement.as_str()))
+                        .execute(connection)
+                        .await?;
                     Ok(())
                 })
             }
@@ -30,7 +32,7 @@ async fn registration_receipt_and_audit_share_the_version_transaction() {
         .connect(&url)
         .await
         .unwrap();
-    sqlx::query(&format!("CREATE SCHEMA {schema}"))
+    sqlx::query(sqlx::AssertSqlSafe(format!("CREATE SCHEMA {schema}")))
         .execute(&pool)
         .await
         .unwrap();
@@ -140,7 +142,7 @@ async fn registration_receipt_and_audit_share_the_version_transaction() {
         .await
         .unwrap();
     assert_eq!(audited, 1);
-    sqlx::query(&format!("DROP SCHEMA {schema} CASCADE"))
+    sqlx::query(sqlx::AssertSqlSafe(format!("DROP SCHEMA {schema} CASCADE")))
         .execute(&pool)
         .await
         .unwrap();

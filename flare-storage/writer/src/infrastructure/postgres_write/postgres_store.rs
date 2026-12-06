@@ -125,7 +125,7 @@ impl MessageWriteLedgerRepository for PostgresMessageStore {
                 "#
             );
 
-            let result = sqlx::query(&sql)
+            let result = sqlx::query(sqlx::AssertSqlSafe(sql.as_str()))
                 .bind(app_id)
                 .bind(message_id)
                 .bind(stage.as_str())

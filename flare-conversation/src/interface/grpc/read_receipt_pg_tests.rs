@@ -96,7 +96,7 @@ fn indexes(baseline: &str, table: &str) -> String {
 async fn isolated_schema(url: &str) -> (PgPool, PgPool, String) {
     let admin = PgPool::connect(url).await.expect("connect test database");
     let schema = format!("conv_receipts_{}", uuid::Uuid::new_v4().simple());
-    sqlx::query(&format!("CREATE SCHEMA {schema}"))
+    sqlx::query(sqlx::AssertSqlSafe(format!("CREATE SCHEMA {schema}")))
         .execute(&admin)
         .await
         .unwrap();
@@ -106,7 +106,7 @@ async fn isolated_schema(url: &str) -> (PgPool, PgPool, String) {
         .after_connect(move |conn, _| {
             let schema = search_path.clone();
             Box::pin(async move {
-                sqlx::query(&format!("SET search_path TO {schema}"))
+                sqlx::query(sqlx::AssertSqlSafe(format!("SET search_path TO {schema}")))
                     .execute(conn)
                     .await?;
                 Ok(())
@@ -127,13 +127,16 @@ async fn isolated_schema(url: &str) -> (PgPool, PgPool, String) {
         create_table(&baseline, "user_notification_settings"),
     ]
     .join("\n");
-    sqlx::raw_sql(&ddl).execute(&pool).await.unwrap();
+    sqlx::raw_sql(sqlx::AssertSqlSafe(ddl.as_str()))
+        .execute(&pool)
+        .await
+        .unwrap();
     (admin, pool, schema)
 }
 
 async fn drop_schema(admin: PgPool, pool: PgPool, schema: &str) {
     pool.close().await;
-    sqlx::query(&format!("DROP SCHEMA {schema} CASCADE"))
+    sqlx::query(sqlx::AssertSqlSafe(format!("DROP SCHEMA {schema} CASCADE")))
         .execute(&admin)
         .await
         .unwrap();

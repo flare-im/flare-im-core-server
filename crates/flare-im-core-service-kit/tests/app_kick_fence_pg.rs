@@ -23,7 +23,7 @@ async fn late_command_and_projection_are_conditionally_fenced() {
         .await
         .unwrap();
     let name = format!("flare_kick_{}", uuid::Uuid::new_v4().simple());
-    sqlx::query(&format!("CREATE DATABASE {name}"))
+    sqlx::query(sqlx::AssertSqlSafe(format!("CREATE DATABASE {name}")))
         .execute(&admin)
         .await
         .unwrap();
@@ -69,10 +69,12 @@ async fn late_command_and_projection_are_conditionally_fenced() {
     pool.close().await;
     // Only this fresh nonce database belongs to the test. PostgreSQL may still be
     // processing a just-closed client; FORCE here cannot affect another scope.
-    sqlx::query(&format!("DROP DATABASE {name} WITH (FORCE)"))
-        .execute(&admin)
-        .await
-        .unwrap();
+    sqlx::query(sqlx::AssertSqlSafe(format!(
+        "DROP DATABASE {name} WITH (FORCE)"
+    )))
+    .execute(&admin)
+    .await
+    .unwrap();
     admin.close().await;
     if let Err(error) = result {
         std::panic::resume_unwind(error.into_panic());

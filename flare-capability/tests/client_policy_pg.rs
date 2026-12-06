@@ -395,7 +395,9 @@ async fn exercise(pool: &PgPool, redis_url: &str) -> anyhow::Result<()> {
             .or_else(|| SCHEMA.find(&format!("CREATE TABLE IF NOT EXISTS {name} (")))
             .expect("canonical read model table");
         let end = SCHEMA[start..].find("\n);").expect("complete table block") + start + 3;
-        sqlx::raw_sql(&SCHEMA[start..end]).execute(pool).await?;
+        sqlx::raw_sql(sqlx::AssertSqlSafe(&SCHEMA[start..end]))
+            .execute(pool)
+            .await?;
     }
     // app_client_policy and app_notice_outbox, as the initial model defines them.
     let from = SCHEMA
@@ -405,7 +407,9 @@ async fn exercise(pool: &PgPool, redis_url: &str) -> anyhow::Result<()> {
         .find("CREATE TABLE core_initial_schema (")
         .expect("end of client policy tables")
         + from;
-    sqlx::raw_sql(&SCHEMA[from..to]).execute(pool).await?;
+    sqlx::raw_sql(sqlx::AssertSqlSafe(&SCHEMA[from..to]))
+        .execute(pool)
+        .await?;
     let (_server, worker) = start(pool).await?;
     idempotence(pool, &worker).await?;
     atomicity(pool, &worker).await?;
@@ -431,7 +435,7 @@ async fn client_policy_projection_on_owned_pg_and_redis() {
         .await
         .expect("owned admin");
     let name = format!("flare_client_policy_{}", uuid::Uuid::new_v4().simple());
-    sqlx::query(&format!("CREATE DATABASE {name}"))
+    sqlx::query(sqlx::AssertSqlSafe(format!("CREATE DATABASE {name}")))
         .execute(&admin)
         .await
         .expect("create own nonce DB");
@@ -444,10 +448,12 @@ async fn client_policy_projection_on_owned_pg_and_redis() {
         .catch_unwind()
         .await;
     pool.close().await;
-    sqlx::query(&format!("DROP DATABASE {name} WITH (FORCE)"))
-        .execute(&admin)
-        .await
-        .expect("drop own nonce DB");
+    sqlx::query(sqlx::AssertSqlSafe(format!(
+        "DROP DATABASE {name} WITH (FORCE)"
+    )))
+    .execute(&admin)
+    .await
+    .expect("drop own nonce DB");
     admin.close().await;
     match result {
         Ok(Ok(())) => {}

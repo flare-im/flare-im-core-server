@@ -42,10 +42,13 @@ pub async fn lock_tables(connection: &mut PgConnection) -> Result<()> {
     let tables:Vec<String>=sqlx::query_scalar("SELECT quote_ident(n.nspname)||'.'||quote_ident(c.relname) FROM pg_class c JOIN pg_namespace n ON n.oid=c.relnamespace WHERE n.nspname='public' AND c.relkind IN ('r','p') AND NOT EXISTS(SELECT 1 FROM pg_depend d WHERE d.classid='pg_class'::regclass AND d.objid=c.oid AND d.deptype='e') ORDER BY c.relname")
         .fetch_all(&mut *connection).await.map_err(|_|FlareError::system("Core initial table inventory unavailable"))?;
     for table in tables {
-        sqlx::raw_sql(&format!("LOCK TABLE {table} IN SHARE ROW EXCLUSIVE MODE"))
-            .execute(&mut *connection)
-            .await
-            .map_err(|_| FlareError::system("Core initial tables are busy"))?;
+        // The inventory quotes both parts of every identifier with quote_ident.
+        sqlx::raw_sql(sqlx::AssertSqlSafe(format!(
+            "LOCK TABLE {table} IN SHARE ROW EXCLUSIVE MODE"
+        )))
+        .execute(&mut *connection)
+        .await
+        .map_err(|_| FlareError::system("Core initial tables are busy"))?;
     }
     Ok(())
 }

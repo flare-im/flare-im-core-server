@@ -230,7 +230,7 @@ impl PostgresMetadataStore {
             .map_err(|e| db_error(e, "failed to begin orphaned media claim"))?;
         // 先拿行锁。进行中的引用插入持有该行的 FOR KEY SHARE（create_reference 显式加锁，
         // 外键检查也会加），这里会等它提交；之后开始的插入则等本次认领结束。
-        let row = sqlx::query_as::<_, MediaAssetRow>(&format!(
+        let row = sqlx::query_as::<_, MediaAssetRow>(sqlx::AssertSqlSafe(format!(
             "SELECT {MEDIA_ASSET_COLUMNS} FROM media_assets
              WHERE app_id = $1 AND file_id = $2
                AND reference_count = 0
@@ -238,7 +238,7 @@ impl PostgresMetadataStore {
                AND grace_expires_at IS NOT NULL
                AND grace_expires_at <= $3
              FOR UPDATE"
-        ))
+        )))
         .bind(app_id)
         .bind(file_id)
         .bind(before)
@@ -384,7 +384,7 @@ impl MediaMetadataStore for PostgresMetadataStore {
         let sql = format!(
             "SELECT {MEDIA_ASSET_COLUMNS} FROM media_assets WHERE app_id=$1 AND file_id>$2 AND starts_with(metadata->>'storage_path',$3) ORDER BY file_id LIMIT $4"
         );
-        sqlx::query_as::<_, MediaAssetRow>(&sql)
+        sqlx::query_as::<_, MediaAssetRow>(sqlx::AssertSqlSafe(sql.as_str()))
             .bind(app)
             .bind(after)
             .bind(prefix)

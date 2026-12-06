@@ -25,7 +25,7 @@ pub fn ensure(condition: bool, message: &str) -> Result<()> {
 pub async fn initialize(connection: &mut PgConnection) -> Result<bool> {
     initialize_sql(connection, SQL).await
 }
-async fn initialize_sql(connection: &mut PgConnection, sql: &str) -> Result<bool> {
+async fn initialize_sql(connection: &mut PgConnection, sql: impl sqlx::SqlSafeStr) -> Result<bool> {
     let mut tx = connection
         .begin()
         .await
@@ -119,9 +119,12 @@ mod tests {
             .await
             .unwrap();
         assert!(
-            initialize_sql(&mut owner, &format!("{SQL}\nSELECT 1/0;"))
-                .await
-                .is_err()
+            initialize_sql(
+                &mut owner,
+                sqlx::AssertSqlSafe(format!("{SQL}\nSELECT 1/0;"))
+            )
+            .await
+            .is_err()
         );
         assert!(
             sqlx::query_scalar::<_, bool>("SELECT to_regclass('public.messages') IS NULL")
@@ -143,10 +146,12 @@ mod tests {
             "plugin_entity_lifecycle_outbox",
         ] {
             assert_eq!(
-                sqlx::query_scalar::<_, i64>(&format!("SELECT count(*) FROM public.{table}"))
-                    .fetch_one(&mut runtime)
-                    .await
-                    .unwrap(),
+                sqlx::query_scalar::<_, i64>(sqlx::AssertSqlSafe(format!(
+                    "SELECT count(*) FROM public.{table}"
+                )))
+                .fetch_one(&mut runtime)
+                .await
+                .unwrap(),
                 0
             );
         }

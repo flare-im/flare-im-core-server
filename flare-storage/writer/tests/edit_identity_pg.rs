@@ -16,7 +16,7 @@ async fn edits_only_touch_the_authorized_server_identity() {
         std::env::var("FLARE_CORE_STORAGE_TEST_DATABASE_URL").expect("owned test database URL");
     let admin = PgPool::connect(&url).await.unwrap();
     let schema = format!("edit_identity_{}", uuid::Uuid::new_v4().simple());
-    sqlx::query(&format!("CREATE SCHEMA {schema}"))
+    sqlx::query(sqlx::AssertSqlSafe(format!("CREATE SCHEMA {schema}")))
         .execute(&admin)
         .await
         .unwrap();
@@ -27,7 +27,7 @@ async fn edits_only_touch_the_authorized_server_identity() {
     let run = pool.clone();
     let result = tokio::spawn(async move { check(run).await }).await;
     pool.close().await;
-    sqlx::query(&format!("DROP SCHEMA {schema} CASCADE"))
+    sqlx::query(sqlx::AssertSqlSafe(format!("DROP SCHEMA {schema} CASCADE")))
         .execute(&admin)
         .await
         .unwrap();

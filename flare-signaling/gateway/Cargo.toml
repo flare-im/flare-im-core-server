@@ -42,6 +42,6 @@ base64 = { workspace = true }
 sha2 = { workspace = true }
 
 [dev-dependencies]
-ed25519-dalek = { version = "2", features = ["pkcs8", "pem"] }
+ed25519-dalek = { version = "3.0.0", features = ["pkcs8", "pem"] }
 
 [lints.rust]

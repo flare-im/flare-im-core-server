@@ -102,7 +102,7 @@ impl NotificationSettingsWriteRepository for PostgresConversationRepository {
                 "#
             )
         };
-        let mut query = sqlx::query(&sql)
+        let mut query = sqlx::query(sqlx::AssertSqlSafe(sql.as_str()))
             .bind(app_id)
             .bind(user_id)
             .bind(replace_quiet)

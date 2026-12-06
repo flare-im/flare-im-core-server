@@ -187,7 +187,7 @@ pub(super) async fn query_messages_by_seq(
             floor = floor,
             seq_order = seq_order,
         );
-        sqlx::query(&sql)
+        sqlx::query(sqlx::AssertSqlSafe(sql.as_str()))
             .bind(&app_id)
             .bind(conversation_id)
             .bind(after_seq)
@@ -198,7 +198,7 @@ pub(super) async fn query_messages_by_seq(
             .await
     } else {
         let sql = shared_messages_by_seq_sql(seq_order);
-        sqlx::query(&sql)
+        sqlx::query(sqlx::AssertSqlSafe(sql.as_str()))
             .bind(&app_id)
             .bind(conversation_id)
             .bind(after_seq)
@@ -270,7 +270,7 @@ pub(super) async fn query_conversations_message_windows(
         )
     };
     let uid = user_id.unwrap_or_default();
-    let rows = sqlx::query(&sql)
+    let rows = sqlx::query(sqlx::AssertSqlSafe(sql.as_str()))
         .bind(&app_id)
         .bind(&ids)
         .bind(&after_seqs)

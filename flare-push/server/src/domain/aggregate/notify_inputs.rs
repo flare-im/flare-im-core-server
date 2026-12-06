@@ -2,13 +2,12 @@
 //!
 //! 规则 crate 不依赖协议（要单独编进 wasm），两边的对应关系只在这里写一次。
 
-use chrono::{Offset, TimeZone, Utc};
-use chrono_tz::Tz;
 use flare_im_core_contracts::domain::push_task::{AlertClass, NotificationPreview};
 use flare_im_notify_rules::{
     AlertClass as RulesAlertClass, ConversationKind, Decision, MinuteOfWeek, PreviewMode,
 };
 use flare_proto::common::ConversationType;
+use jiff::{Timestamp, tz::TimeZoneDatabase};
 
 /// 协议的提示等级换成规则的等级。未指定按不提示处理：路由在这之前已经挡掉了不提示的载荷。
 pub fn rules_alert_class(class: AlertClass) -> RulesAlertClass {
@@ -56,14 +55,13 @@ pub fn local_minute_of_week(time_zone: &str, now_ms: i64) -> MinuteOfWeek {
 
 /// 这个时区在 `now_ms` 时的 UTC 偏移（分钟）。
 fn utc_offset_minutes(time_zone: &str, now_ms: i64) -> i32 {
-    let Ok(zone) = time_zone.trim().parse::<Tz>() else {
+    let Ok(zone) = TimeZoneDatabase::bundled().get(time_zone.trim()) else {
         return 0;
     };
-    let Some(utc) = Utc.timestamp_millis_opt(now_ms).single() else {
+    let Ok(timestamp) = Timestamp::from_millisecond(now_ms) else {
         return 0;
     };
-    let offset = zone.offset_from_utc_datetime(&utc.naive_utc());
-    offset.fix().local_minus_utc() / 60
+    zone.to_offset(timestamp).seconds() / 60
 }
 
 /// 规则的预览换成离线任务里的协议取值。

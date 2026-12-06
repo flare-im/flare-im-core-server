@@ -89,7 +89,7 @@ where
         .await
         .expect("owned-test PG connection");
     let name = format!("flare_core_audit_test_{}", uuid::Uuid::new_v4().simple());
-    sqlx::query(&format!("CREATE DATABASE {name}"))
+    sqlx::query(sqlx::AssertSqlSafe(format!("CREATE DATABASE {name}")))
         .execute(&admin)
         .await
         .unwrap();
@@ -117,7 +117,7 @@ where
         ] {
             let from = schema.find(start).unwrap();
             let to = from + schema[from..].find(end).unwrap();
-            sqlx::raw_sql(&schema[from..to])
+            sqlx::raw_sql(sqlx::AssertSqlSafe(&schema[from..to]))
                 .execute(&*run)
                 .await
                 .unwrap();
@@ -130,10 +130,12 @@ where
     })
     .await;
     pool.close().await;
-    sqlx::query(&format!("DROP DATABASE {name} WITH (FORCE)"))
-        .execute(&admin)
-        .await
-        .unwrap();
+    sqlx::query(sqlx::AssertSqlSafe(format!(
+        "DROP DATABASE {name} WITH (FORCE)"
+    )))
+    .execute(&admin)
+    .await
+    .unwrap();
     admin.close().await;
     if let Err(error) = outcome {
         std::panic::resume_unwind(error.into_panic());
@@ -155,7 +157,7 @@ async fn facts(pool: &PgPool) -> Vec<String> {
         "capability_app_switches",
         "core_audit_outbox",
     ] {
-        rows.push(sqlx::query_scalar(&format!("SELECT COALESCE(jsonb_agg(to_jsonb(t) ORDER BY to_jsonb(t)::text),'[]'::jsonb)::text FROM {table} t")).fetch_one(pool).await.unwrap());
+        rows.push(sqlx::query_scalar(sqlx::AssertSqlSafe(format!("SELECT COALESCE(jsonb_agg(to_jsonb(t) ORDER BY to_jsonb(t)::text),'[]'::jsonb)::text FROM {table} t"))).fetch_one(pool).await.unwrap());
     }
     rows
 }

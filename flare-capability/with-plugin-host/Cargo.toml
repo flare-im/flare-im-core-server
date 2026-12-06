@@ -33,7 +33,7 @@ tonic = "0.14"
 
 [dev-dependencies]
 flare-grpc-proto = { version = "2.4.0", path = "../../../flare-im-protocol-grpc" }
-ed25519-dalek = { version = "2", features = ["pkcs8", "pem"] }
+ed25519-dalek = { version = "3.0.0", features = ["pkcs8", "pem"] }
 tokio-stream = { version = "0.1", features = ["net"] }
 
 [workspace]

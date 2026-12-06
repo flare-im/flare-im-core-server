@@ -106,10 +106,10 @@ async fn registration_detail(
     digest: &str,
     created: bool,
 ) -> RegistryResult<PluginVersionDetail> {
-    let row = sqlx::query(&format!(
+    let row = sqlx::query(sqlx::AssertSqlSafe(format!(
         "SELECT {VERSION_COLUMNS},manifest_json,key_id,signature,readme,changelog
          FROM plugin_versions WHERE manifest_digest=$1 AND NOT development",
-    ))
+    )))
     .bind(digest)
     .fetch_one(&mut *tx)
     .await

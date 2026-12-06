@@ -144,9 +144,9 @@ async fn seed_message(
     .unwrap();
     seed_event(pool, app, conversation, seq, 1, ms).await;
     for table in ["pinned_messages", "marked_messages"] {
-        sqlx::query(&format!(
+        sqlx::query(sqlx::AssertSqlSafe(format!(
             "INSERT INTO {table} (app_id, message_id, conversation_id) VALUES ($1, $2, $3)"
-        ))
+        )))
         .bind(app)
         .bind(id)
         .bind(conversation)
@@ -200,9 +200,9 @@ async fn ids(
     app: &str,
     conversation: &str,
 ) -> Vec<String> {
-    sqlx::query_scalar(&format!(
+    sqlx::query_scalar(sqlx::AssertSqlSafe(format!(
         "SELECT {column} FROM {table} WHERE app_id = $1 AND conversation_id = $2 ORDER BY 1"
-    ))
+    )))
     .bind(app)
     .bind(conversation)
     .fetch_all(pool)
@@ -237,7 +237,7 @@ async fn unread(pool: &PgPool, app: &str, conversation: &str) -> Vec<(String, i3
 async fn isolated_schema(url: &str) -> (PgPool, PgPool, String) {
     let admin = PgPool::connect(url).await.expect("connect test database");
     let schema = format!("conv_purge_epoch_{}", uuid::Uuid::new_v4().simple());
-    sqlx::query(&format!("CREATE SCHEMA {schema}"))
+    sqlx::query(sqlx::AssertSqlSafe(format!("CREATE SCHEMA {schema}")))
         .execute(&admin)
         .await
         .unwrap();
@@ -247,7 +247,7 @@ async fn isolated_schema(url: &str) -> (PgPool, PgPool, String) {
         .after_connect(move |conn, _| {
             let schema = search_path.clone();
             Box::pin(async move {
-                sqlx::query(&format!("SET search_path TO {schema}"))
+                sqlx::query(sqlx::AssertSqlSafe(format!("SET search_path TO {schema}")))
                     .execute(conn)
                     .await?;
                 Ok(())
@@ -297,7 +297,7 @@ async fn isolated_schema(url: &str) -> (PgPool, PgPool, String) {
 
 async fn drop_schema(admin: PgPool, pool: PgPool, schema: &str) {
     pool.close().await;
-    sqlx::query(&format!("DROP SCHEMA {schema} CASCADE"))
+    sqlx::query(sqlx::AssertSqlSafe(format!("DROP SCHEMA {schema} CASCADE")))
         .execute(&admin)
         .await
         .unwrap();

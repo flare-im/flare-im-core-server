@@ -85,7 +85,7 @@ fn create_table(baseline: &str, table: &str) -> String {
 async fn isolated_schema(url: &str) -> (PgPool, PgPool, String) {
     let admin = PgPool::connect(url).await.expect("connect test database");
     let schema = format!("conv_event_app_{}", uuid::Uuid::new_v4().simple());
-    sqlx::query(&format!("CREATE SCHEMA {schema}"))
+    sqlx::query(sqlx::AssertSqlSafe(format!("CREATE SCHEMA {schema}")))
         .execute(&admin)
         .await
         .unwrap();
@@ -95,7 +95,7 @@ async fn isolated_schema(url: &str) -> (PgPool, PgPool, String) {
         .after_connect(move |conn, _| {
             let schema = search_path.clone();
             Box::pin(async move {
-                sqlx::query(&format!("SET search_path TO {schema}"))
+                sqlx::query(sqlx::AssertSqlSafe(format!("SET search_path TO {schema}")))
                     .execute(conn)
                     .await?;
                 Ok(())
@@ -111,13 +111,16 @@ async fn isolated_schema(url: &str) -> (PgPool, PgPool, String) {
         create_table(&baseline, "conversation_participants"),
     ]
     .join("\n");
-    sqlx::raw_sql(&ddl).execute(&pool).await.unwrap();
+    sqlx::raw_sql(sqlx::AssertSqlSafe(ddl.as_str()))
+        .execute(&pool)
+        .await
+        .unwrap();
     (admin, pool, schema)
 }
 
 async fn drop_schema(admin: PgPool, pool: PgPool, schema: &str) {
     pool.close().await;
-    sqlx::query(&format!("DROP SCHEMA {schema} CASCADE"))
+    sqlx::query(sqlx::AssertSqlSafe(format!("DROP SCHEMA {schema} CASCADE")))
         .execute(&admin)
         .await
         .unwrap();
@@ -483,7 +486,10 @@ async fn backfill_raises_last_message_seq_per_app_and_is_idempotent() {
     seed_messages(&pool, APP_B, "PURGED-B", ALICE, &[3, 4]).await;
 
     let script = backfill_script();
-    let first = sqlx::raw_sql(&script).execute(&pool).await.unwrap();
+    let first = sqlx::raw_sql(sqlx::AssertSqlSafe(script.as_str()))
+        .execute(&pool)
+        .await
+        .unwrap();
     assert_eq!(
         first.rows_affected(),
         2,
@@ -513,7 +519,10 @@ async fn backfill_raises_last_message_seq_per_app_and_is_idempotent() {
         members(&[(ALICE, 0, 0), (BOB, 0, 0)])
     );
 
-    let second = sqlx::raw_sql(&script).execute(&pool).await.unwrap();
+    let second = sqlx::raw_sql(sqlx::AssertSqlSafe(script.as_str()))
+        .execute(&pool)
+        .await
+        .unwrap();
     assert_eq!(second.rows_affected(), 0, "rerun changes nothing");
     assert_eq!(seq(APP_B, CID).await, Some(7));
 

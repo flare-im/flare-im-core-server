@@ -89,7 +89,7 @@ fn read(conversation_id: &str, seq: u64, message_ids: &[&str]) -> Event {
     )
 }
 
-async fn count(pool: &PgPool, sql: &str, binds: &[&str]) -> i64 {
+async fn count(pool: &PgPool, sql: &'static str, binds: &[&str]) -> i64 {
     let mut query = sqlx::query_scalar::<_, i64>(sql);
     for bind in binds {
         query = query.bind(*bind);

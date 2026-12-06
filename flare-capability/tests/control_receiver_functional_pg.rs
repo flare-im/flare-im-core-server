@@ -75,7 +75,9 @@ async fn exercise(pool: &PgPool) -> anyhow::Result<()> {
     ] {
         let start = ddl.find(head).expect("own canonical projection table");
         let end = ddl[start..].find("\n);").expect("complete table block") + start + 3;
-        sqlx::raw_sql(&ddl[start..end]).execute(pool).await?;
+        sqlx::raw_sql(sqlx::AssertSqlSafe(&ddl[start..end]))
+            .execute(pool)
+            .await?;
     }
     let credentials_start = ddl
         .find("CREATE TABLE IF NOT EXISTS credential_projection_versions (")
@@ -83,9 +85,11 @@ async fn exercise(pool: &PgPool) -> anyhow::Result<()> {
     let credentials_end = ddl
         .find("CREATE TABLE IF NOT EXISTS application_token_version (")
         .unwrap();
-    sqlx::raw_sql(&ddl[credentials_start..credentials_end])
-        .execute(pool)
-        .await?;
+    sqlx::raw_sql(sqlx::AssertSqlSafe(
+        &ddl[credentials_start..credentials_end],
+    ))
+    .execute(pool)
+    .await?;
     let key = SigningKey::from_bytes(&[83; 32]);
     let private = key.to_pkcs8_pem(Default::default())?;
     let public = key.verifying_key().to_public_key_pem(Default::default())?;
@@ -338,7 +342,7 @@ async fn production_receiver_and_readers_on_owned_pg() {
         .await
         .expect("owned admin");
     let name = format!("flare_receiver_{}", uuid::Uuid::new_v4().simple());
-    sqlx::query(&format!("CREATE DATABASE {name}"))
+    sqlx::query(sqlx::AssertSqlSafe(format!("CREATE DATABASE {name}")))
         .execute(&admin)
         .await
         .expect("create own nonce DB");
@@ -351,10 +355,12 @@ async fn production_receiver_and_readers_on_owned_pg() {
         .catch_unwind()
         .await;
     pool.close().await;
-    sqlx::query(&format!("DROP DATABASE {name} WITH (FORCE)"))
-        .execute(&admin)
-        .await
-        .expect("drop own nonce DB");
+    sqlx::query(sqlx::AssertSqlSafe(format!(
+        "DROP DATABASE {name} WITH (FORCE)"
+    )))
+    .execute(&admin)
+    .await
+    .expect("drop own nonce DB");
     admin.close().await;
     match result {
         Ok(Ok(())) => {}

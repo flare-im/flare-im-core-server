@@ -25,7 +25,7 @@ ulid = { workspace = true }
 
 [dev-dependencies]
 # 只用于 tests/nats_usage_stream.rs：从真实 JetStream 读回窗口事件、验证去重。
-async-nats = "0.50"
+async-nats = { version = "0.53", default-features = false, features = ["server_2_10", "server_2_11", "server_2_12", "server_2_14", "service", "ring", "jetstream", "crypto", "object-store", "kv", "websockets", "nuid"] }
 async-trait = { workspace = true }
 
 [lints]

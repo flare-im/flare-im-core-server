@@ -222,7 +222,7 @@ impl PostgresHookConfigRepository {
             "#
         );
 
-        let row = sqlx::query_as::<_, (i64,)>(&statement)
+        let row = sqlx::query_as::<_, (i64,)>(sqlx::AssertSqlSafe(statement.as_str()))
             .bind(app_id)
             .bind(hook_type)
             .bind(&hook_item.name)

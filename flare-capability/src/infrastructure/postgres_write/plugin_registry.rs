@@ -188,7 +188,7 @@ async fn store_state(
     let json = |value: serde_json::Result<serde_json::Value>| {
         value.map_err(|_| PluginRegistryError::Unavailable)
     };
-    let row = sqlx::query(&format!(
+    let row = sqlx::query(sqlx::AssertSqlSafe(format!(
         "INSERT INTO plugin_app_states({columns}) \
          VALUES($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12,$13,$14,$15,$16,$17,$18,$19,$20,\
          $21,$22,$23,$24,$25,$26,$27,$28,$29,{NOW_MS}) \
@@ -211,7 +211,7 @@ async fn store_state(
          updated_at=EXCLUDED.updated_at \
          RETURNING {STATE_COLUMNS}",
         columns = STATE_COLUMNS,
-    ))
+    )))
     .bind(&state.app_id)
     .bind(&state.binding_id)
     .bind(&state.plugin_id)
@@ -265,9 +265,9 @@ pub(in crate::infrastructure) async fn apply_projected_bindings(
     if projection.bindings.is_empty() {
         return Ok(());
     }
-    let rows = sqlx::query(&format!(
+    let rows = sqlx::query(sqlx::AssertSqlSafe(format!(
         "SELECT {STATE_COLUMNS} FROM plugin_app_states WHERE app_id=$1 FOR UPDATE"
-    ))
+    )))
     .bind(&projection.app_id)
     .fetch_all(&mut *tx)
     .await
@@ -291,13 +291,13 @@ pub(in crate::infrastructure) async fn apply_projected_bindings(
             continue;
         }
         changed = true;
-        sqlx::query(&format!(
+        sqlx::query(sqlx::AssertSqlSafe(format!(
             "UPDATE plugin_app_states SET revision=$3,enabled=$4,configured=$5,runtime_error=$6,\
              runtime_error_detail=$7,runtime_attempts=$8,runtime_next_attempt_ms=$9,\
              tenant_id=$10,lifecycle=$11,suspended=$12,owned=$13,offline_hold=$14,\
              export_until_ms=$15,approved=$16,features=$17,projected_revision=$18,updated_at={NOW_MS} \
              WHERE app_id=$1 AND binding_id=$2"
-        ))
+        )))
         .bind(&state.app_id)
         .bind(&state.binding_id)
         .bind(state.revision)
@@ -462,7 +462,7 @@ impl PostgresPluginRegistry {
         filter: &DeploymentFilter,
         development: bool,
     ) -> RegistryResult<Vec<PluginDeploymentRecord>> {
-        let rows = sqlx::query(&format!(
+        let rows = sqlx::query(sqlx::AssertSqlSafe(format!(
             "SELECT {DEPLOYMENT_COLUMNS} FROM plugin_deployments \
              WHERE ($1::text IS NULL OR deployment_id=$1) AND ($2::text IS NULL OR plugin_id=$2) \
              AND ($3::text IS NULL OR plugin_version=$3) \
@@ -470,7 +470,7 @@ impl PostgresPluginRegistry {
              AND ($6 OR NOT EXISTS(SELECT 1 FROM plugin_versions v \
              WHERE v.manifest_digest=plugin_deployments.manifest_digest AND v.development)) \
              ORDER BY created_at DESC,deployment_id LIMIT $5"
-        ))
+        )))
         .bind(&filter.deployment_id)
         .bind(&filter.plugin_id)
         .bind(&filter.plugin_version)
@@ -566,10 +566,10 @@ impl PostgresPluginRegistry {
         app_id: &str,
         binding_id: &str,
     ) -> RegistryResult<Option<AppPluginState>> {
-        let row = sqlx::query(&format!(
+        let row = sqlx::query(sqlx::AssertSqlSafe(format!(
             "SELECT {STATE_COLUMNS} FROM plugin_app_states \
              WHERE app_id=$1 AND binding_id=$2 FOR UPDATE"
-        ))
+        )))
         .bind(app_id)
         .bind(binding_id)
         .fetch_optional(&mut *tx)
@@ -629,20 +629,20 @@ impl PostgresPluginRegistry {
                 plugin_id,
                 plugin_version,
             } => {
-                sqlx::query(&format!(
+                sqlx::query(sqlx::AssertSqlSafe(format!(
                     "SELECT {columns} FROM plugin_versions \
                      WHERE plugin_id=$1 AND plugin_version=$2 AND NOT development"
-                ))
+                )))
                 .bind(plugin_id)
                 .bind(plugin_version)
                 .fetch_optional(self.pool.as_ref())
                 .await
             }
             VersionKey::Digest(digest) => {
-                sqlx::query(&format!(
+                sqlx::query(sqlx::AssertSqlSafe(format!(
                     "SELECT {columns} FROM plugin_versions \
                      WHERE manifest_digest=$1 AND NOT development"
-                ))
+                )))
                 .bind(digest)
                 .fetch_optional(self.pool.as_ref())
                 .await
@@ -696,13 +696,13 @@ impl PluginRegistryRepository for PostgresPluginRegistry {
     }
 
     async fn list_versions(&self, filter: &VersionFilter) -> RegistryResult<Vec<PluginVersion>> {
-        let rows = sqlx::query(&format!(
+        let rows = sqlx::query(sqlx::AssertSqlSafe(format!(
             "SELECT {VERSION_COLUMNS} FROM plugin_versions \
              WHERE ($1::text IS NULL OR plugin_id=$1) \
              AND ($2::text IS NULL OR plugin_id ILIKE '%'||$2||'%' OR display_name ILIKE '%'||$2||'%') \
              AND ($3::bigint IS NULL OR updated_at>=$3) AND NOT development \
              ORDER BY updated_at,plugin_id,plugin_version LIMIT $4 OFFSET $5"
-        ))
+        )))
         .bind(&filter.plugin_id)
         .bind(&filter.query)
         .bind(filter.updated_since)
@@ -778,15 +778,16 @@ impl PluginRegistryRepository for PostgresPluginRegistry {
         let mut tx = self.pool.begin().await.map_err(unavailable)?;
         // A renewal of a healthy deployment changes nothing a cached snapshot depends on: its
         // health lease expires it. Only coming back, or a new error, is news.
-        let (was_until, was_error, now): (i64, Option<String>, i64) = sqlx::query_as(&format!(
-            "SELECT healthy_until_ms,last_error,{NOW_MS} FROM plugin_deployments \
+        let (was_until, was_error, now): (i64, Option<String>, i64) =
+            sqlx::query_as(sqlx::AssertSqlSafe(format!(
+                "SELECT healthy_until_ms,last_error,{NOW_MS} FROM plugin_deployments \
              WHERE deployment_id=$1 FOR UPDATE"
-        ))
-        .bind(deployment_id)
-        .fetch_optional(&mut *tx)
-        .await
-        .map_err(unavailable)?
-        .ok_or(PluginRegistryError::NotFound)?;
+            )))
+            .bind(deployment_id)
+            .fetch_optional(&mut *tx)
+            .await
+            .map_err(unavailable)?
+            .ok_or(PluginRegistryError::NotFound)?;
         sqlx::query(
             "UPDATE plugin_deployments SET healthy_until_ms=GREATEST(healthy_until_ms,$2),\
              last_error=$3 WHERE deployment_id=$1",
@@ -838,10 +839,10 @@ impl PluginRegistryRepository for PostgresPluginRegistry {
         apps: &[String],
         bindings: Option<&[String]>,
     ) -> RegistryResult<Vec<AppPluginState>> {
-        let rows = sqlx::query(&format!(
+        let rows = sqlx::query(sqlx::AssertSqlSafe(format!(
             "SELECT {STATE_COLUMNS} FROM plugin_app_states WHERE app_id=ANY($1) \
              AND ($2::text[] IS NULL OR binding_id=ANY($2)) ORDER BY app_id,binding_id"
-        ))
+        )))
         .bind(apps)
         .bind(bindings)
         .fetch_all(self.pool.as_ref())
@@ -866,7 +867,7 @@ impl PluginRegistryRepository for PostgresPluginRegistry {
             Some((at, app, binding)) => (Some(at), Some(app), Some(binding)),
             None => (None, None, None),
         };
-        let rows = sqlx::query(&format!(
+        let rows = sqlx::query(sqlx::AssertSqlSafe(format!(
             "SELECT a.*,v.revoked AS version_revoked,v.suspended AS version_suspended,\
              {NOW_MS} AS now_ms FROM plugin_app_states a \
              JOIN plugin_versions v ON v.manifest_digest=a.manifest_digest \
@@ -874,7 +875,7 @@ impl PluginRegistryRepository for PostgresPluginRegistry {
              AND ($5 OR NOT v.development) AND ($1::bigint IS NULL OR \
              (a.updated_at,a.app_id,a.binding_id)>($1::bigint,$2::text,$3::text)) \
              ORDER BY a.updated_at,a.app_id,a.binding_id LIMIT $4"
-        ))
+        )))
         .bind(at)
         .bind(app)
         .bind(binding)
@@ -906,12 +907,12 @@ impl PluginRegistryRepository for PostgresPluginRegistry {
     }
 
     async fn reconcile_lease(&self, holder: &str, ttl_ms: i64) -> RegistryResult<bool> {
-        let taken: Option<i32> = sqlx::query_scalar(&format!(
+        let taken: Option<i32> = sqlx::query_scalar(sqlx::AssertSqlSafe(format!(
             "INSERT INTO plugin_reconcile_lease(id,holder,until_ms) VALUES(1,$1,{NOW_MS}+$2) \
              ON CONFLICT(id) DO UPDATE SET holder=EXCLUDED.holder,until_ms=EXCLUDED.until_ms \
              WHERE plugin_reconcile_lease.holder=EXCLUDED.holder \
              OR plugin_reconcile_lease.until_ms<={NOW_MS} RETURNING id"
-        ))
+        )))
         .bind(holder)
         .bind(ttl_ms)
         .fetch_optional(self.pool.as_ref())
@@ -973,10 +974,10 @@ impl PluginRegistryRepository for PostgresPluginRegistry {
         approval.check(&manifest)?;
         let size = i64::try_from(approval.size)
             .map_err(|_| PluginRegistryError::Invalid("web bundle size".into()))?;
-        let existing = sqlx::query(&format!(
+        let existing = sqlx::query(sqlx::AssertSqlSafe(format!(
             "SELECT {WEB_BUNDLE_COLUMNS} FROM plugin_web_bundles \
              WHERE plugin_id=$1 AND plugin_version=$2 AND bundle_id=$3 FOR UPDATE"
-        ))
+        )))
         .bind(&approval.plugin_id)
         .bind(&approval.plugin_version)
         .bind(&approval.bundle_id)
@@ -997,10 +998,10 @@ impl PluginRegistryRepository for PostgresPluginRegistry {
             }
             return Ok(current);
         }
-        let row = sqlx::query(&format!(
+        let row = sqlx::query(sqlx::AssertSqlSafe(format!(
             "INSERT INTO plugin_web_bundles(plugin_id,plugin_version,bundle_id,sha256,size) \
              VALUES($1,$2,$3,$4,$5) RETURNING {WEB_BUNDLE_COLUMNS}"
-        ))
+        )))
         .bind(&approval.plugin_id)
         .bind(&approval.plugin_version)
         .bind(&approval.bundle_id)
@@ -1019,10 +1020,10 @@ impl PluginRegistryRepository for PostgresPluginRegistry {
         bundle: &WebBundleRef,
     ) -> RegistryResult<Option<WebBundleAttachment>> {
         let mut tx = self.pool.begin().await.map_err(unavailable)?;
-        let row = sqlx::query(&format!(
+        let row = sqlx::query(sqlx::AssertSqlSafe(format!(
             "SELECT {WEB_BUNDLE_COLUMNS} FROM plugin_web_bundles \
              WHERE plugin_id=$1 AND plugin_version=$2 AND bundle_id=$3 FOR UPDATE"
-        ))
+        )))
         .bind(&bundle.plugin_id)
         .bind(&bundle.plugin_version)
         .bind(&bundle.bundle_id)
@@ -1036,12 +1037,12 @@ impl PluginRegistryRepository for PostgresPluginRegistry {
         if current.withdrawn() {
             return Ok(Some(current));
         }
-        let row = sqlx::query(&format!(
+        let row = sqlx::query(sqlx::AssertSqlSafe(format!(
             "UPDATE plugin_web_bundles SET withdrawn_at=GREATEST(approved_at,{NOW_MS}),\
              updated_at=GREATEST(updated_at+1,{NOW_MS}) \
              WHERE plugin_id=$1 AND plugin_version=$2 AND bundle_id=$3 \
              RETURNING {WEB_BUNDLE_COLUMNS}"
-        ))
+        )))
         .bind(&bundle.plugin_id)
         .bind(&bundle.plugin_version)
         .bind(&bundle.bundle_id)
@@ -1058,11 +1059,11 @@ impl PluginRegistryRepository for PostgresPluginRegistry {
         &self,
         filter: &WebBundleFilter,
     ) -> RegistryResult<Vec<WebBundleAttachment>> {
-        let rows = sqlx::query(&format!(
+        let rows = sqlx::query(sqlx::AssertSqlSafe(format!(
             "SELECT {WEB_BUNDLE_COLUMNS} FROM plugin_web_bundles \
              WHERE plugin_id=$1 AND ($2::text IS NULL OR plugin_version=$2) \
              ORDER BY plugin_version,bundle_id LIMIT 512"
-        ))
+        )))
         .bind(&filter.plugin_id)
         .bind(&filter.plugin_version)
         .fetch_all(self.pool.as_ref())

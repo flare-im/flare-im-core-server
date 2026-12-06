@@ -16,7 +16,7 @@ async fn event_activation_secret_record_delivery_keeps_the_accepted_backlog() {
         .expect("explicit event fixture URL");
     let admin = sqlx::PgPool::connect(&url).await.unwrap();
     let schema = format!("plugin_event_secret_{}", uuid::Uuid::new_v4().simple());
-    sqlx::query(&format!("CREATE SCHEMA {schema}"))
+    sqlx::query(sqlx::AssertSqlSafe(format!("CREATE SCHEMA {schema}")))
         .execute(&admin)
         .await
         .unwrap();
@@ -27,7 +27,9 @@ async fn event_activation_secret_record_delivery_keeps_the_accepted_backlog() {
             .after_connect(move |connection, _| {
                 let search = search.clone();
                 Box::pin(async move {
-                    sqlx::query(&search).execute(connection).await?;
+                    sqlx::query(sqlx::AssertSqlSafe(search.as_str()))
+                        .execute(connection)
+                        .await?;
                     Ok(())
                 })
             })
@@ -310,7 +312,7 @@ async fn event_activation_secret_record_delivery_keeps_the_accepted_backlog() {
         "an explicit stop removes the subscription"
     );
     pool.close().await;
-    sqlx::query(&format!("DROP SCHEMA {schema} CASCADE"))
+    sqlx::query(sqlx::AssertSqlSafe(format!("DROP SCHEMA {schema} CASCADE")))
         .execute(&admin)
         .await
         .unwrap();

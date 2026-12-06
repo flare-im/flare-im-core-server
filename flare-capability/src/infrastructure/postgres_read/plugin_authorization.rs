@@ -422,7 +422,7 @@ mod tests {
             .find("CREATE TABLE IF NOT EXISTS plugin_authorization_snapshots (")
             .unwrap();
         let end = start + source[start..].find(");").unwrap() + 2;
-        sqlx::raw_sql(&source[start..end])
+        sqlx::raw_sql(sqlx::AssertSqlSafe(&source[start..end]))
             .execute(pool.as_ref())
             .await
             .unwrap();
@@ -432,7 +432,7 @@ mod tests {
         let tail = "CREATE TABLE IF NOT EXISTS plugin_registry_revisions (";
         let end = source.find(tail).unwrap();
         let end = end + source[end..].find(");").unwrap() + 2;
-        sqlx::raw_sql(&source[start..end])
+        sqlx::raw_sql(sqlx::AssertSqlSafe(&source[start..end]))
             .execute(pool.as_ref())
             .await
             .unwrap();

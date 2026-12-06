@@ -69,7 +69,7 @@ impl PostgresConversationRepository {
             ORDER BY joined_at ASC, user_id ASC
             "#
         );
-        let rows = sqlx::query(&sql)
+        let rows = sqlx::query(sqlx::AssertSqlSafe(sql.as_str()))
             .bind(app_id)
             .bind(conversation_id)
             .bind(user_ids)

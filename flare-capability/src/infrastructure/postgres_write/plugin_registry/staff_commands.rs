@@ -8,10 +8,10 @@ impl PostgresPluginRegistry {
         plugin_version: &str,
         change: &VersionStateChange,
     ) -> RegistryResult<PluginVersion> {
-        let row = sqlx::query(&format!(
+        let row = sqlx::query(sqlx::AssertSqlSafe(format!(
             "SELECT {VERSION_COLUMNS} FROM plugin_versions \
              WHERE plugin_id=$1 AND plugin_version=$2 AND NOT development FOR UPDATE"
-        ))
+        )))
         .bind(plugin_id)
         .bind(plugin_version)
         .fetch_optional(&mut *tx)
@@ -25,11 +25,11 @@ impl PostgresPluginRegistry {
         {
             return Ok(current);
         }
-        let row = sqlx::query(&format!(
+        let row = sqlx::query(sqlx::AssertSqlSafe(format!(
             "UPDATE plugin_versions SET published=$3,revoked=$4,suspended=$5,\
              updated_at=GREATEST(updated_at+1,{NOW_MS}) \
              WHERE plugin_id=$1 AND plugin_version=$2 RETURNING {VERSION_COLUMNS}"
-        ))
+        )))
         .bind(plugin_id)
         .bind(plugin_version)
         .bind(published)
@@ -80,11 +80,11 @@ impl PostgresPluginRegistry {
             .map_err(|_| {
                 PluginRegistryError::Invalid("deployment does not match signed artifact".into())
             })?;
-        let inserted = sqlx::query(&format!(
+        let inserted = sqlx::query(sqlx::AssertSqlSafe(format!(
             "INSERT INTO plugin_deployments(deployment_id,plugin_id,plugin_version,manifest_digest,\
              artifact_digest,grpc_authority) VALUES($1,$2,$3,$4,$5,$6) \
              ON CONFLICT(deployment_id) DO NOTHING RETURNING {DEPLOYMENT_COLUMNS}"
-        ))
+        )))
         .bind(&deployment.deployment_id)
         .bind(&deployment.plugin_id)
         .bind(&deployment.plugin_version)
@@ -97,9 +97,9 @@ impl PostgresPluginRegistry {
         if let Some(row) = inserted {
             return deployment_row(&row).map_err(unavailable);
         }
-        let row = sqlx::query(&format!(
+        let row = sqlx::query(sqlx::AssertSqlSafe(format!(
             "SELECT {DEPLOYMENT_COLUMNS} FROM plugin_deployments WHERE deployment_id=$1"
-        ))
+        )))
         .bind(&deployment.deployment_id)
         .fetch_one(&mut *tx)
         .await

@@ -79,7 +79,7 @@ pub(crate) mod tests {
             + source[start..]
                 .find("CREATE TABLE core_audit_outbox (")
                 .unwrap();
-        sqlx::raw_sql(&source[start..end])
+        sqlx::raw_sql(sqlx::AssertSqlSafe(&source[start..end]))
             .execute(pool.as_ref())
             .await
             .unwrap();

@@ -63,10 +63,10 @@ pub(super) async fn search_messages(
 }
 
 /// 把一个搜索过滤条件拼进查询；不支持的字段与解析不了的值忽略。
-fn push_search_filter<'a>(
-    query: &mut sqlx::QueryBuilder<'a, sqlx::Postgres>,
+fn push_search_filter(
+    query: &mut sqlx::QueryBuilder<sqlx::Postgres>,
     app_id: &str,
-    filter: &'a FilterExpression,
+    filter: &FilterExpression,
 ) {
     let field = filter.field.trim();
     let value = filter.value.trim();

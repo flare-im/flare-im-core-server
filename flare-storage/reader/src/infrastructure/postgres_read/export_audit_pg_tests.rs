@@ -55,7 +55,7 @@ async fn export_intent_and_source_evidence_share_commit_rollback_and_replay() {
     let url = std::env::var("FLARE_CORE_FUNCTIONAL_PG_ADMIN_URL").unwrap();
     let admin = PgPool::connect(&url).await.unwrap();
     let name = format!("flare_export_audit_test_{}", uuid::Uuid::new_v4().simple());
-    sqlx::query(&format!("CREATE DATABASE {name}"))
+    sqlx::query(sqlx::AssertSqlSafe(format!("CREATE DATABASE {name}")))
         .execute(&admin)
         .await
         .unwrap();
@@ -68,10 +68,12 @@ async fn export_intent_and_source_evidence_share_commit_rollback_and_replay() {
     })
     .await;
     pool.close().await;
-    sqlx::query(&format!("DROP DATABASE {name} WITH (FORCE)"))
-        .execute(&admin)
-        .await
-        .unwrap();
+    sqlx::query(sqlx::AssertSqlSafe(format!(
+        "DROP DATABASE {name} WITH (FORCE)"
+    )))
+    .execute(&admin)
+    .await
+    .unwrap();
     admin.close().await;
     if let Err(e) = result {
         std::panic::resume_unwind(e.into_panic());
@@ -92,7 +94,7 @@ async fn check(pool: PgPool) {
     ] {
         let from = schema.find(start).unwrap();
         let to = from + schema[from..].find(end).unwrap();
-        sqlx::raw_sql(&schema[from..to])
+        sqlx::raw_sql(sqlx::AssertSqlSafe(&schema[from..to]))
             .execute(&pool)
             .await
             .unwrap();

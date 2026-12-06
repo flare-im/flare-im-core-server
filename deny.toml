@@ -50,28 +50,8 @@ allow-registry = ["https://github.com/rust-lang/crates.io-index"]
 # 已知漏洞一律拒绝。若某条确实不影响本项目用法，
 # 在此列出 ID 并写明豁免理由，不要整体关掉检查。
 ignore = [
-    # RUSTSEC-2023-0071（rsa）不在这里：按 feature 求解后的依赖图里没有 rsa（jsonwebtoken 走 aws_lc_rs，
-    # sqlx-mysql 不编译），cargo-deny 不会报它；只读 lock 的 cargo-audit 仍需豁免，见 .cargo/audit.toml。
-
-    # RUSTSEC-2024-0370 proc-macro-error 停止维护（无修复版本）。
-    # 只有 cargo-deny 需要这条：它把 unmaintained 当 error，cargo-audit 只当 warning。
-    #
-    # 它是**编译期**的过程宏辅助库（utoipa 4 的 derive 用），不进任何二进制，
-    # 没有运行时攻击面。链路：proc-macro-error ← utoipa-gen 4.3.1 ← utoipa 4.2.3。
-    # 真正的解法是升 utoipa 5（5.x 已不依赖它），但那是跨 14 个文件 97 处引用的
-    # 框架级迁移，已记入工作区的 docs/roadmap/open-items.md（TECH-5b）。
-    #
-    # 撤销条件：utoipa 升到 5.x 之后。
-    "RUSTSEC-2024-0370",
-
-    # RUSTSEC-2026-0441 pin-utils 停止维护（上游仓 2026-10-01 归档，无漏洞，无修复版本）。
-    # 同上，只有 cargo-deny 把 unmaintained 当 error。
-    #
-    # 本仓没有直接依赖它，全部是传递引入：pin-utils 0.1.0 ← futures-util 0.3.31、
-    # hyper 1.7.0、wasmtimer 0.4.3。它只提供 `pin_mut!` 这类局部 pin 宏，
-    # 等价于标准库的 `core::pin::pin!`，没有运行时状态，也没有攻击面。
-    # 本仓自己不能替换它：要等这三个上游发版去掉依赖。
-    #
-    # 撤销条件：`Cargo.lock` 里不再出现 pin-utils（三个依赖方都升到不再依赖它的版本）。
-    "RUSTSEC-2026-0441",
+    # RUSTSEC-2026-0543：chrono 已停止维护。公告未列安全漏洞，所有版本均受影响。
+    # 来自Core Server 的领域模型、持久化行和 SQLx 的 chrono feature。替换涉及公共类型和数据库映射的跨仓迁移。
+    # 撤销条件：完成迁移后，本仓 lockfile 不再包含 chrono。见工作区 open-items。
+    "RUSTSEC-2026-0543",
 ]

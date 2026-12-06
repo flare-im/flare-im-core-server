@@ -155,7 +155,7 @@ async fn machine_archive_and_source_evidence_commit_once_or_roll_back_together()
     let url = std::env::var("FLARE_CORE_FUNCTIONAL_PG_ADMIN_URL").unwrap();
     let admin = PgPool::connect(&url).await.unwrap();
     let name = format!("flare_writer_audit_test_{}", uuid::Uuid::new_v4().simple());
-    sqlx::query(&format!("CREATE DATABASE {name}"))
+    sqlx::query(sqlx::AssertSqlSafe(format!("CREATE DATABASE {name}")))
         .execute(&admin)
         .await
         .unwrap();
@@ -168,10 +168,12 @@ async fn machine_archive_and_source_evidence_commit_once_or_roll_back_together()
     })
     .await;
     pool.close().await;
-    sqlx::query(&format!("DROP DATABASE {name} WITH (FORCE)"))
-        .execute(&admin)
-        .await
-        .unwrap();
+    sqlx::query(sqlx::AssertSqlSafe(format!(
+        "DROP DATABASE {name} WITH (FORCE)"
+    )))
+    .execute(&admin)
+    .await
+    .unwrap();
     admin.close().await;
     if let Err(error) = result {
         std::panic::resume_unwind(error.into_panic());
@@ -239,13 +241,13 @@ async fn check_archive(pool: PgPool) {
     let schema = include_str!("../../../../../initial/schema.sql");
     let start = schema.find("CREATE TABLE messages (").unwrap();
     let end = schema.find("SELECT create_hypertable('messages'").unwrap();
-    sqlx::raw_sql(&schema[start..end])
+    sqlx::raw_sql(sqlx::AssertSqlSafe(&schema[start..end]))
         .execute(&pool)
         .await
         .unwrap();
     let start = schema.find("CREATE TABLE message_write_ledger (").unwrap();
     let end = start + schema[start..].find("\n);").unwrap() + 3;
-    sqlx::raw_sql(&schema[start..end])
+    sqlx::raw_sql(sqlx::AssertSqlSafe(&schema[start..end]))
         .execute(&pool)
         .await
         .unwrap();
@@ -261,7 +263,7 @@ async fn check_archive(pool: PgPool) {
     ] {
         let from = schema.find(start).unwrap();
         let to = from + schema[from..].find(end).unwrap();
-        sqlx::raw_sql(&schema[from..to])
+        sqlx::raw_sql(sqlx::AssertSqlSafe(&schema[from..to]))
             .execute(&pool)
             .await
             .unwrap();

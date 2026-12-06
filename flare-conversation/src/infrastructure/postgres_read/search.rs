@@ -15,7 +15,7 @@ pub(super) async fn search_conversations(
     let query = build_search_sql(user_id.is_some(), filters, sort);
 
     // 执行查询（使用query而不是query_as，因为动态SQL构建）
-    let mut query_builder = sqlx::query(&query);
+    let mut query_builder = sqlx::query(sqlx::AssertSqlSafe(query.as_str()));
 
     // 首先绑定 app_id（必需）
     query_builder = query_builder.bind(app_id);
@@ -283,7 +283,7 @@ async fn count_search_results(
         "SELECT COUNT(DISTINCT s.conversation_id)",
     );
     let count_query = count_query.split("LIMIT").next().unwrap_or(&count_query);
-    let mut count_builder = sqlx::query_scalar::<_, i64>(count_query);
+    let mut count_builder = sqlx::query_scalar::<_, i64>(sqlx::AssertSqlSafe(count_query));
 
     count_builder = count_builder.bind(app_id);
 

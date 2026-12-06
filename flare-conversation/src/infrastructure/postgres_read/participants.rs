@@ -103,7 +103,7 @@ async fn count_participants_and_version(
     repo: &PostgresConversationRepository,
     app_id: &str,
     conversation_id: &str,
-    active_filter: &str,
+    active_filter: &'static str,
 ) -> Result<(i64, i64)> {
     let count_sql = format!(
         r#"
@@ -114,7 +114,7 @@ async fn count_participants_and_version(
           {active_filter}
         "#
     );
-    let total: i64 = sqlx::query_scalar(&count_sql)
+    let total: i64 = sqlx::query_scalar(sqlx::AssertSqlSafe(count_sql.as_str()))
         .bind(app_id)
         .bind(conversation_id)
         .fetch_one(&*repo.pool)
@@ -140,7 +140,7 @@ async fn fetch_participant_rows(
     repo: &PostgresConversationRepository,
     app_id: &str,
     conversation_id: &str,
-    active_filter: &str,
+    active_filter: &'static str,
     page_cursor: &ParticipantPageCursor,
     fetch_limit: i64,
 ) -> Result<Vec<sqlx::postgres::PgRow>> {
@@ -161,7 +161,7 @@ async fn fetch_participant_rows(
         LIMIT $3
         "#
             );
-            sqlx::query(&sql)
+            sqlx::query(sqlx::AssertSqlSafe(sql.as_str()))
                 .bind(app_id)
                 .bind(conversation_id)
                 .bind(fetch_limit)
@@ -183,7 +183,7 @@ async fn fetch_participant_rows(
         LIMIT $3 OFFSET $4
         "#
             );
-            sqlx::query(&sql)
+            sqlx::query(sqlx::AssertSqlSafe(sql.as_str()))
                 .bind(app_id)
                 .bind(conversation_id)
                 .bind(fetch_limit)

@@ -40,7 +40,10 @@ async fn postgres_media_owner_and_app_cleanup() {
             "CREATE TABLE media_read_grants",
             "CREATE TEMPORARY TABLE media_read_grants",
         );
-    sqlx::raw_sql(&schema).execute(&pool).await.unwrap();
+    sqlx::raw_sql(sqlx::AssertSqlSafe(schema.as_str()))
+        .execute(&pool)
+        .await
+        .unwrap();
     let temporary: bool = sqlx::query_scalar(
         "SELECT relpersistence = 't' FROM pg_class WHERE oid = 'media_assets'::regclass",
     )

@@ -21,7 +21,7 @@ uuid = { workspace = true }
 tracing = { workspace = true }
 
 [dev-dependencies]
-ed25519-dalek = { version = "2", features = ["pkcs8", "pem"] }
+ed25519-dalek = { version = "3.0.0", features = ["pkcs8", "pem"] }
 tokio = { workspace = true }
 
 [lints]

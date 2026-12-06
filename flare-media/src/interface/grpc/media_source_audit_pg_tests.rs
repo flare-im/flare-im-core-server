@@ -106,7 +106,7 @@ where
         .await
         .expect("owned-test PG connection");
     let name = format!("flare_media_audit_test_{}", uuid::Uuid::new_v4().simple());
-    sqlx::query(&format!("CREATE DATABASE {name}"))
+    sqlx::query(sqlx::AssertSqlSafe(format!("CREATE DATABASE {name}")))
         .execute(&admin)
         .await
         .unwrap();
@@ -137,7 +137,7 @@ where
         ] {
             let from = schema.find(start).unwrap();
             let to = from + schema[from..].find(end).unwrap();
-            sqlx::raw_sql(&schema[from..to])
+            sqlx::raw_sql(sqlx::AssertSqlSafe(&schema[from..to]))
                 .execute(&*run)
                 .await
                 .unwrap();
@@ -150,10 +150,12 @@ where
     })
     .await;
     pool.close().await;
-    sqlx::query(&format!("DROP DATABASE {name} WITH (FORCE)"))
-        .execute(&admin)
-        .await
-        .unwrap();
+    sqlx::query(sqlx::AssertSqlSafe(format!(
+        "DROP DATABASE {name} WITH (FORCE)"
+    )))
+    .execute(&admin)
+    .await
+    .unwrap();
     admin.close().await;
     drop(files);
     if let Err(error) = outcome {

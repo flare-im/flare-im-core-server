@@ -151,7 +151,7 @@ impl RaceDb {
             .connect(&url)
             .await
             .unwrap();
-        sqlx::raw_sql(&format!("CREATE SCHEMA {schema}"))
+        sqlx::raw_sql(sqlx::AssertSqlSafe(format!("CREATE SCHEMA {schema}")))
             .execute(&admin)
             .await
             .unwrap();
@@ -172,7 +172,7 @@ impl RaceDb {
         ] {
             let from = source.find(start).unwrap();
             let to = from + source[from..].find(end).unwrap() + if end == "\n);" { 3 } else { 0 };
-            sqlx::raw_sql(&source[from..to])
+            sqlx::raw_sql(sqlx::AssertSqlSafe(&source[from..to]))
                 .execute(&pool)
                 .await
                 .unwrap();
@@ -271,10 +271,10 @@ impl RaceDb {
             .connect(&self.url)
             .await
             .unwrap();
-        let dropped = sqlx::raw_sql(&format!(
+        let dropped = sqlx::raw_sql(sqlx::AssertSqlSafe(format!(
             "SET lock_timeout = '5s'; DROP SCHEMA {} CASCADE",
             self.schema
-        ))
+        )))
         .execute(&admin)
         .await;
         if dropped.is_err() {

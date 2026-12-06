@@ -33,7 +33,7 @@ async fn the_writer_stores_one_message_per_client_message_and_expires_ledger_row
         .unwrap_or_else(|_| panic!("set {ENV_ADMIN_URL} to a role that may create databases"));
     let admin = PgPool::connect(&url).await.expect("connect admin");
     let name = format!("flare_writer_ledger_test_{}", uuid::Uuid::new_v4().simple());
-    sqlx::query(&format!("CREATE DATABASE {name}"))
+    sqlx::query(sqlx::AssertSqlSafe(format!("CREATE DATABASE {name}")))
         .execute(&admin)
         .await
         .expect("create database");
@@ -47,10 +47,12 @@ async fn the_writer_stores_one_message_per_client_message_and_expires_ledger_row
     let run = pool.clone();
     let result = tokio::spawn(async move { check(run).await }).await;
     pool.close().await;
-    sqlx::query(&format!("DROP DATABASE {name} WITH (FORCE)"))
-        .execute(&admin)
-        .await
-        .expect("drop database");
+    sqlx::query(sqlx::AssertSqlSafe(format!(
+        "DROP DATABASE {name} WITH (FORCE)"
+    )))
+    .execute(&admin)
+    .await
+    .expect("drop database");
     admin.close().await;
     if let Err(error) = result {
         std::panic::resume_unwind(error.into_panic());
@@ -61,13 +63,13 @@ async fn create_schema(pool: &PgPool) {
     let schema = include_str!("../../../initial/schema.sql");
     let start = schema.find("CREATE TABLE messages (").unwrap();
     let end = schema.find("SELECT create_hypertable('messages'").unwrap();
-    sqlx::raw_sql(&schema[start..end])
+    sqlx::raw_sql(sqlx::AssertSqlSafe(&schema[start..end]))
         .execute(pool)
         .await
         .expect("messages table");
     let start = schema.find("CREATE TABLE message_write_ledger (").unwrap();
     let end = start + schema[start..].find("\n);").unwrap() + 3;
-    sqlx::raw_sql(&schema[start..end])
+    sqlx::raw_sql(sqlx::AssertSqlSafe(&schema[start..end]))
         .execute(pool)
         .await
         .expect("message write ledger");
@@ -75,7 +77,7 @@ async fn create_schema(pool: &PgPool) {
         .find("CREATE TABLE message_idempotency_ledger (")
         .unwrap();
     let end = schema.find("CREATE TABLE app_client_policy (").unwrap();
-    sqlx::raw_sql(&schema[start..end])
+    sqlx::raw_sql(sqlx::AssertSqlSafe(&schema[start..end]))
         .execute(pool)
         .await
         .expect("message idempotency ledger");
@@ -107,9 +109,9 @@ fn duplicate(server_id: &str, original_server_id: &str) -> LedgerDuplicate {
 }
 
 async fn stored(pool: &PgPool, table: &str, server_id: &str) -> bool {
-    sqlx::query_scalar::<_, i64>(&format!(
+    sqlx::query_scalar::<_, i64>(sqlx::AssertSqlSafe(format!(
         "SELECT count(*) FROM {table} WHERE app_id = $1 AND server_id = $2"
-    ))
+    )))
     .bind(APP)
     .bind(server_id)
     .fetch_one(pool)
