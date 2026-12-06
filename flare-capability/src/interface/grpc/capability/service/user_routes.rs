@@ -186,9 +186,20 @@ mod tests {
             PLUGIN_PROJECTION_LAPSED,
             ErrorCode::ServiceUnavailable.as_str(),
         ] {
-            let upstream = Status::from(
-                ErrorBuilder::new(ErrorCode::ServiceUnavailable, reason).build_error(),
+            let upstream = capability_error_to_status(
+                ErrorBuilder::new(ErrorCode::ServiceUnavailable, reason)
+                    .build_error()
+                    .into(),
             );
+            assert_eq!(upstream.code(), Code::Unavailable);
+            let detail = decode_error_detail(&upstream).expect("structured capability error");
+            assert_eq!(detail.reason, reason);
+            assert!(
+                ErrorCode::from_u32(detail.code as u32)
+                    .unwrap()
+                    .is_retryable()
+            );
+
             let status = dispatch_failure(upstream);
             assert_eq!(status.code(), Code::Unavailable);
             let http = GatewayError::from_rpc(status);

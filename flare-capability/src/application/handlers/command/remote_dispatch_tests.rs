@@ -175,9 +175,7 @@ async fn dispatch_refuses_an_absent_disabled_or_revoked_plugin() {
 
 #[tokio::test]
 async fn projection_reads_distinguish_a_lapse_from_no_installation_and_storage_failure() {
-    use crate::interface::grpc::shared::grpc_context::capability_error_to_status;
-    use flare_im_server_runtime::error::{FlareError, grpc::decode_error_detail};
-    use flare_im_server_runtime_gateway::errors::GatewayError;
+    use flare_im_server_runtime::error::FlareError;
 
     #[derive(Debug, Clone, Copy)]
     enum ProjectionState {
@@ -253,18 +251,14 @@ async fn projection_reads_distinguish_a_lapse_from_no_installation_and_storage_f
         let read = dispatch_remote(&ctx, &catalog, &routes, &backend, Duration::from_secs(1)).await;
         if let Some(expected_reason) = expected_reason {
             for (path, result) in [("invoke", operation), ("catalog", read)] {
-                let status = capability_error_to_status(result.unwrap_err());
-                let detail = decode_error_detail(&status).expect("structured capability error");
-                assert_eq!(status.code(), tonic::Code::Unavailable, "{state:?} {path}");
-                assert_eq!(detail.reason, expected_reason, "{state:?} {path}");
-                assert!(
-                    ErrorCode::from_u32(detail.code as u32)
-                        .unwrap()
-                        .is_retryable()
+                let error = result.unwrap_err().into_flare();
+                assert_eq!(
+                    error.code(),
+                    Some(ErrorCode::ServiceUnavailable),
+                    "{state:?} {path}"
                 );
-                let http = GatewayError::from_rpc(status);
-                assert_eq!(http.status.as_u16(), 503, "{state:?} {path}");
-                assert_eq!(http.reason, expected_reason, "{state:?} {path}");
+                assert_eq!(error.reason(), expected_reason, "{state:?} {path}");
+                assert!(error.is_retryable(), "{state:?} {path}");
             }
         } else {
             assert_eq!(plugin_code(&operation), Some(PLUGIN_NOT_INSTALLED));
