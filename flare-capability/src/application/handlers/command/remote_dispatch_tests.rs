@@ -129,7 +129,7 @@ fn plugin_code(result: &Result<CapabilityDispatchResult>) -> Option<&str> {
 }
 
 #[tokio::test]
-async fn dispatch_refuses_an_absent_expired_disabled_or_revoked_projection() {
+async fn dispatch_refuses_an_absent_disabled_or_revoked_plugin() {
     let ctx = identity(SignedActorType::User);
     let reader = Arc::new(Projection(Mutex::new(None)));
     let routes = Arc::new(PluginRouteBook::new().with_plugin_invocation(Arc::new(crate::infrastructure::adapters::plugin_invocation_grpc::PluginInvocationGrpcAdapter::default())).with_runtime_authorization(
@@ -144,7 +144,6 @@ async fn dispatch_refuses_an_absent_expired_disabled_or_revoked_projection() {
     };
     for (mode, code) in [
         (0, PLUGIN_NOT_INSTALLED),
-        (1, PLUGIN_DISABLED),
         (2, PLUGIN_DISABLED),
         (3, PLUGIN_NOT_INSTALLED),
         (4, PLUGIN_PERMISSION_DENIED),
@@ -156,7 +155,6 @@ async fn dispatch_refuses_an_absent_expired_disabled_or_revoked_projection() {
         let mut value = snapshot("http://127.0.0.1:1".into());
         match mode {
             0 => value.plugins.clear(),
-            1 => value.valid_until_ms = 1,
             2 => value.plugins[0].grant.enabled = false,
             3 => value.plugins[0].grant.revoked = true,
             4 => value.plugins[0].grant.approved_permissions.clear(),
@@ -175,55 +173,102 @@ async fn dispatch_refuses_an_absent_expired_disabled_or_revoked_projection() {
     }
 }
 
-/// The control plane stopped renewing the projection (the platform stalled or restarted):
-/// the plugins are still installed. Neither an operation nor the catalog may then read as
-/// "not installed"; both answer a temporary failure the client retries.
 #[tokio::test]
-async fn a_lapsed_projection_is_an_outage_not_an_uninstall() {
-    struct Lapsed(bool);
+async fn projection_reads_distinguish_a_lapse_from_no_installation_and_storage_failure() {
+    use crate::interface::grpc::shared::grpc_context::capability_error_to_status;
+    use flare_im_server_runtime::error::{FlareError, grpc::decode_error_detail};
+    use flare_im_server_runtime_gateway::errors::GatewayError;
+
+    #[derive(Debug, Clone, Copy)]
+    enum ProjectionState {
+        NeverInstalled,
+        ExpiredCached,
+        LapsedWithoutSnapshot,
+        SnapshotReadFailed,
+        LapseProbeFailed,
+    }
+
     #[async_trait::async_trait]
-    impl PluginAuthorizationReader for Lapsed {
+    impl PluginAuthorizationReader for ProjectionState {
         async fn plugin_snapshot(
             &self,
             _app: &str,
         ) -> flare_im_server_runtime::error::Result<Option<Arc<PluginRuntimeSnapshot>>> {
-            Ok(None)
+            match self {
+                Self::ExpiredCached => {
+                    let mut value = snapshot("http://127.0.0.1:1".into());
+                    value.issued_at_ms -= 2_000;
+                    value.valid_until_ms = value.issued_at_ms + 1_000;
+                    value.plugins[0].grant.valid_from_ms = value.issued_at_ms;
+                    value.plugins[0].grant.valid_until_ms = value.valid_until_ms;
+                    value.validate(value.issued_at_ms).unwrap();
+                    Ok(Some(Arc::new(value)))
+                }
+                Self::SnapshotReadFailed => Err(FlareError::system("snapshot read failed")),
+                _ => Ok(None),
+            }
         }
+
         async fn plugin_projection_lapsed(
             &self,
             _app: &str,
         ) -> flare_im_server_runtime::error::Result<bool> {
-            Ok(self.0)
+            match self {
+                Self::NeverInstalled => Ok(false),
+                Self::LapsedWithoutSnapshot => Ok(true),
+                Self::LapseProbeFailed => Err(FlareError::system("lapse probe failed")),
+                _ => panic!("a snapshot or its read error already determines the answer"),
+            }
         }
     }
+
     let ctx = identity(SignedActorType::User);
     let backend: Arc<dyn CapabilityPolicyBackend> = policy();
     let mut catalog = command();
     catalog.capability_id = flare_im_core_capability_core::plugin::ui::UI_CATALOG_OPERATION.into();
     catalog.payload = Some(catalog_payload(false));
-    for lapsed in [true, false] {
-        let routes = Arc::new(
-            PluginRouteBook::new().with_plugin_invocation(Arc::new(crate::infrastructure::adapters::plugin_invocation_grpc::PluginInvocationGrpcAdapter::default())).with_runtime_authorization(Arc::new(Lapsed(lapsed)), None),
-        );
+    for (state, expected_reason) in [
+        (ProjectionState::NeverInstalled, None),
+        (
+            ProjectionState::ExpiredCached,
+            Some(PLUGIN_PROJECTION_LAPSED),
+        ),
+        (
+            ProjectionState::LapsedWithoutSnapshot,
+            Some(PLUGIN_PROJECTION_LAPSED),
+        ),
+        (
+            ProjectionState::SnapshotReadFailed,
+            Some("SERVICE_UNAVAILABLE"),
+        ),
+        (
+            ProjectionState::LapseProbeFailed,
+            Some("SERVICE_UNAVAILABLE"),
+        ),
+    ] {
+        let routes =
+            Arc::new(PluginRouteBook::new().with_runtime_authorization(Arc::new(state), None));
         let operation =
             dispatch_remote(&ctx, &command(), &routes, &backend, Duration::from_secs(1)).await;
         let read = dispatch_remote(&ctx, &catalog, &routes, &backend, Duration::from_secs(1)).await;
-        if lapsed {
-            assert!(
-                matches!(operation, Err(CapabilityError::System(_))),
-                "lapsed operation: {operation:?}"
-            );
-            assert!(
-                matches!(read, Err(CapabilityError::System(_))),
-                "lapsed catalog: {read:?}"
-            );
+        if let Some(expected_reason) = expected_reason {
+            for (path, result) in [("invoke", operation), ("catalog", read)] {
+                let status = capability_error_to_status(result.unwrap_err());
+                let detail = decode_error_detail(&status).expect("structured capability error");
+                assert_eq!(status.code(), tonic::Code::Unavailable, "{state:?} {path}");
+                assert_eq!(detail.reason, expected_reason, "{state:?} {path}");
+                assert!(
+                    ErrorCode::from_u32(detail.code as u32)
+                        .unwrap()
+                        .is_retryable()
+                );
+                let http = GatewayError::from_rpc(status);
+                assert_eq!(http.status.as_u16(), 503, "{state:?} {path}");
+                assert_eq!(http.reason, expected_reason, "{state:?} {path}");
+            }
         } else {
-            assert_eq!(
-                plugin_code(&operation),
-                Some(flare_im_core_service_kit::plugin_platform::PLUGIN_NOT_INSTALLED)
-            );
-            let read = read.unwrap();
-            assert!(read.data["plugins"].as_array().unwrap().is_empty());
+            assert_eq!(plugin_code(&operation), Some(PLUGIN_NOT_INSTALLED));
+            assert!(read.unwrap().data["plugins"].as_array().unwrap().is_empty());
         }
     }
 }

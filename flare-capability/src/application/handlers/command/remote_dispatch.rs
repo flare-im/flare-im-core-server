@@ -3,7 +3,10 @@
 use std::sync::Arc;
 use std::time::Duration;
 
-use flare_im_server_runtime_base::context::Ctx;
+use flare_im_server_runtime_base::{
+    context::Ctx,
+    error::{ErrorBuilder, ErrorCode},
+};
 use serde_json::Value;
 
 use crate::application::handlers::command::plugin_route_book::PluginRouteBook;
@@ -16,7 +19,9 @@ use crate::domain::ports::capability::{
 };
 use flare_im_core_capability_core::plugin::{
     authorization::PluginInvocation, invocation::PluginCallClaims, resource::HostCapability,
+    runtime::PluginRuntimeSnapshot,
 };
+use flare_im_core_service_kit::plugin_platform::{PLUGIN_NOT_INSTALLED, PLUGIN_PROJECTION_LAPSED};
 
 /// The local control projection is the sole remote routing/authorization source.
 /// No endpoint self-registration or diagnostic route can grant execution. A
@@ -67,24 +72,49 @@ fn plugin_denied(code: &str, message: &str) -> CapabilityError {
     CapabilityError::plugin(code, message)
 }
 
-/// No projection serves `app`. Either nothing is installed, or the control plane stopped
-/// renewing the projection for a while (the platform stalled or restarted): the plugins are
-/// still installed, so that is a temporary outage the client may retry, never "not installed".
-async fn no_projection(
-    reader: &dyn crate::domain::read_repo::PluginAuthorizationReader,
-    app: &str,
-) -> CapabilityError {
-    match reader.plugin_projection_lapsed(app).await {
-        Ok(false) => plugin_denied(
-            flare_im_core_service_kit::plugin_platform::PLUGIN_NOT_INSTALLED,
-            "no plugin is installed for this application",
-        ),
-        Ok(true) => CapabilityError::System(LAPSED_PROJECTION.into()),
-        Err(_) => CapabilityError::System("plugin authorization is unavailable".into()),
-    }
+fn projection_lapsed() -> CapabilityError {
+    ErrorBuilder::new(ErrorCode::ServiceUnavailable, PLUGIN_PROJECTION_LAPSED)
+        .details("the plugin projection of this application lapsed")
+        .build_error()
+        .into()
 }
 
-const LAPSED_PROJECTION: &str = "the plugin projection of this application lapsed";
+fn authorization_unavailable() -> CapabilityError {
+    let code = ErrorCode::ServiceUnavailable;
+    ErrorBuilder::new(code, code.as_str())
+        .details("plugin authorization is unavailable")
+        .build_error()
+        .into()
+}
+
+/// An absent projection is only an empty installation if storage confirms it has not lapsed.
+async fn read_plugin_snapshot(
+    reader: &dyn crate::domain::read_repo::PluginAuthorizationReader,
+    app: &str,
+) -> Result<Option<Arc<PluginRuntimeSnapshot>>> {
+    let snapshot = reader
+        .plugin_snapshot(app)
+        .await
+        .map_err(|_| authorization_unavailable())?;
+    if snapshot.is_none()
+        && reader
+            .plugin_projection_lapsed(app)
+            .await
+            .map_err(|_| authorization_unavailable())?
+    {
+        return Err(projection_lapsed());
+    }
+    Ok(snapshot)
+}
+
+fn validate_plugin_snapshot(snapshot: &PluginRuntimeSnapshot, now: i64) -> Result<()> {
+    if snapshot.valid_until_ms <= now {
+        return Err(projection_lapsed());
+    }
+    snapshot
+        .validate(now)
+        .map_err(|_| authorization_unavailable())
+}
 
 /// Operations a user ticket never invokes: the console's admin operations and the platform's
 /// lifecycle callbacks (`entityLifecycle.unbound`).
@@ -222,16 +252,14 @@ async fn invoke_authorized(
             .map(Invoked::Answered);
     }
     let reader = routes.authorization.as_ref().ok_or_else(|| denied(()))?;
-    let Some(snapshot) = reader.plugin_snapshot(&app).await.map_err(|_| denied(()))? else {
-        return Err(no_projection(reader.as_ref(), &app).await);
+    let Some(snapshot) = read_plugin_snapshot(reader.as_ref(), &app).await? else {
+        return Err(plugin_denied(
+            PLUGIN_NOT_INSTALLED,
+            "no plugin is installed for this application",
+        ));
     };
     let now = chrono::Utc::now().timestamp_millis();
-    snapshot.validate(now).map_err(|_| {
-        plugin_denied(
-            flare_im_core_service_kit::plugin_platform::PLUGIN_DISABLED,
-            "the plugin projection of this application lapsed",
-        )
-    })?;
+    validate_plugin_snapshot(&snapshot, now)?;
     let plugin =
         authorize_user_operation(&snapshot, &app, user, &req.capability_id, policy, now).await?;
     let projected = &snapshot.plugins[plugin];
@@ -705,8 +733,11 @@ async fn client_ui_catalog(
     let metrics = CatalogSelectionMetrics::registered();
     let descriptor_hash = descriptor.hash();
     metrics.record_descriptor(&descriptor_hash);
+    let snapshot = match &routes.authorization {
+        Some(reader) => read_plugin_snapshot(reader.as_ref(), app).await?,
+        None => None,
+    };
     let now = chrono::Utc::now().timestamp_millis();
-    let snapshot = catalog_snapshot(app, routes).await?;
     let mut result = UiCatalog {
         app_id: app.into(),
         version: 0,
@@ -731,9 +762,7 @@ async fn client_ui_catalog(
         }
     };
     if let Some(snapshot) = snapshot {
-        snapshot
-            .validate(now)
-            .map_err(|_| CapabilityError::PolicyDenied("plugin catalog expired".into()))?;
+        validate_plugin_snapshot(&snapshot, now)?;
         result.version = snapshot.version;
         result.valid_until_ms = snapshot.valid_until_ms.min(now.saturating_add(30000));
         let selection =
@@ -792,26 +821,6 @@ async fn client_ui_catalog(
         UI_CATALOG_OPERATION,
         value,
     ))
-}
-
-/// The app's plugin projection for the catalog, or `None` when routing has no authorization
-/// reader or the app has no projection.
-async fn catalog_snapshot(
-    app: &str,
-    routes: &PluginRouteBook,
-) -> Result<Option<Arc<flare_im_core_capability_core::plugin::runtime::PluginRuntimeSnapshot>>> {
-    let Some(reader) = &routes.authorization else {
-        return Ok(None);
-    };
-    let snapshot = reader
-        .plugin_snapshot(app)
-        .await
-        .map_err(|_| CapabilityError::PolicyDenied("plugin catalog unavailable".into()))?;
-    // An empty catalog would read as "nothing installed" on every client.
-    if snapshot.is_none() && reader.plugin_projection_lapsed(app).await.unwrap_or(true) {
-        return Err(CapabilityError::System(LAPSED_PROJECTION.into()));
-    }
-    Ok(snapshot)
 }
 
 /// What one usable (enabled, in effect) plugin contributes to a client's catalog.

@@ -25,7 +25,10 @@ pub fn ctx_allow_missing<T>(req: &Request<T>) -> flare_im_core_contracts::Ctx {
 pub fn capability_error_to_status(e: CapabilityError) -> Status {
     // A plugin platform refusal keeps its code as the error reason (`ErrorDetail`): the API
     // gateway answers `PLUGIN_DISABLED`, `PLUGIN_CARD_UNBOUND` and so on with their own status.
-    if let CapabilityError::Plugin { .. } = e {
+    if matches!(&e, CapabilityError::Plugin { .. })
+        || matches!(&e, CapabilityError::Flare(error)
+            if error.code() == Some(flare_im_server_runtime::error::ErrorCode::ServiceUnavailable))
+    {
         return Status::from(e.into_flare());
     }
     let msg = e.to_string();

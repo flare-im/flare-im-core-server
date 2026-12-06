@@ -44,8 +44,10 @@ const CARD_POST_REQUEST_PREFIX: &str = "pcard2-";
 pub const PLUGIN_CARD_PLATFORM_ONLY: &str = "PLUGIN_CARD_PLATFORM_ONLY";
 /// The plugin is not installed for the app (or was uninstalled or revoked).
 pub const PLUGIN_NOT_INSTALLED: &str = "PLUGIN_NOT_INSTALLED";
-/// The plugin is installed but disabled, or its projection lapsed.
+/// The plugin is installed but disabled.
 pub const PLUGIN_DISABLED: &str = "PLUGIN_DISABLED";
+/// The application projection lease expired. Installed plugins remain installed; retry later.
+pub const PLUGIN_PROJECTION_LAPSED: &str = "PLUGIN_PROJECTION_LAPSED";
 /// A feature gating the operation is closed or not published for the application.
 pub const PLUGIN_FEATURE_DISABLED: &str = "PLUGIN_FEATURE_DISABLED";
 /// The caller may not invoke this operation (an admin or lifecycle operation, or one the
@@ -72,6 +74,7 @@ pub const PLUGIN_REJECTED: &str = "PLUGIN_REJECTED";
 pub const PLATFORM_DENIAL_CODES: &[(&str, u16)] = &[
     (PLUGIN_NOT_INSTALLED, 404),
     (PLUGIN_DISABLED, 403),
+    (PLUGIN_PROJECTION_LAPSED, 503),
     (PLUGIN_FEATURE_DISABLED, 403),
     (PLUGIN_PERMISSION_DENIED, 403),
     (PLUGIN_UNSUPPORTED_PLATFORM, 403),

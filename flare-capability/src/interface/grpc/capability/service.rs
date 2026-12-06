@@ -422,7 +422,7 @@ impl CapabilityGrpcServer {
                     _ => "refused",
                 };
                 if kind != "refused" {
-                    tracing::warn!(kind, "capability dispatch outcome unknown");
+                    tracing::warn!(kind, "capability dispatch failed");
                 }
                 return Err(capability_error_to_status(e));
             }

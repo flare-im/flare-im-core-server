@@ -128,13 +128,22 @@ fn map_outcome(output: ProtoDispatchResult) -> Result<DispatchUserCapabilityResp
 }
 
 fn dispatch_failure(error: Status) -> Status {
-    if let Some(detail) = decode_error_detail(&error)
-        && let Some((reason, http)) = PLATFORM_DENIAL_CODES
+    if let Some(detail) = decode_error_detail(&error) {
+        if let Some((reason, http)) = PLATFORM_DENIAL_CODES
             .iter()
             .find(|(reason, _)| *reason == detail.reason)
-        && let Ok(http) = StatusCode::from_u16(*http)
-    {
-        return GatewayError::rpc_http_status(http, *reason, "capability command refused");
+            && let Ok(http) = StatusCode::from_u16(*http)
+        {
+            return GatewayError::rpc_http_status(http, *reason, "capability command refused");
+        }
+        let unavailable = flare_im_server_runtime::error::ErrorCode::ServiceUnavailable.as_str();
+        if error.code() == Code::Unavailable && detail.reason == unavailable {
+            return GatewayError::rpc_status(
+                Code::Unavailable,
+                unavailable,
+                "capability service unavailable",
+            );
+        }
     }
     match error.code() {
         Code::PermissionDenied | Code::Unauthenticated => GatewayError::rpc_status(
@@ -162,4 +171,29 @@ fn outcome_unknown() -> Status {
         CAPABILITY_OUTCOME_UNKNOWN,
         "capability outcome unknown",
     )
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn dispatch_preserves_confirmed_lapses_and_storage_outages() {
+        use flare_im_core_service_kit::plugin_platform::PLUGIN_PROJECTION_LAPSED;
+        use flare_im_server_runtime::error::{ErrorBuilder, ErrorCode};
+
+        for reason in [
+            PLUGIN_PROJECTION_LAPSED,
+            ErrorCode::ServiceUnavailable.as_str(),
+        ] {
+            let upstream = Status::from(
+                ErrorBuilder::new(ErrorCode::ServiceUnavailable, reason).build_error(),
+            );
+            let status = dispatch_failure(upstream);
+            assert_eq!(status.code(), Code::Unavailable);
+            let http = GatewayError::from_rpc(status);
+            assert_eq!(http.status, StatusCode::SERVICE_UNAVAILABLE);
+            assert_eq!(http.reason, reason);
+        }
+    }
 }

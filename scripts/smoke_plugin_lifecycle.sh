@@ -298,7 +298,7 @@ else
     note_fail "短租约投影没有被接受" "$leased"
   elif ! dispatched_by_plugin "$before_expiry"; then
     note_fail "重新授权后、租约到期前没有调通" "$before_expiry"
-  elif grep -Fqx 'refused code=Internal reason= message=system: the plugin projection of this application lapsed' <<< "$after_expiry"; then
+  elif grep -q '^refused code=Unavailable reason=PLUGIN_PROJECTION_LAPSED message=' <<< "$after_expiry"; then
     note_pass "授权租约到期后调用被拒（到期前调得通）"
   else
     note_fail "租约到期后未观察到预期的投影过期拒绝" "$after_expiry"
