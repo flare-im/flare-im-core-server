@@ -6,11 +6,13 @@ fn event_delivery_primitive_uses_typed_watermark_fields() {
     let root = workspace_root();
     let repo_root = root.parent().expect("flare-im repo root");
 
-    let event_proto = fs::read_to_string(repo_root.join("flare-im-protocol/proto/event.proto"))
-        .expect("read event proto");
-    let access_gateway_proto =
-        fs::read_to_string(repo_root.join("flare-im-protocol-grpc/proto/access_gateway.proto"))
-            .expect("read access gateway proto");
+    let event_proto =
+        fs::read_to_string(repo_root.join("flare-im-core-protocol/proto/event.proto"))
+            .expect("read event proto");
+    let access_gateway_proto = fs::read_to_string(
+        repo_root.join("flare-im-core-protocol-grpc/proto/access_gateway.proto"),
+    )
+    .expect("read access gateway proto");
 
     for required in [
         "EventEnvelopeDeliveryMode delivery_mode = 6",

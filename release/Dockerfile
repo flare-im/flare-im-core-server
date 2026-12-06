@@ -71,7 +71,7 @@ WORKDIR /build
 # parent directory. Copy them first — they change far less often than flare-im-core, so
 # this layer stays cached across most rebuilds.
 COPY flare-im-notify-rules ./flare-im-notify-rules
-COPY flare-im-protocol-grpc ./flare-im-protocol-grpc
+COPY flare-im-core-protocol-grpc ./flare-im-core-protocol-grpc
 COPY flare-im-transport ./flare-im-transport
 COPY flare-im-server-runtime ./flare-im-server-runtime
 # The released flare-capability links the plugin service router of flare-im-plugin-host

@@ -20,7 +20,7 @@ feature snapshot, which drives the composer "+" panel layout.
 ## Publishing
 
 Business services publish through `flare.capability.v1.AppNoticeService.Publish`
-(`flare-im-protocol-grpc/proto/capability_service.proto`) with `{topic, version}`; the app is the
+(`flare-im-core-protocol-grpc/proto/capability_service.proto`) with `{topic, version}`; the app is the
 signed service context's (`x-flare-ctx`). The answer is `{accepted, current_version}`.
 
 - Only a registered publisher may publish, and only under its namespaces:
@@ -41,7 +41,7 @@ signed service context's (`x-flare-ctx`). The answer is `{accepted, current_vers
 ## Delivery
 
 The signaling gateway subscribes to the notice channel and sends each online connection of the
-app `DataPacket.app_notice` (`flare-im-protocol/proto/data.proto`):
+app `DataPacket.app_notice` (`flare-im-core-protocol/proto/data.proto`):
 
 ```text
 AppNotice { topic, version, spread_ms, app_wide }

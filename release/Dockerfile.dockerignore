@@ -10,8 +10,8 @@
 **
 !flare-im-notify-rules/
 !flare-im-notify-rules/**
-!flare-im-protocol-grpc/
-!flare-im-protocol-grpc/**
+!flare-im-core-protocol-grpc/
+!flare-im-core-protocol-grpc/**
 !flare-im-transport/
 !flare-im-transport/**
 !flare-im-server-runtime/

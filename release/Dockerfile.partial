@@ -58,7 +58,7 @@ ENV CARGO_BUILD_JOBS=${CARGO_BUILD_JOBS}
 
 WORKDIR /build
 COPY flare-im-notify-rules ./flare-im-notify-rules
-COPY flare-im-protocol-grpc ./flare-im-protocol-grpc
+COPY flare-im-core-protocol-grpc ./flare-im-core-protocol-grpc
 COPY flare-im-transport ./flare-im-transport
 COPY flare-im-server-runtime ./flare-im-server-runtime
 COPY flare-im-plugin-runtime/flare-im-plugin-host ./flare-im-plugin-runtime/flare-im-plugin-host

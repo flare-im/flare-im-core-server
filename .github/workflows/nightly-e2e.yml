@@ -60,7 +60,7 @@ jobs:
           }
           clone https://github.com/flare-im/flare-im-transport.git "flare-im-transport"
           clone https://github.com/flare-im/flare-im-notify-rules.git "flare-im-notify-rules"
-          clone https://github.com/flare-im/flare-im-protocol-grpc.git "flare-im-protocol-grpc"
+          clone https://github.com/flare-im/flare-im-core-protocol-grpc.git "flare-im-core-protocol-grpc"
           clone https://github.com/flare-im/flare-im-server-runtime.git "flare-im-server-runtime"
           clone https://github.com/flare-im/flare-im-plugin-sdk.git "flare-im-plugin-sdk"
           # 有 flare-im-plugin-host 时 start_server.sh 编链接插件服务路由的 flare-capability
