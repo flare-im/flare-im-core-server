@@ -344,10 +344,10 @@ capability_secret_field() {
 }
 load_capability_env() {
     CORE_CAPABILITY_ENV=()
-    # The plugin resource bridge and the card route read sign as this Cell: Capability then
-    # needs the Cell private key as well.
+    # The plugin resource bridge, the card route read and realtime wake-ups sign as this Cell:
+    # Capability then needs the Cell private key as well.
     CORE_CAPABILITY_SIGNS_READS=""
-    [ -n "${FLARE_CORE__SERVICES__CAPABILITY__PLUGIN__RESOURCE_CONVERSATION_URL:-}${FLARE_CORE__SERVICES__CAPABILITY__PLUGIN__CARD_INGEST_URL:-}" ] &&
+    [ -n "${FLARE_CORE__SERVICES__CAPABILITY__PLUGIN__RESOURCE_CONVERSATION_URL:-}${FLARE_CORE__SERVICES__CAPABILITY__PLUGIN__CARD_INGEST_URL:-}${FLARE_CORE__SERVICES__CAPABILITY__PLUGIN__REALTIME_PUSH_URL:-}" ] &&
         CORE_CAPABILITY_SIGNS_READS=1
     local name value
     for name in "${CAPABILITY_ONLY_ENV[@]}"; do
