@@ -8,13 +8,13 @@
 
 use std::sync::Arc;
 
-use flare_im_server_runtime::context::Context;
-use flare_im_server_runtime::error::{ErrorBuilder, ErrorCode};
-use flare_proto::common::Ack;
-use flare_proto::common::ack::Payload as AckPayload;
-use flare_proto::common::{
+use flare_im_core_protocol_grpc_types::common::Ack;
+use flare_im_core_protocol_grpc_types::common::ack::Payload as AckPayload;
+use flare_im_core_protocol_grpc_types::common::{
     Event, EventType, PushAck, ReadAck, ReadReceiptEvent, event::Payload as EventPayload,
 };
+use flare_im_server_runtime::context::Context;
+use flare_im_server_runtime::error::{ErrorBuilder, ErrorCode};
 use tracing::{debug, info, warn};
 use uuid::Uuid;
 
@@ -181,8 +181,8 @@ impl crate::domain::ports::ClientAckForwardPort for AckToPushProxyForwarder {
 mod tests {
     use super::*;
 
-    fn read_ack(read_seq: u64) -> flare_proto::common::ReadAck {
-        flare_proto::common::ReadAck {
+    fn read_ack(read_seq: u64) -> flare_im_core_protocol_grpc_types::common::ReadAck {
+        flare_im_core_protocol_grpc_types::common::ReadAck {
             conversation_id: "c1".to_string(),
             read_seq,
             device_id: Some("device-1".to_string()),
@@ -209,7 +209,9 @@ mod tests {
         assert_eq!(event.r#type, EventType::EventReadReceipt as i32);
         assert_eq!(event.request_id.as_deref(), Some("req-read-1"));
 
-        let Some(flare_proto::common::event::Payload::Read(read)) = event.payload else {
+        let Some(flare_im_core_protocol_grpc_types::common::event::Payload::Read(read)) =
+            event.payload
+        else {
             panic!("expected read receipt payload");
         };
         assert_eq!(read.conversation_id, "c1");

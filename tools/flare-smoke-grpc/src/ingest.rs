@@ -3,9 +3,9 @@
 use std::time::Duration;
 
 use crate::error::{Result, ensure, err};
-use flare_grpc_proto::message::SendMessageRequest;
-use flare_grpc_proto::message::message_send_service_client::MessageSendServiceClient;
-use flare_proto::common::{
+use flare_im_core_protocol_grpc::message::SendMessageRequest;
+use flare_im_core_protocol_grpc::message::message_send_service_client::MessageSendServiceClient;
+use flare_im_core_protocol_grpc_types::common::{
     ConversationType, Message, MessageContent, MessageSource, MessageStatus, MessageType,
     SendAckDurability, TextContent, message_content,
 };

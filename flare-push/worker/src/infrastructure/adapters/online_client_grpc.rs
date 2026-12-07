@@ -2,7 +2,7 @@
 //!
 //! 本模块提供基于 tonic 的 Online 服务客户端实现。
 
-use flare_grpc_proto::signaling::online::{
+use flare_im_core_protocol_grpc::signaling::online::{
     ListUserDevicesRequest, ListUserDevicesResponse,
     online_service_client::OnlineServiceClient as ProtoOnlineServiceClient,
 };

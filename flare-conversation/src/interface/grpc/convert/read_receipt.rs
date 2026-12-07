@@ -1,6 +1,6 @@
 //! 群聊已读回执的 wire 转换：已读摘要与已读名单。
 
-use flare_grpc_proto::conversation::{
+use flare_im_core_protocol_grpc::conversation::{
     GetMessageReadSummariesRequest, ListMessageReadersRequest,
     MessageReadSummary as ProtoMessageReadSummary, MessageReaderState,
 };

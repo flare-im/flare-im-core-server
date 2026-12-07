@@ -1,7 +1,7 @@
 //! 领域推送请求 ⇄ 网关 protobuf 请求（`access_gateway.proto`）。
 
-use flare_grpc_proto::access_gateway;
 use flare_im_core_contracts::domain::push_task::PushTaskPayloadKind;
+use flare_im_core_protocol_grpc::access_gateway;
 use flare_im_server_runtime::error::{ErrorBuilder, ErrorCode, Result};
 use prost::Message;
 

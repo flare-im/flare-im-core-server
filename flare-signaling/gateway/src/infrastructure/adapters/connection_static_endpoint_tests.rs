@@ -1,5 +1,5 @@
 use super::*;
-use flare_grpc_proto::signaling::online::{
+use flare_im_core_protocol_grpc::signaling::online::{
     online_service_server::{OnlineService, OnlineServiceServer},
     *,
 };

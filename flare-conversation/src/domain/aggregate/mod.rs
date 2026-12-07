@@ -3,6 +3,8 @@
 use std::collections::HashMap;
 
 use chrono::TimeZone;
+use flare_im_core_protocol_grpc_types::common::Message;
+use flare_im_core_protocol_grpc_types::common::message_content::Content;
 use flare_im_server_runtime::error::{ErrorBuilder, ErrorCode, Result};
 use flare_im_transport::conversation::{
     generate_ai_conversation_id, generate_broadcast_conversation_id,
@@ -10,8 +12,6 @@ use flare_im_transport::conversation::{
     generate_group_conversation_id, generate_single_chat_conversation_id,
     generate_system_conversation_id, generate_temp_conversation_id,
 };
-use flare_proto::common::Message;
-use flare_proto::common::message_content::Content;
 use uuid::Uuid;
 
 use crate::domain::{
@@ -285,9 +285,9 @@ pub(crate) fn keyed_conversation(
 /// The message an event takes away from everyone: a recall, or a delete for the whole
 /// conversation (a hard delete without a scope is one). A delete for one user's own view changes
 /// nobody's unread and is not a retraction.
-pub fn retracted_message(event: &flare_proto::common::Event) -> Option<&str> {
-    use flare_proto::common::event::Payload;
-    use flare_proto::common::{DeleteScope, DeleteType};
+pub fn retracted_message(event: &flare_im_core_protocol_grpc_types::common::Event) -> Option<&str> {
+    use flare_im_core_protocol_grpc_types::common::event::Payload;
+    use flare_im_core_protocol_grpc_types::common::{DeleteScope, DeleteType};
     match event.payload.as_ref()? {
         Payload::Recall(recall) => Some(recall.server_msg_id.as_str()),
         Payload::Delete(delete) => {

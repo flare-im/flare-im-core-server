@@ -158,7 +158,7 @@ fi
 target_profile_dir="$target_dir/$profile"
 
 if [ "$skip_build" -ne 1 ]; then
-    # With flare-im-plugin-host checked out, the shipped flare-capability links the plugin service
+    # With flare-im-plugin-runtime checked out, the shipped flare-capability links the plugin service
     # router and replaces the open one built above (see scripts/lib/capability_build.sh).
     capability_args=(--jobs "$jobs")
     if [ "$profile" = "release" ]; then

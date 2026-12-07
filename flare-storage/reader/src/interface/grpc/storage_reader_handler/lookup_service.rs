@@ -1,7 +1,9 @@
 //! `StorageMessageLookupService`：消息操作检查按 ID 批量定位消息。
 
-use flare_grpc_proto::storage::storage_message_lookup_service_server::StorageMessageLookupService;
-use flare_grpc_proto::storage::{LocateMessagesRequest, LocateMessagesResponse, LocatedMessage};
+use flare_im_core_protocol_grpc::storage::storage_message_lookup_service_server::StorageMessageLookupService;
+use flare_im_core_protocol_grpc::storage::{
+    LocateMessagesRequest, LocateMessagesResponse, LocatedMessage,
+};
 use tonic::{Request, Response, Status};
 use tracing::error;
 

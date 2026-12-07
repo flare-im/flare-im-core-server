@@ -2,7 +2,7 @@ use super::*;
 use flare_im_core_contracts::domain::push_task::{
     AlertClass, NotificationPreview, PushDisposition, PushTask, PushTaskPayloadKind,
 };
-use flare_proto::common::{
+use flare_im_core_protocol_grpc_types::common::{
     Event, ImageContent, Message, MessageContent, MessageRetentionState, NotificationContent,
     OfflinePushInfo, PlaceholderContent, QuoteContent, RichTextContent, TextContent,
 };
@@ -10,7 +10,7 @@ use flare_proto::common::{
 fn event_task(message: Message) -> PushTask {
     let req = PushEventRequest {
         events: vec![Event {
-            r#type: flare_proto::common::EventType::EventMessage as i32,
+            r#type: flare_im_core_protocol_grpc_types::common::EventType::EventMessage as i32,
             payload: Some(EventPayload::Message(message)),
             ..Default::default()
         }],
@@ -127,7 +127,7 @@ fn push_info_is_sanitized_and_truncated() {
 /// 没有推送文案时正文取消息自己的内容：文字取文字，其余按类型占位，两种语言各一套。
 #[test]
 fn content_without_push_info_renders_text_or_a_typed_placeholder() {
-    use flare_proto::common::{
+    use flare_im_core_protocol_grpc_types::common::{
         AudioContent, CardContent, EmojiContent, FileContent, ForwardContent, ImageGroupContent,
         LinkCardContent, LocationContent, StickerContent, SystemContent, VideoContent,
     };

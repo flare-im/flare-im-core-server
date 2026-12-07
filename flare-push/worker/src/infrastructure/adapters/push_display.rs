@@ -18,23 +18,25 @@
 //!   隐藏时标题正文都换成通用文案。内容不可见、已清除或是 E2EE 占位时不论预览设置一律用通用文案；
 //! - 一条通知代表多条未读时标题前带条数；摘要通知的文案只由条数与会话数生成。
 
-use flare_grpc_proto::access_gateway::{
-    PushEventRequest, PushMessageRequest, PushNotificationRequest,
-};
 use flare_im_core_contracts::domain::push_policy::{
     event_has_mobile_alert, message_has_mobile_alert,
 };
 use flare_im_core_contracts::domain::push_task::{
     AlertClass, NotificationPreview, PushDisposition, PushTask, PushTaskPayloadKind,
 };
+use flare_im_core_protocol_grpc::access_gateway::{
+    PushEventRequest, PushMessageRequest, PushNotificationRequest,
+};
 // 文案模板与引擎共用一份，见 flare-im-notify-rules 的 text 模块。
+use flare_im_core_protocol_grpc_types::common::event::Payload as EventPayload;
+use flare_im_core_protocol_grpc_types::common::message_content::Content;
+use flare_im_core_protocol_grpc_types::common::{
+    ContentVisibility, ConversationType, MessageSource,
+};
 use flare_im_notify_rules::text::{
     Lang, Phrase, count_prefix, digest_text, mentions_already, phrase,
 };
 use flare_im_server_runtime::error::{ErrorCode, FlareError};
-use flare_proto::common::event::Payload as EventPayload;
-use flare_proto::common::message_content::Content;
-use flare_proto::common::{ContentVisibility, ConversationType, MessageSource};
 use prost::Message as _;
 use serde_json::{Map, Value};
 
@@ -663,7 +665,10 @@ fn shown_content(envelope: &PushTask) -> Shown {
     }
 }
 
-fn message_shown(message: &flare_proto::common::Message, envelope: &PushTask) -> Shown {
+fn message_shown(
+    message: &flare_im_core_protocol_grpc_types::common::Message,
+    envelope: &PushTask,
+) -> Shown {
     let content = message.content.as_ref().and_then(|c| c.content.as_ref());
     let kind = match content {
         Some(Content::Notification(_)) => CopyKind::Notice,
@@ -762,7 +767,9 @@ fn content_body(content: Option<&Content>) -> BodyCopy {
     }
 }
 
-fn message_requires_generic_push_display(message: &flare_proto::common::Message) -> bool {
+fn message_requires_generic_push_display(
+    message: &flare_im_core_protocol_grpc_types::common::Message,
+) -> bool {
     let content_hidden = message
         .retention_state
         .as_ref()

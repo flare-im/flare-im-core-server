@@ -19,9 +19,11 @@
 //! is the plugin card type as a plugin card as well, so a refusal ([`claims_plugin_card`]) covers
 //! both an APP_CARD and a Custom of that type, ignoring surrounding white space and ASCII case.
 //! The platform's own post ([`verify_card_post`]) is held to the exact type.
+use flare_im_core_protocol_grpc_types::common::message_content::Content;
+use flare_im_core_protocol_grpc_types::common::{
+    AppCardContent, Message, MessageContent, MessageSource, MessageType,
+};
 use flare_im_server_runtime::{SignedActorType, auth::SignedContextClaims};
-use flare_proto::common::message_content::Content;
-use flare_proto::common::{AppCardContent, Message, MessageContent, MessageSource, MessageType};
 use sha2::{Digest, Sha256};
 
 /// APP_CARD `card_type` of a plugin card.
@@ -250,7 +252,7 @@ pub fn verify_card_post(
 #[cfg(test)]
 mod tests {
     use super::*;
-    use flare_proto::common::MessageContent;
+    use flare_im_core_protocol_grpc_types::common::MessageContent;
 
     fn card() -> AppCardContent {
         AppCardContent {
@@ -381,7 +383,7 @@ mod tests {
 
     #[test]
     fn a_forward_is_not_a_top_level_card() {
-        use flare_proto::common::{ForwardContent, ForwardItem};
+        use flare_im_core_protocol_grpc_types::common::{ForwardContent, ForwardItem};
         let mut forward = message(card());
         forward.content = Some(MessageContent {
             content: Some(Content::Forward(ForwardContent {
@@ -403,7 +405,9 @@ mod tests {
     /// cards nested in a forward, thread or quote are not top-level cards.
     #[test]
     fn custom_and_variant_plugin_cards_are_claimed_cards() {
-        use flare_proto::common::{CustomContent, QuoteContent, ThreadContent};
+        use flare_im_core_protocol_grpc_types::common::{
+            CustomContent, QuoteContent, ThreadContent,
+        };
         let custom = |kind: &str| MessageContent {
             content: Some(Content::Custom(CustomContent {
                 r#type: kind.into(),

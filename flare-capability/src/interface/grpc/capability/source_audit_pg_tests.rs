@@ -5,7 +5,9 @@ use crate::infrastructure::postgres_read::capability_policy::PostgresCapabilityP
 use crate::infrastructure::postgres_write::hook_config::PostgresHookConfigRepository;
 use crate::interface::grpc::HookManagementGrpcServer;
 use ed25519_dalek::{SigningKey, pkcs8::EncodePrivateKey};
-use flare_grpc_proto::capability::{hook_management_service_server::HookManagementService, *};
+use flare_im_core_protocol_grpc::capability::{
+    hook_management_service_server::HookManagementService, *,
+};
 use flare_im_core_service_kit::audit_effects::durable::{EvidencePublisher, StaffAudit, drain_one};
 use flare_im_server_runtime::{
     SignedActorType, SignedContextIdentity, SignedContextSigner,
@@ -243,7 +245,7 @@ async fn normal_staff_rpc_writes_commit_source_evidence_and_tail_failures_roll_b
 
         use crate::interface::grpc::CapabilityAdminGrpcServer;
         use crate::infrastructure::postgres_write::app_projection::PostgresAppProjectionRepository;
-        use flare_grpc_proto::capability::capability_admin_service_server::CapabilityAdminService;
+        use flare_im_core_protocol_grpc::capability::capability_admin_service_server::CapabilityAdminService;
         let policy: Arc<dyn crate::domain::ports::capability::CapabilityPolicyBackend> =
             Arc::new(PostgresCapabilityPolicy::new(pool.clone()));
         let admin = CapabilityAdminGrpcServer::<PostgresAppProjectionRepository>::new(

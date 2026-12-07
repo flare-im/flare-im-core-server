@@ -2,8 +2,8 @@
 
 use std::collections::HashMap;
 
-use flare_proto::Message;
-use flare_proto::common::Event;
+use flare_im_core_protocol_grpc_types::Message;
+use flare_im_core_protocol_grpc_types::common::Event;
 
 use crate::domain::ports::ConversationVersionChange;
 use crate::domain::{ConversationUserSettings, Participant, ParticipantPage, SyncCursor};

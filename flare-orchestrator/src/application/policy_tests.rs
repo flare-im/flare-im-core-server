@@ -6,19 +6,19 @@ use std::sync::{Arc, Mutex};
 
 use ed25519_dalek::SigningKey;
 use ed25519_dalek::pkcs8::{EncodePrivateKey, EncodePublicKey};
+use flare_im_core_protocol_grpc_types::common::event::Payload;
+use flare_im_core_protocol_grpc_types::common::message_content::Content;
+use flare_im_core_protocol_grpc_types::common::{
+    AppCardContent, ConversationUpdateEvent, CustomContent, CustomEvent, DeleteScope, DeleteType,
+    Event, EventType, ImageContent, MarkEvent, Message, MessageContent, MessageDeleteEvent,
+    MessageEditEvent, MessageRecallEvent, MessageRetentionExpiredEvent, PinEvent, ReactionEvent,
+    ReadReceiptEvent, TextContent, UnmarkEvent, UnpinEvent,
+};
 use flare_im_server_runtime::auth::KeySet;
 use flare_im_server_runtime::context::{ActorContext, ActorType};
 use flare_im_server_runtime::error::ErrorCode;
 use flare_im_server_runtime::{
     Context, SignedActorType, SignedContextIdentity, SignedContextSigner, SignedContextVerifier,
-};
-use flare_proto::common::event::Payload;
-use flare_proto::common::message_content::Content;
-use flare_proto::common::{
-    AppCardContent, ConversationUpdateEvent, CustomContent, CustomEvent, DeleteScope, DeleteType,
-    Event, EventType, ImageContent, MarkEvent, Message, MessageContent, MessageDeleteEvent,
-    MessageEditEvent, MessageRecallEvent, MessageRetentionExpiredEvent, PinEvent, ReactionEvent,
-    ReadReceiptEvent, TextContent, UnmarkEvent, UnpinEvent,
 };
 
 use super::*;

@@ -6,8 +6,8 @@
 //! 的身份核对一次——它被挂到别的边界后面时也不会向用户敞开。应用只取上下文（来自签名），
 //! 请求不带应用。
 
-use flare_grpc_proto::conversation::conversation_internal_read_service_server::ConversationInternalReadService;
-use flare_grpc_proto::conversation::{
+use flare_im_core_protocol_grpc::conversation::conversation_internal_read_service_server::ConversationInternalReadService;
+use flare_im_core_protocol_grpc::conversation::{
     BatchGetUserNotificationSettingsRequest, BatchGetUserNotificationSettingsResponse,
     ListNotificationSubscribersRequest, ListNotificationSubscribersResponse,
     ListRecentUnreadConversationsRequest, ListRecentUnreadConversationsResponse,

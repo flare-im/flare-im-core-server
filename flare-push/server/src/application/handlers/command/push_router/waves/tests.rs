@@ -1,11 +1,11 @@
 use flare_im_core_contracts::domain::push_task::{AlertClass, PushDisposition};
 use std::sync::atomic::{AtomicUsize, Ordering};
 
-use flare_im_notify_rules::{Gate, GateConfig};
-use flare_im_server_runtime::error::FlareError;
-use flare_proto::common::{
+use flare_im_core_protocol_grpc_types::common::{
     ConversationType, Mention, MentionType, MessageContent, message_content::Content,
 };
+use flare_im_notify_rules::{Gate, GateConfig};
+use flare_im_server_runtime::error::FlareError;
 
 use super::super::tests::{
     MockConversationOnlineIndexReader, MockDeviceBindings, MockOnlineStatusReader,
@@ -216,11 +216,15 @@ impl Rig {
                     conversation_id: GROUP.to_string(),
                     max_conversation_seq: seq,
                     delivery_mode: EventDeliveryMode::PingWithInline,
-                    events: vec![flare_proto::common::Event {
+                    events: vec![flare_im_core_protocol_grpc_types::common::Event {
                         conversation_id: GROUP.to_string(),
                         conversation_seq: seq,
                         r#type: EventType::EventMessage as i32,
-                        payload: Some(flare_proto::common::event::Payload::Message(message)),
+                        payload: Some(
+                            flare_im_core_protocol_grpc_types::common::event::Payload::Message(
+                                message,
+                            ),
+                        ),
                         ..Default::default()
                     }],
                     ..Default::default()

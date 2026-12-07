@@ -1,4 +1,4 @@
-use flare_grpc_proto::conversation::{
+use flare_im_core_protocol_grpc::conversation::{
     ListConversationParticipantsRequest, ListConversationParticipantsResponse,
     ListConversationsRequest, ListConversationsResponse, ListServiceParticipantsRequest,
     ListServiceParticipantsResponse, ListUserParticipantsRequest, ServiceParticipant,

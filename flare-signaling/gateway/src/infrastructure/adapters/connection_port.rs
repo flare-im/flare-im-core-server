@@ -7,8 +7,8 @@ use std::collections::HashMap;
 use std::sync::Arc;
 
 use async_trait::async_trait;
-use flare_grpc_proto::signaling::online::online_service_client::OnlineServiceClient;
-use flare_grpc_proto::signaling::online::{
+use flare_im_core_protocol_grpc::signaling::online::online_service_client::OnlineServiceClient;
+use flare_im_core_protocol_grpc::signaling::online::{
     DeviceConflictStrategy, HeartbeatRequest, LoginRequest, LogoutRequest, ReportDeviceStateRequest,
 };
 
@@ -700,7 +700,9 @@ impl From<OnlineLogin> for LoginRequest {
 }
 
 /// 心跳里上报给 Online 的服务端测量。
-impl From<crate::domain::aggregate::QualitySample> for flare_proto::common::ConnectionQuality {
+impl From<crate::domain::aggregate::QualitySample>
+    for flare_im_core_protocol_grpc_types::common::ConnectionQuality
+{
     fn from(sample: crate::domain::aggregate::QualitySample) -> Self {
         Self {
             rtt_ms: sample.rtt_ms,

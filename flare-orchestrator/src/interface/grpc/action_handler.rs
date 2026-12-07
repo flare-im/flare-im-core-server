@@ -3,7 +3,7 @@
 use std::sync::Arc;
 
 use crate::application::handlers::command::MessageActionHandler;
-use flare_grpc_proto::message::{
+use flare_im_core_protocol_grpc::message::{
     AddReactionRequest as MessageAddReactionRequest,
     AddReactionResponse as MessageAddReactionResponse,
     DeleteMessageRequest as MessageDeleteMessageRequest,
@@ -31,8 +31,8 @@ use crate::application::commands::{
     PinMessageCommand, RecallMessageCommand, RemoveReactionCommand, UnmarkMessageCommand,
     UnpinMessageCommand,
 };
-use flare_grpc_proto::message::message_action_service_server::MessageActionService;
-use flare_grpc_proto::message::{
+use flare_im_core_protocol_grpc::message::message_action_service_server::MessageActionService;
+use flare_im_core_protocol_grpc::message::{
     RecallUserMessageRequest, message_user_action_service_server::MessageUserActionService,
 };
 use flare_im_server_runtime::error::grpc::IntoGrpc;

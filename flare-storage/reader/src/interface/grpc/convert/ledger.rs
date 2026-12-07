@@ -1,15 +1,17 @@
 //! 写入台账（管理检索）：应用只取已验证的上下文，扫描必须有界。
 
 use chrono::{TimeZone, Utc};
-use flare_grpc_proto::storage::QueryMessageWriteLedgerRequest;
 use flare_im_core_contracts::timestamp::datetime_to_timestamp;
+use flare_im_core_protocol_grpc::storage::QueryMessageWriteLedgerRequest;
 use tonic::Status;
 
 use crate::domain::aggregate::{
     MessageWriteLedgerEntry as DomainMessageWriteLedgerEntry, MessageWriteLedgerQuery,
 };
 
-fn message_write_ledger_limit(pagination: Option<&flare_proto::common::Pagination>) -> i64 {
+fn message_write_ledger_limit(
+    pagination: Option<&flare_im_core_protocol_grpc_types::common::Pagination>,
+) -> i64 {
     pagination
         .map(|pagination| pagination.limit)
         .unwrap_or(100)
@@ -18,7 +20,7 @@ fn message_write_ledger_limit(pagination: Option<&flare_proto::common::Paginatio
 }
 
 pub(crate) fn message_write_ledger_offset(
-    pagination: Option<&flare_proto::common::Pagination>,
+    pagination: Option<&flare_im_core_protocol_grpc_types::common::Pagination>,
 ) -> i64 {
     pagination
         .and_then(|pagination| pagination.cursor.trim().parse::<i64>().ok())
@@ -109,8 +111,8 @@ pub(crate) fn message_write_ledger_query(
 
 pub(crate) fn message_write_ledger_entry_to_proto(
     entry: DomainMessageWriteLedgerEntry,
-) -> flare_grpc_proto::storage::MessageWriteLedgerEntry {
-    flare_grpc_proto::storage::MessageWriteLedgerEntry {
+) -> flare_im_core_protocol_grpc::storage::MessageWriteLedgerEntry {
+    flare_im_core_protocol_grpc::storage::MessageWriteLedgerEntry {
         app_id: entry.app_id,
         server_id: entry.server_id,
         conversation_id: entry.conversation_id,
@@ -149,7 +151,7 @@ mod tests {
         let request = QueryMessageWriteLedgerRequest {
             conversation_id: " conv-a ".to_string(),
             updated_after: 1_700_000_000,
-            pagination: Some(flare_proto::common::Pagination {
+            pagination: Some(flare_im_core_protocol_grpc_types::common::Pagination {
                 cursor: "40".to_string(),
                 limit: 5_000,
                 has_more: false,

@@ -12,21 +12,21 @@ use crate::application::commands::{
 };
 use crate::application::handlers::{ConnectionQueryHandler, PushHandler};
 use crate::domain::aggregate::ConnectionFilter;
-use flare_grpc_proto::access_gateway::access_gateway_service_server::AccessGatewayService;
-use flare_grpc_proto::access_gateway::{
+use flare_im_core_contracts::Ctx;
+use flare_im_core_protocol_grpc::access_gateway::access_gateway_service_server::AccessGatewayService;
+use flare_im_core_protocol_grpc::access_gateway::{
     ConnectionInfo as ProtoConnectionInfo, DeliverToConversationRequest, GetUserConnectionsRequest,
     GetUserConnectionsResponse, PushAckRequest, PushAckResponse, PushCapabilityRequest,
     PushCustomRequest, PushEventRequest, PushMessageRequest, PushNotificationRequest,
     PushNotificationResponse, PushResponse, PushResult, RelayRealtimeControlRequest,
 };
-use flare_im_core_contracts::Ctx;
+use flare_im_core_protocol_grpc_types::common::DataPacket;
+use flare_im_core_protocol_grpc_types::common::data_packet::Payload as DataPayload;
+use flare_im_core_protocol_grpc_types::common::realtime_control_packet::Payload as RealtimePayload;
 use flare_im_server_runtime::auth::{SignedActorType, SignedContextClaims, SignedContextVerifier};
 use flare_im_server_runtime::grpc::middleware::signed_context::{
     VerifiedContext, verify_signed_context_metadata,
 };
-use flare_proto::common::DataPacket;
-use flare_proto::common::data_packet::Payload as DataPayload;
-use flare_proto::common::realtime_control_packet::Payload as RealtimePayload;
 use prost::Message as ProstMessage;
 use prost_types::Timestamp;
 use tonic::{Request, Response, Status};
@@ -100,7 +100,7 @@ const MAX_CAPABILITY_PUSH_USERS: usize = 32;
 
 fn validate_capability_push(
     body: &PushCapabilityRequest,
-) -> Result<flare_proto::common::CapabilityPacket, Status> {
+) -> Result<flare_im_core_protocol_grpc_types::common::CapabilityPacket, Status> {
     let packet = body
         .packet
         .clone()
@@ -116,7 +116,7 @@ fn validate_capability_push(
 }
 
 fn validate_delivery_body(body: &DeliverToConversationRequest) -> Result<(), Status> {
-    use flare_grpc_proto::access_gateway::deliver_to_conversation_request::Payload;
+    use flare_im_core_protocol_grpc::access_gateway::deliver_to_conversation_request::Payload;
     if body.conversation_id.is_empty() || body.conversation_id.trim() != body.conversation_id {
         return Err(Status::invalid_argument(
             "canonical conversation id required",
@@ -240,7 +240,7 @@ impl AccessGatewayService for AccessGatewayHandler {
         validate_delivery_body(request.get_ref())?;
         let req = request.into_inner();
         {
-            use flare_grpc_proto::access_gateway::deliver_to_conversation_request::Payload;
+            use flare_im_core_protocol_grpc::access_gateway::deliver_to_conversation_request::Payload;
             let payload_kind = match &req.payload {
                 Some(Payload::Messages(delivery)) => {
                     format!("messages({})", delivery.messages.len())
@@ -521,7 +521,7 @@ impl AccessGatewayService for AccessGatewayHandler {
 #[cfg(test)]
 mod realtime_relay_tests {
     use super::*;
-    use flare_proto::common::RealtimeControlPacket;
+    use flare_im_core_protocol_grpc_types::common::RealtimeControlPacket;
 
     fn claims() -> SignedContextClaims {
         SignedContextClaims {
@@ -648,10 +648,10 @@ mod realtime_relay_tests {
 
     #[test]
     fn conversation_delivery_rejects_body_target_mismatch() {
-        use flare_grpc_proto::access_gateway::{
+        use flare_im_core_protocol_grpc::access_gateway::{
             ConversationMessagesDelivery, deliver_to_conversation_request::Payload,
         };
-        let message = flare_proto::common::Message {
+        let message = flare_im_core_protocol_grpc_types::common::Message {
             conversation_id: "other".into(),
             ..Default::default()
         };

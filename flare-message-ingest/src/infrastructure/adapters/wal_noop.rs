@@ -30,8 +30,13 @@ impl WalRepository for NoopWalRepository {
     fn find_by_message_id<'a>(
         &'a self,
         _message_id: &'a str,
-    ) -> Pin<Box<dyn Future<Output = Result<Option<flare_proto::common::Message>>> + Send + 'a>>
-    {
+    ) -> Pin<
+        Box<
+            dyn Future<Output = Result<Option<flare_im_core_protocol_grpc_types::common::Message>>>
+                + Send
+                + 'a,
+        >,
+    > {
         Box::pin(async { Ok(None) })
     }
 

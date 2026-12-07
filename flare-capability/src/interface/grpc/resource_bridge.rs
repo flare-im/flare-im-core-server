@@ -1,11 +1,11 @@
 //! The plugin host bridge listener: plugins read resources and publish entity state here.
 use crate::application::handlers::command::resource_bridge::{BridgeCredential, ResourceBridge};
 use crate::domain::aggregate::capability::CapabilityError;
-use flare_grpc_proto::capability::{
-    GenericRequest, GenericResponse, plugin_host_bridge_service_server::PluginHostBridgeService,
-};
 use flare_im_core_capability_core::plugin::invocation::{
     PLUGIN_CALL_HEADER, PLUGIN_RUNTIME_HEADER,
+};
+use flare_im_core_protocol_grpc::capability::{
+    GenericRequest, GenericResponse, plugin_host_bridge_service_server::PluginHostBridgeService,
 };
 use flare_im_core_service_kit::plugin_platform::{PLUGIN_CARD_UNBOUND, PLUGIN_MESSAGE_RECALLED};
 use std::sync::Arc;
@@ -24,7 +24,7 @@ pub(crate) fn bridge_status(error: CapabilityError) -> Status {
             let code = code.clone();
             flare_im_server_runtime::error::grpc::build_status(
                 tonic::Code::FailedPrecondition,
-                flare_proto::common::ErrorDetail {
+                flare_im_core_protocol_grpc_types::common::ErrorDetail {
                     code: flare_im_server_runtime::error::ErrorCode::PermissionDenied.as_u32()
                         as i32,
                     reason: code,
@@ -143,7 +143,7 @@ mod tests {
     #[tokio::test]
     async fn dedicated_bridge_rpc_rejects_cell_identity_and_duplicate_tickets() {
         use crate::application::handlers::command::resource_bridge_tests::fixture;
-        use flare_grpc_proto::capability::{
+        use flare_im_core_protocol_grpc::capability::{
             GenericRequest, plugin_host_bridge_service_client::PluginHostBridgeServiceClient,
             plugin_host_bridge_service_server::PluginHostBridgeServiceServer,
         };

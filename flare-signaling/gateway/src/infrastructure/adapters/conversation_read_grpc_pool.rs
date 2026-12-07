@@ -1,7 +1,7 @@
 //! Conversation Read gRPC 客户端池（统一读扩散：登录时拉取用户会话列表用于 eager 订阅）。
 
-use flare_grpc_proto::conversation::conversation_read_service_client::ConversationReadServiceClient;
 use flare_im_core_contracts::service_names::{ACCESS_GATEWAY, CONVERSATION};
+use flare_im_core_protocol_grpc::conversation::conversation_read_service_client::ConversationReadServiceClient;
 use std::sync::Arc;
 
 use flare_im_core_service_kit::discovery::{GrpcChannelResolver, connect_static_channel};
@@ -125,7 +125,7 @@ impl ConversationReadGrpcPool {
         tx: &flare_im_core_contracts::Ctx,
         conversation_id: &str,
     ) -> Result<Vec<String>> {
-        use flare_grpc_proto::conversation::ListConversationParticipantsRequest;
+        use flare_im_core_protocol_grpc::conversation::ListConversationParticipantsRequest;
 
         let mut client = self.ensure_client().await?;
         let mut user_ids = Vec::new();
@@ -189,7 +189,7 @@ impl crate::domain::ports::UserConversationListPort for ConversationReadGrpcPool
     ) -> Result<crate::domain::ports::UserConversationPage> {
         let mut client = self.ensure_client().await?;
         let request = self.user_read_request(
-            flare_grpc_proto::conversation::ListConversationsRequest {
+            flare_im_core_protocol_grpc::conversation::ListConversationsRequest {
                 cursor: cursor.to_string(),
                 limit,
                 order: 0,

@@ -3,7 +3,7 @@
 //! 推送选项和客户端协议包（通知、ACK、自定义数据、插件实时包）由生产方编码，worker 不解释，
 //! 在这里是不透明载荷；只在 `infrastructure::adapters::gateway_delivery_grpc` 里还原成 wire 请求。
 
-use flare_proto::common::{Event, Message};
+use flare_im_core_protocol_grpc_types::common::{Event, Message};
 
 /// 一台在线设备及其所在网关。
 #[derive(Debug, Clone)]

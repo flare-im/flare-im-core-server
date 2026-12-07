@@ -1,14 +1,14 @@
 //! Public IM APIs plus an internal business-layer adapter. Core links no business-layer crate.
 use crate::domain::aggregate::capability::{CapabilityError, Result};
 use crate::domain::ports::resource_access::{ResourceAccessBackend, ResourceActor};
-use flare_grpc_proto::capability::{
+use flare_im_core_capability_core::plugin::resource::*;
+use flare_im_core_protocol_grpc::capability::{
     GenericRequest, plugin_resource_backend_service_client::PluginResourceBackendServiceClient,
 };
-use flare_grpc_proto::conversation::{
+use flare_im_core_protocol_grpc::conversation::{
     GetConversationDetailRequest, ListConversationParticipantsRequest,
     conversation_read_service_client::ConversationReadServiceClient,
 };
-use flare_im_core_capability_core::plugin::resource::*;
 use flare_im_core_service_kit::discovery::GrpcChannelResolver;
 use flare_im_server_runtime::{
     SignedActorType, SignedContextIdentity, SignedContextSigner, set_signed_context_token,
@@ -284,7 +284,7 @@ impl GrpcResourceAccess {
     async fn business_resource(
         &self,
         actor: &ResourceActor,
-        detail: &flare_proto::common::ConversationDetail,
+        detail: &flare_im_core_protocol_grpc_types::common::ConversationDetail,
         read: &ResourceRead,
     ) -> Result<Value> {
         let authority = self

@@ -18,10 +18,10 @@ pub use admin_service::ConversationAdminGrpcHandler;
 
 use std::sync::Arc;
 
-use flare_grpc_proto::conversation::conversation_internal_read_service_server::ConversationInternalReadServiceServer;
-use flare_grpc_proto::conversation::conversation_read_service_server::ConversationReadServiceServer;
-use flare_grpc_proto::conversation::message_read_receipt_service_server::MessageReadReceiptServiceServer;
-use flare_grpc_proto::conversation::user_notification_settings_service_server::UserNotificationSettingsServiceServer;
+use flare_im_core_protocol_grpc::conversation::conversation_internal_read_service_server::ConversationInternalReadServiceServer;
+use flare_im_core_protocol_grpc::conversation::conversation_read_service_server::ConversationReadServiceServer;
+use flare_im_core_protocol_grpc::conversation::message_read_receipt_service_server::MessageReadReceiptServiceServer;
+use flare_im_core_protocol_grpc::conversation::user_notification_settings_service_server::UserNotificationSettingsServiceServer;
 use flare_im_core_service_kit::trusted_integration::TrustedIntegrationPrincipals;
 use flare_im_server_runtime::auth::SignedContextVerifier;
 use flare_im_server_runtime::{SignedActorType, SignedIdentityLayer, SignedIdentityService};

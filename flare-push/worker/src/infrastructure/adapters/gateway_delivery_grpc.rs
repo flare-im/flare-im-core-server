@@ -3,17 +3,17 @@
 use std::sync::Arc;
 
 use async_trait::async_trait;
-use flare_grpc_proto::access_gateway::{
+use flare_im_core_contracts::Ctx;
+use flare_im_core_protocol_grpc::access_gateway::{
     ConversationEventsDelivery, ConversationMessagesDelivery, ConversationWatermarkPing,
     DeliverToConversationRequest, PushAckRequest, PushCapabilityRequest, PushCustomRequest,
     PushNotificationRequest, PushOptions,
     deliver_to_conversation_request::Payload as DeliverPayload,
 };
-use flare_im_core_contracts::Ctx;
+use flare_im_core_protocol_grpc_types::common::EventEnvelopeDeliveryMode;
 use flare_im_core_service_kit::gateway::{GatewayRouter, GatewayRouterTrait};
 use flare_im_server_runtime::error::Result;
 use flare_im_server_runtime::{ErrorCode, flare_err};
-use flare_proto::common::EventEnvelopeDeliveryMode;
 
 use crate::domain::aggregate::{
     CapabilityPush, ConversationDelivery, ConversationPayload, DirectPush, DirectPushKind,

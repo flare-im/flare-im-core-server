@@ -5,8 +5,8 @@
 //! （[`super::signed_notification_settings_service`]）只放行用户身份，处理器再核对一次：上下文里
 //! 带了身份就必须是用户；读写的永远是上下文里的用户本人，请求不带 user_id 与 app_id。
 
-use flare_grpc_proto::conversation::user_notification_settings_service_server::UserNotificationSettingsService;
-use flare_grpc_proto::conversation::{
+use flare_im_core_protocol_grpc::conversation::user_notification_settings_service_server::UserNotificationSettingsService;
+use flare_im_core_protocol_grpc::conversation::{
     GetUserNotificationSettingsRequest, GetUserNotificationSettingsResponse,
     UpdateUserNotificationSettingsRequest, UpdateUserNotificationSettingsResponse,
 };

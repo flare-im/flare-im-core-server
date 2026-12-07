@@ -13,8 +13,8 @@ use std::sync::Arc;
 
 use flare_im_core_contracts::Ctx;
 use flare_im_core_contracts::constants::user_inbox::user_inbox_recipient;
+use flare_im_core_protocol_grpc_types::common::EventType;
 use flare_im_server_runtime::error::Result;
-use flare_proto::common::EventType;
 use tracing::{debug, warn};
 
 use crate::model::ConversationType;

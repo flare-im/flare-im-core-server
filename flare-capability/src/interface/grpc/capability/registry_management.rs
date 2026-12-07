@@ -1,10 +1,10 @@
 //! Staff registry operations use descriptor-bound grants and source-owned transactions.
 mod views;
 
-use flare_grpc_proto::capability::{
+use flare_im_core_protocol_grpc::capability::{
     plugin_registry_admin_service_server::PluginRegistryAdminService, *,
 };
-use flare_grpc_proto::flare::gateway::v1::JsonValue;
+use flare_im_core_protocol_grpc::flare::gateway::v1::JsonValue;
 use flare_im_core_service_kit::{
     audit_effects::durable::StaffAudit,
     staff_context::{VerifiedStaff, management_staff},

@@ -3,8 +3,8 @@
 use crate::push_delivery::{INTERNAL_CTX_PUBLIC_KEY_ENV, INTERNAL_CTX_PUBLIC_KEYS_ENV};
 use flare_im_core_contracts::app::normalize_app_id;
 use flare_im_core_contracts::domain::app::is_valid_app_id;
-pub use flare_im_plugin_protocol::staff_reauth::STAFF_REAUTH_HEADER;
-use flare_im_plugin_protocol::staff_reauth::valid_staff_reauth_token;
+pub use flare_im_plugin_sdk_protocol::staff_reauth::STAFF_REAUTH_HEADER;
+use flare_im_plugin_sdk_protocol::staff_reauth::valid_staff_reauth_token;
 use flare_im_server_runtime::SignedContextVerifier;
 use flare_im_server_runtime::auth::{KeySet, SignedContextClaims, kid};
 use flare_im_server_runtime::context::{Ctx, keys};
@@ -45,7 +45,7 @@ pub fn management_rpc_layer(
 ) -> Result<flare_im_server_runtime_gateway::context::RpcContextLayer> {
     use flare_im_server_runtime_gateway::routes::{Routes, descriptor_digest};
 
-    let descriptor = flare_grpc_proto::FILE_DESCRIPTOR_SET;
+    let descriptor = flare_im_core_protocol_grpc::FILE_DESCRIPTOR_SET;
     let routes = Routes::load(descriptor, descriptor_digest(descriptor))
         .map_err(|error| {
             ErrorBuilder::new(
@@ -514,7 +514,9 @@ mod tests {
             "a.b.c,d.e.f".into(),
             format!(
                 "a.b.{}",
-                "c".repeat(flare_im_plugin_protocol::staff_reauth::MAX_STAFF_REAUTH_TOKEN_BYTES)
+                "c".repeat(
+                    flare_im_plugin_sdk_protocol::staff_reauth::MAX_STAFF_REAUTH_TOKEN_BYTES
+                )
             ),
         ] {
             let mut request = with_token((), &token);

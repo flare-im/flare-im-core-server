@@ -1,8 +1,8 @@
 //! `MessageReadReceiptService`：群聊消息的已读摘要与已读名单（只读）。身份边界与
 //! `ConversationReadService` 相同（见 [`super::signed_read_receipt_service`]）。
 
-use flare_grpc_proto::conversation::message_read_receipt_service_server::MessageReadReceiptService;
-use flare_grpc_proto::conversation::{
+use flare_im_core_protocol_grpc::conversation::message_read_receipt_service_server::MessageReadReceiptService;
+use flare_im_core_protocol_grpc::conversation::{
     GetMessageReadSummariesRequest, GetMessageReadSummariesResponse, ListMessageReadersRequest,
     ListMessageReadersResponse,
 };

@@ -8,8 +8,8 @@
 
 use std::sync::Arc;
 
-use flare_grpc_proto::control::client_build_stats_service_server::ClientBuildStatsService;
-use flare_grpc_proto::control::{
+use flare_im_core_protocol_grpc::control::client_build_stats_service_server::ClientBuildStatsService;
+use flare_im_core_protocol_grpc::control::{
     ConnectionBuildCount, ConnectionBuilds, GetConnectionBuildsRequest,
 };
 use flare_im_core_service_kit::control_auth::{

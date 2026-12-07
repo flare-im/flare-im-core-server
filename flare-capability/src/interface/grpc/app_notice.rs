@@ -5,10 +5,10 @@
 
 use std::sync::Arc;
 
-use flare_grpc_proto::capability::app_notice_service_server::AppNoticeService;
-use flare_grpc_proto::capability::{PublishAppNoticeRequest, PublishAppNoticeResponse};
 use flare_im_core_contracts::app::normalize_app_id;
 use flare_im_core_contracts::domain::app::is_valid_app_id;
+use flare_im_core_protocol_grpc::capability::app_notice_service_server::AppNoticeService;
+use flare_im_core_protocol_grpc::capability::{PublishAppNoticeRequest, PublishAppNoticeResponse};
 use flare_im_core_service_kit::app_notice::ALL_APPS;
 use flare_im_server_runtime::auth::{SignedActorType, SignedContextVerifier};
 use flare_im_server_runtime::grpc::middleware::signed_context::{

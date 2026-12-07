@@ -1,7 +1,7 @@
 //! 读侧领域事件模型。线上形状是 Core 共享内核的 `flare.common.v1.Event`（coding §1.1 M2 例外），
 //! 事件类型号与整条事件的编解码在这里实现一次，存储与 gRPC 两侧共用。
 
-use flare_proto::common::{Event as WireEvent, EventType as WireEventType};
+use flare_im_core_protocol_grpc_types::common::{Event as WireEvent, EventType as WireEventType};
 use prost::Message as _;
 
 /// 事件类型（与 common/event.proto EventType 语义对齐）

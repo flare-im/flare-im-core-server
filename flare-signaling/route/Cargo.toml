@@ -1,5 +1,6 @@
 [package]
 name = "flare-signaling-route"
+publish = false
 license.workspace = true
 version.workspace = true
 edition.workspace = true
@@ -15,8 +16,8 @@ path = "src/main.rs"
 flare-im-server-runtime-config = { workspace = true }
 flare-im-server-runtime = { workspace = true, features = ["grpc", "discovery"] }
 flare-im-server-runtime-lifecycle = { workspace = true }
-flare-proto = { workspace = true }
-flare-grpc-proto = { workspace = true }
+flare-im-core-protocol-grpc-types = { workspace = true }
+flare-im-core-protocol-grpc = { workspace = true }
 flare-im-core-contracts = { workspace = true }
 flare-im-core-service-kit = { workspace = true }
 tokio = { workspace = true }

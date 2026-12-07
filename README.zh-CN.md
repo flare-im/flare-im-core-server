@@ -272,7 +272,7 @@ Core 使用强类型 `MessageContent` 和 `Event` 表达稳定语义，`attribut
 | 领域 | 选型 |
 |------|------|
 | 语言与运行时 | Rust 2024 edition、Tokio |
-| RPC | Tonic gRPC、Protobuf (`flare-proto` / `flare-grpc-proto`) |
+| RPC | Tonic gRPC、Protobuf (`flare-im-core-protocol-grpc-types` / `flare-im-core-protocol-grpc`) |
 | HTTP API | Axum、utoipa OpenAPI |
 | 业务系统接入 | gRPC Hook + typed gRPC；HTTP/OpenAPI 作为 facade |
 | MQ | NATS JetStream 默认；本地 Kafka 通过独立 compose 变体启动，生产同链路二选一 |
@@ -336,7 +336,7 @@ make stop   # 停止全部 Core 服务
 | **五分钟跑起来** | [QUICKSTART](https://github.com/flare-im/flare-im-core-server/blob/main/docs/QUICKSTART.md) —— 起服务、手签 token、调通接口，**不需要自建用户体系** |
 | 接入自己的用户系统 | 在服务端验证业务会话并换取 Core 应用令牌，提供签发方公钥与吊销快照 |
 | 加自己的业务规则 | `message.pre_send` Hook，见 [Hook 合同](docs/HOOK-PLUGIN-CONTRACT.md) |
-| 做界面 | [`@flare-im/vue-ui`](https://www.npmjs.com/package/@flare-im/vue-ui) —— 107 个组件，四端一致的契约 |
+| 做界面 | [`@flare-im/design-vue`](https://www.npmjs.com/package/@flare-im/design-vue) —— 107 个组件，四端一致的契约 |
 | 报安全问题 | [SECURITY.md](.github/SECURITY.md)，**请勿开公开 issue** |
 
 ## 需要账号体系与 IM 业务能力时

@@ -6,6 +6,9 @@ use std::sync::Mutex;
 
 use ed25519_dalek::SigningKey;
 use ed25519_dalek::pkcs8::{EncodePrivateKey, EncodePublicKey};
+use flare_im_core_protocol_grpc_types::common::{
+    DeviceAppState as ProtoAppState, DeviceAttention as ProtoAttention,
+};
 use flare_im_core_service_kit::control_auth::{
     CORE_PROJECTION_AUDIENCE, fixtures::ISSUER as TEST_ISSUER,
     fixtures::PROJECTION_SUBJECT as TEST_PROJECTOR, fixtures::SCHEDULER_SUBJECT,
@@ -14,7 +17,6 @@ use flare_im_server_runtime::auth::kid;
 use flare_im_server_runtime::context::Context;
 use flare_im_server_runtime::error::Result as FlareResult;
 use flare_im_server_runtime::{SignedContextIdentity, SignedContextSigner};
-use flare_proto::common::{DeviceAppState as ProtoAppState, DeviceAttention as ProtoAttention};
 use tokio::sync::mpsc;
 use tonic::Code;
 

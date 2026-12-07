@@ -1,13 +1,13 @@
 //! `PluginRuntime` over gRPC: `Inspect` needs no credential, `ApplyApp` carries Core's ticket.
 use std::time::Duration;
 
-use flare_grpc_proto::capability::{
+use flare_im_core_capability_core::plugin::data::{DataRequest, OPERATION as DATA_OPERATION};
+use flare_im_core_capability_core::plugin::invocation::PLUGIN_CALL_HEADER;
+use flare_im_core_protocol_grpc::capability::{
     GenericRequest, PluginAppState, PluginRuntimeInspectRequest,
     extension_plugin_service_client::ExtensionPluginServiceClient,
     plugin_runtime_service_client::PluginRuntimeServiceClient,
 };
-use flare_im_core_capability_core::plugin::data::{DataRequest, OPERATION as DATA_OPERATION};
-use flare_im_core_capability_core::plugin::invocation::PLUGIN_CALL_HEADER;
 use serde_json::Value;
 use tonic::metadata::MetadataValue;
 use tonic::transport::{Channel, Endpoint};

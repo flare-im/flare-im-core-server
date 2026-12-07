@@ -78,7 +78,7 @@ impl ApplicationBootstrap {
             .add_spawn_with_shutdown("storage-reader-grpc", move |shutdown_rx| async move {
                 let admin_service = tower::Layer::layer(
                     &admin_context,
-                    flare_grpc_proto::storage::storage_admin_service_server::StorageAdminServiceServer::new(handler.clone()),
+                    flare_im_core_protocol_grpc::storage::storage_admin_service_server::StorageAdminServiceServer::new(handler.clone()),
                 );
                 let message_lookup_service =
                     crate::interface::grpc::message_lookup_service(handler.clone());

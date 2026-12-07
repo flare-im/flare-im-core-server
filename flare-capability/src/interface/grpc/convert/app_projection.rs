@@ -1,11 +1,11 @@
 //! `flare.control.v1.AppProjectionService` 来件 → 应用投影记录、凭据快照与客户端策略（含校验）。
 
-use flare_grpc_proto::control::{
-    AppProjectionUpsert, AppStatus as ProtoStatus, ClientPolicyUpsert, CredentialsProjectionUpsert,
-};
 use flare_im_core_contracts::app::normalize_app_id;
 use flare_im_core_contracts::domain::app::{
     AppCoreQuota, AppQuota, AppStatus, ClientBuildPolicy, ClientBuildRange, is_valid_app_id,
+};
+use flare_im_core_protocol_grpc::control::{
+    AppProjectionUpsert, AppStatus as ProtoStatus, ClientPolicyUpsert, CredentialsProjectionUpsert,
 };
 use flare_im_server_runtime::auth::credential_snapshot::{
     CredentialKeyRecord, CredentialSnapshot, MAX_CREDENTIAL_KEYS,

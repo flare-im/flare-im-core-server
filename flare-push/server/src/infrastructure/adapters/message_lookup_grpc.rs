@@ -6,12 +6,12 @@
 use std::sync::Arc;
 use std::time::Duration;
 
-use flare_grpc_proto::storage::QueryMessagesBySeqRequest;
-use flare_grpc_proto::storage::storage_reader_service_client::StorageReaderServiceClient;
 use flare_im_core_contracts::Ctx;
 use flare_im_core_contracts::service_names::STORAGE_READER;
+use flare_im_core_protocol_grpc::storage::QueryMessagesBySeqRequest;
+use flare_im_core_protocol_grpc::storage::storage_reader_service_client::StorageReaderServiceClient;
+use flare_im_core_protocol_grpc_types::common::Message;
 use flare_im_server_runtime::error::{ErrorCode, FlareError};
-use flare_proto::common::Message;
 use tokio::sync::Mutex;
 use tonic::transport::Channel;
 

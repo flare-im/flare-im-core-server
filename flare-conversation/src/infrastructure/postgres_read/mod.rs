@@ -126,7 +126,7 @@ pub(crate) fn clamp_participant_page_limit(limit: i32) -> i32 {
 /// (预览文本, content_type 标签)。文本类取正文,媒体/卡片等取占位标签;解码失败或空 → (None, None)。
 /// 仅在读会话列表时按会话取最后一行解码,不新增落库列。
 fn last_message_preview_from_content(bytes: Option<&[u8]>) -> (Option<String>, Option<String>) {
-    use flare_proto::common::{MessageContent, message_content::Content};
+    use flare_im_core_protocol_grpc_types::common::{MessageContent, message_content::Content};
     use prost::Message as _;
     let bytes = match bytes {
         Some(b) if !b.is_empty() => b,

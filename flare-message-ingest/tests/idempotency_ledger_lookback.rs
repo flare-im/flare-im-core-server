@@ -20,6 +20,10 @@ use flare_im_core_message_pipeline::HookExecutionService;
 use flare_im_core_message_pipeline::MqPushRepository;
 use flare_im_core_message_pipeline::RecipientRepository;
 use flare_im_core_message_pipeline::{ExtensionOrchestrator, ExtensionRouting};
+use flare_im_core_protocol_grpc_types::common::message_content::Content;
+use flare_im_core_protocol_grpc_types::common::{
+    Message, MessageContent, MessageSource, MessageType, MqEnvelope, TextContent, mq_envelope,
+};
 use flare_im_core_seq::SequenceAllocator;
 use flare_im_core_service_kit::metrics::MessageOrchestratorMetrics;
 use flare_im_server_runtime::Context;
@@ -39,10 +43,6 @@ use flare_message_ingest::domain::ports::{
 };
 use flare_message_ingest::domain::read_repo::{IdempotencyLedger, LedgerRecord};
 use flare_message_ingest::infrastructure::adapters::wal_noop::NoopWalRepository;
-use flare_proto::common::message_content::Content;
-use flare_proto::common::{
-    Message, MessageContent, MessageSource, MessageType, MqEnvelope, TextContent, mq_envelope,
-};
 use prost::Message as _;
 use tokio::io::{AsyncReadExt, AsyncWriteExt};
 
@@ -238,7 +238,7 @@ impl RecipientRepository for NoRecipients {
         _ctx: &'a Ctx,
         _message_id: &'a str,
         _conversation_id: &'a str,
-        _event_type: flare_proto::common::EventType,
+        _event_type: flare_im_core_protocol_grpc_types::common::EventType,
     ) -> Recipients<'a, Vec<String>> {
         Box::pin(async { Ok(Vec::new()) })
     }
@@ -395,7 +395,8 @@ fn now_ms() -> i64 {
 fn text(client_msg_id: &str, created_at: i64) -> SendMessageCommand {
     let message = Message {
         conversation_id: GROUP.to_string(),
-        conversation_type: flare_proto::common::ConversationType::Group as i32,
+        conversation_type: flare_im_core_protocol_grpc_types::common::ConversationType::Group
+            as i32,
         sender_id: SENDER.to_string(),
         client_msg_id: client_msg_id.to_string(),
         source: MessageSource::User as i32,

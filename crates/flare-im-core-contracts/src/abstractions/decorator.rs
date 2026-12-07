@@ -3,7 +3,7 @@
 //! 在消息链上对已读标记、@提及等做增强，不修改核心消息体结构，便于可插拔与测试。
 //! 采用「按值传入、返回装饰后的 Message」避免异步与引用生命周期冲突。
 
-use flare_proto::common::Message;
+use flare_im_core_protocol_grpc_types::common::Message;
 
 use flare_im_server_runtime_base::error::Result;
 

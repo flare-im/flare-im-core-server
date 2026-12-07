@@ -127,7 +127,7 @@ pub(super) async fn query_events(
         // The archived send event still carries the original body. A user who explicitly
         // requests message events must not bypass a conversation-wide delete.
         b.push(" AND (event_type <> ");
-        b.push_bind(flare_proto::common::EventType::EventMessage as i32);
+        b.push_bind(flare_im_core_protocol_grpc_types::common::EventType::EventMessage as i32);
         b.push(" OR NOT EXISTS (SELECT 1 FROM messages m JOIN message_visibility mv ON mv.app_id = m.app_id AND mv.message_id = m.server_id WHERE m.app_id = events.app_id AND m.conversation_id = events.conversation_id AND m.seq = events.seq AND mv.scope = 2 AND mv.visibility_status IN (1, 2)))");
     }
     if before_seq > 0 {
@@ -186,7 +186,7 @@ pub(super) async fn query_events(
 fn proto_event_from_row(
     row: &sqlx::postgres::PgRow,
     conversation_id: &str,
-) -> Result<flare_proto::common::Event> {
+) -> Result<flare_im_core_protocol_grpc_types::common::Event> {
     let seq: i64 = row.try_get("seq").db_context("row seq")?;
     let event_type: i32 = row.try_get("event_type").db_context("row event_type")?;
     let created_at: DateTime<Utc> = row.try_get("created_at").db_context("row created_at")?;
@@ -216,7 +216,7 @@ fn proto_event_from_row(
                 seq,
                 "proto_event_from_events_row failed; returning shell Event"
             );
-            flare_proto::common::Event {
+            flare_im_core_protocol_grpc_types::common::Event {
                 conversation_id: conversation_id.to_string(),
                 conversation_seq: seq as u64,
                 r#type: event_type,

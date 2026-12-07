@@ -2,15 +2,15 @@
 //! 写入侧仅序列化 `Event.payload` oneof 的内层消息（见 `flare-storage/writer` `event_stream.rs`）。
 
 use chrono::{DateTime, Utc};
-use flare_im_server_runtime::error::{ErrorCode, FlareError, map_infra_error};
-use flare_proto::common::event::Payload as EventPayload;
-use flare_proto::common::{
+use flare_im_core_protocol_grpc_types::common::event::Payload as EventPayload;
+use flare_im_core_protocol_grpc_types::common::{
     ConversationDeleteEvent, ConversationUpdateEvent, CustomEvent, Event,
     EventType as ProtoEventType, MarkEvent, Message, MessageDeleteEvent, MessageEditEvent,
     MessageRecallEvent, MessageRetentionExpiredEvent, MessageRetentionPurgedEvent,
     MessageRetentionScheduledEvent, PinEvent, PluginStateEvent, ReactionEvent, ReadReceiptEvent,
     UnmarkEvent, UnpinEvent,
 };
+use flare_im_server_runtime::error::{ErrorCode, FlareError, map_infra_error};
 use prost::Message as ProstMessage;
 
 /// 由 `events` 表一行组装完整 `Event`（`event_id` = `{conversation_id}:{seq}`）。

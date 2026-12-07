@@ -4,7 +4,7 @@ use std::{collections::HashMap, sync::Arc, time::Duration};
 
 use base64::{Engine, engine::general_purpose::URL_SAFE_NO_PAD};
 use ed25519_dalek::{Signature, VerifyingKey};
-use flare_grpc_proto::{
+use flare_im_core_protocol_grpc::{
     control::{
         ApplicationTokenSnapshot, ApplicationTokenSnapshotRequest, GatewayCredentialVersion,
         GatewayCredentialWatchRequest, application_token_revocation::Target,
@@ -522,7 +522,7 @@ fn epoch_seconds() -> i64 {
 mod tests {
     use super::*;
     use ed25519_dalek::{SigningKey, pkcs8::EncodePrivateKey};
-    use flare_grpc_proto::control::ApplicationVerificationKey;
+    use flare_im_core_protocol_grpc::control::ApplicationVerificationKey;
     use flare_im_server_runtime::auth::{TokenClaims, token::application::ApplicationTokenSigner};
 
     #[tokio::test]

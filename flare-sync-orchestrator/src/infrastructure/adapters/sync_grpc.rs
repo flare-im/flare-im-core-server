@@ -2,27 +2,27 @@
 //!
 //! 本模块实现 application 层定义的 Port trait，使用 tonic 框架。
 
-use flare_grpc_proto::conversation::conversation_manage_service_client::ConversationManageServiceClient;
-use flare_grpc_proto::conversation::conversation_read_service_client::ConversationReadServiceClient;
-use flare_grpc_proto::conversation::user_notification_settings_service_client::UserNotificationSettingsServiceClient;
-use flare_grpc_proto::conversation::{
+use flare_im_core_contracts::Ctx;
+use flare_im_core_contracts::app::normalize_optional_app_id;
+use flare_im_core_contracts::service_names::{CONVERSATION, STORAGE_READER};
+use flare_im_core_protocol_grpc::conversation::conversation_manage_service_client::ConversationManageServiceClient;
+use flare_im_core_protocol_grpc::conversation::conversation_read_service_client::ConversationReadServiceClient;
+use flare_im_core_protocol_grpc::conversation::user_notification_settings_service_client::UserNotificationSettingsServiceClient;
+use flare_im_core_protocol_grpc::conversation::{
     ConversationBootstrapRequest, GetConversationDetailRequest, GetUserNotificationSettingsRequest,
     ListConversationParticipantsRequest, UpdateConversationUserSettingsRequest,
     UpdateCursorRequest, UpdateUserNotificationSettingsRequest,
 };
-use flare_grpc_proto::storage::storage_reader_service_client::StorageReaderServiceClient;
-use flare_grpc_proto::storage::{
+use flare_im_core_protocol_grpc::storage::storage_reader_service_client::StorageReaderServiceClient;
+use flare_im_core_protocol_grpc::storage::{
     ConversationWindowTarget, GetConversationMessageHeadRequest, QueryConversationEventsRequest,
     QueryConversationsMessageWindowsRequest, QueryMessagesBySeqRequest,
 };
-use flare_im_core_contracts::Ctx;
-use flare_im_core_contracts::app::normalize_optional_app_id;
-use flare_im_core_contracts::service_names::{CONVERSATION, STORAGE_READER};
+use flare_im_core_protocol_grpc_types::Message;
+use flare_im_core_protocol_grpc_types::common::UserNotificationSettingsSync;
 use flare_im_core_service_kit::discovery::ConsulAgent;
 use flare_im_server_runtime::error::{ErrorBuilder, ErrorCode, FlareError};
 use flare_im_server_runtime_config::Registry;
-use flare_proto::Message;
-use flare_proto::common::UserNotificationSettingsSync;
 use prost::Message as _;
 use redis::aio::ConnectionManager;
 use std::collections::{BTreeMap, HashMap};
@@ -387,8 +387,8 @@ impl ConversationSyncPort for GrpcSyncAdapters {
         ctx: &Ctx,
         conversation: EnsureConversation,
     ) -> Result<(), FlareError> {
-        // 建群约定（attributes 携带 conversation_id 等）唯一实现在 flare-grpc-proto。
-        let req = flare_grpc_proto::ensure_conversation_request(
+        // 建群约定（attributes 携带 conversation_id 等）唯一实现在 flare-im-core-protocol-grpc。
+        let req = flare_im_core_protocol_grpc::ensure_conversation_request(
             &conversation.conversation_id,
             conversation.conversation_type,
             conversation.business_type,
@@ -659,7 +659,9 @@ mod tests {
     /// 客户端的通知设置补丁原样翻成会话服务的部分更新；坏载荷报参数错误。
     #[test]
     fn notification_settings_patch_maps_to_the_update_request() {
-        use flare_proto::common::{NotificationPreview, QuietHours, UserNotificationSettingsSync};
+        use flare_im_core_protocol_grpc_types::common::{
+            NotificationPreview, QuietHours, UserNotificationSettingsSync,
+        };
         use prost::Message as _;
 
         let quiet = QuietHours {

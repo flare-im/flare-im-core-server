@@ -564,17 +564,19 @@ async fn run_conversation_broadcast(
     // 大群：读扩散下收件人为空，只带会话 id。
     let req = EventPushRequest {
         user_ids: Vec::new(),
-        events: vec![flare_proto::common::Event {
+        events: vec![flare_im_core_protocol_grpc_types::common::Event {
             conversation_id: "conversation-large".to_string(),
             conversation_seq: 3,
             r#type: EventType::EventMessage as i32,
-            payload: Some(flare_proto::common::event::Payload::Message(
-                flare_proto::common::Message {
-                    conversation_id: "conversation-large".to_string(),
-                    server_id: "m-3".to_string(),
-                    ..Default::default()
-                },
-            )),
+            payload: Some(
+                flare_im_core_protocol_grpc_types::common::event::Payload::Message(
+                    flare_im_core_protocol_grpc_types::common::Message {
+                        conversation_id: "conversation-large".to_string(),
+                        server_id: "m-3".to_string(),
+                        ..Default::default()
+                    },
+                ),
+            ),
             ..Default::default()
         }],
         conversation_id: "conversation-large".to_string(),
@@ -628,12 +630,14 @@ async fn all_push_routes_preserve_request_app_instead_of_deployment_default() {
             let ctx = Arc::new(Context::root().with_app_id(app));
             let request = EventPushRequest {
                 conversation_id: "conversation-large".to_string(),
-                events: vec![flare_proto::common::Event {
+                events: vec![flare_im_core_protocol_grpc_types::common::Event {
                     conversation_id: "conversation-large".to_string(),
                     r#type: EventType::EventMessage as i32,
-                    payload: Some(flare_proto::common::event::Payload::Message(
-                        flare_proto::common::Message::default(),
-                    )),
+                    payload: Some(
+                        flare_im_core_protocol_grpc_types::common::event::Payload::Message(
+                            flare_im_core_protocol_grpc_types::common::Message::default(),
+                        ),
+                    ),
                     ..Default::default()
                 }],
                 ..Default::default()
@@ -644,7 +648,9 @@ async fn all_push_routes_preserve_request_app_instead_of_deployment_default() {
                         &ctx,
                         MessagePushRequest {
                             user_ids: vec!["same-user".to_string()],
-                            messages: vec![flare_proto::common::Message::default()],
+                            messages: vec![
+                                flare_im_core_protocol_grpc_types::common::Message::default(),
+                            ],
                             ..Default::default()
                         },
                     )
@@ -722,9 +728,11 @@ async fn an_oversized_conversation_pushes_its_subscribers() {
 /// 注意这只影响**离线推送**——消息本身照常投递，时间线不会缺内容。
 async fn run_mention_only_push(
     text: &str,
-    mentions: Vec<flare_proto::common::Mention>,
+    mentions: Vec<flare_im_core_protocol_grpc_types::common::Mention>,
 ) -> Vec<String> {
-    use flare_proto::common::{Message, MessageContent, TextContent, message_content::Content};
+    use flare_im_core_protocol_grpc_types::common::{
+        Message, MessageContent, TextContent, message_content::Content,
+    };
 
     let publisher = Arc::new(MockPushTaskPublisher::default());
     let handler = test_router(
@@ -749,21 +757,23 @@ async fn run_mention_only_push(
 
     let req = EventPushRequest {
         user_ids: vec!["user-offline".to_string()],
-        events: vec![flare_proto::common::Event {
+        events: vec![flare_im_core_protocol_grpc_types::common::Event {
             conversation_id: "conversation-group".to_string(),
             conversation_seq: 9,
             r#type: EventType::EventMessage as i32,
-            payload: Some(flare_proto::common::event::Payload::Message(Message {
-                conversation_id: "conversation-group".to_string(),
-                server_id: "m-9".to_string(),
-                content: Some(MessageContent {
-                    content: Some(Content::Text(TextContent {
-                        text: text.to_string(),
-                        mentions,
-                    })),
+            payload: Some(
+                flare_im_core_protocol_grpc_types::common::event::Payload::Message(Message {
+                    conversation_id: "conversation-group".to_string(),
+                    server_id: "m-9".to_string(),
+                    content: Some(MessageContent {
+                        content: Some(Content::Text(TextContent {
+                            text: text.to_string(),
+                            mentions,
+                        })),
+                    }),
+                    ..Default::default()
                 }),
-                ..Default::default()
-            })),
+            ),
             ..Default::default()
         }],
         conversation_id: "conversation-group".to_string(),
@@ -855,8 +865,8 @@ async fn mention_only_skips_offline_push_when_not_mentioned() {
 async fn mention_only_still_pushes_when_mentioned() {
     let offline = run_mention_only_push(
         "@某人 看一下",
-        vec![flare_proto::common::Mention {
-            r#type: flare_proto::common::MentionType::User as i32,
+        vec![flare_im_core_protocol_grpc_types::common::Mention {
+            r#type: flare_im_core_protocol_grpc_types::common::MentionType::User as i32,
             user_id: "user-offline".to_string(),
             ..Default::default()
         }],
@@ -873,8 +883,8 @@ async fn mention_only_still_pushes_when_mentioned() {
 async fn mention_all_counts_as_mentioning_everyone() {
     let offline = run_mention_only_push(
         "@所有人 通知",
-        vec![flare_proto::common::Mention {
-            r#type: flare_proto::common::MentionType::All as i32,
+        vec![flare_im_core_protocol_grpc_types::common::Mention {
+            r#type: flare_im_core_protocol_grpc_types::common::MentionType::All as i32,
             ..Default::default()
         }],
     )
@@ -906,17 +916,19 @@ async fn inline_event_creates_offline_tasks_for_offline_recipients() {
     let ctx = Arc::new(Context::root().with_app_id("app-a"));
     let req = EventPushRequest {
         user_ids: vec!["user-online".to_string(), "user-offline".to_string()],
-        events: vec![flare_proto::common::Event {
+        events: vec![flare_im_core_protocol_grpc_types::common::Event {
             conversation_id: "conversation-group".to_string(),
             conversation_seq: 7,
             r#type: EventType::EventMessage as i32,
-            payload: Some(flare_proto::common::event::Payload::Message(
-                flare_proto::common::Message {
-                    conversation_id: "conversation-group".to_string(),
-                    server_id: "m-7".to_string(),
-                    ..Default::default()
-                },
-            )),
+            payload: Some(
+                flare_im_core_protocol_grpc_types::common::event::Payload::Message(
+                    flare_im_core_protocol_grpc_types::common::Message {
+                        conversation_id: "conversation-group".to_string(),
+                        server_id: "m-7".to_string(),
+                        ..Default::default()
+                    },
+                ),
+            ),
             ..Default::default()
         }],
         conversation_id: "conversation-group".to_string(),
@@ -961,7 +973,7 @@ async fn muted_conversation_gets_no_offline_push() {
 
 #[tokio::test]
 async fn sync_only_notice_ignores_mobile_mute_and_stale_online_index_without_offline_fanout() {
-    use flare_proto::common::{
+    use flare_im_core_protocol_grpc_types::common::{
         Event, Message, MessageContent, NotificationContent, event::Payload,
         message_content::Content,
     };
@@ -1347,9 +1359,11 @@ pub(super) fn text_message(
     server_id: &str,
     seq: u64,
     sender_id: &str,
-) -> flare_proto::common::Message {
-    use flare_proto::common::{MessageContent, TextContent, message_content::Content};
-    flare_proto::common::Message {
+) -> flare_im_core_protocol_grpc_types::common::Message {
+    use flare_im_core_protocol_grpc_types::common::{
+        MessageContent, TextContent, message_content::Content,
+    };
+    flare_im_core_protocol_grpc_types::common::Message {
         conversation_id: conversation_id.to_string(),
         server_id: server_id.to_string(),
         conversation_seq: seq,
@@ -1366,7 +1380,7 @@ pub(super) fn text_message(
 
 pub(super) fn message_request(
     recipients: &[&str],
-    message: flare_proto::common::Message,
+    message: flare_im_core_protocol_grpc_types::common::Message,
 ) -> MessagePushRequest {
     MessagePushRequest {
         user_ids: recipients.iter().map(|user| user.to_string()).collect(),
@@ -1377,7 +1391,7 @@ pub(super) fn message_request(
 
 fn message_event_request(
     recipients: &[&str],
-    message: flare_proto::common::Message,
+    message: flare_im_core_protocol_grpc_types::common::Message,
 ) -> EventPushRequest {
     EventPushRequest {
         user_ids: recipients.iter().map(|user| user.to_string()).collect(),
@@ -1386,12 +1400,14 @@ fn message_event_request(
         delivery_mode: EventDeliveryMode::PingWithInline,
         inline_events_truncated: false,
         options: None,
-        events: vec![flare_proto::common::Event {
+        events: vec![flare_im_core_protocol_grpc_types::common::Event {
             conversation_id: message.conversation_id.clone(),
             conversation_seq: message.conversation_seq,
             r#type: EventType::EventMessage as i32,
             event_id: format!("evt-{}", message.server_id),
-            payload: Some(flare_proto::common::event::Payload::Message(message)),
+            payload: Some(
+                flare_im_core_protocol_grpc_types::common::event::Payload::Message(message),
+            ),
             ..Default::default()
         }],
     }

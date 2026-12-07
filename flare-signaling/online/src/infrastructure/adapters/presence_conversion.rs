@@ -1,8 +1,10 @@
-//! Redis 在线状态频道的载荷编码：领域事件 → `flare_grpc_proto` 消息（`presence_events:*`、
+//! Redis 在线状态频道的载荷编码：领域事件 → `flare_im_core_protocol_grpc` 消息（`presence_events:*`、
 //! `user_presence_events:*` 发布的就是这些字节）。
 
 use chrono::{DateTime, Utc};
-use flare_grpc_proto::signaling::online::{OnlineStatus, PresenceEvent, UserPresenceEvent};
+use flare_im_core_protocol_grpc::signaling::online::{
+    OnlineStatus, PresenceEvent, UserPresenceEvent,
+};
 use prost_types::Timestamp;
 
 use crate::domain::aggregate::OnlineStatusRecord;

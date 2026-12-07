@@ -7,8 +7,8 @@ use std::time::Duration;
 
 use base64::Engine;
 use base64::engine::general_purpose::STANDARD;
-use flare_grpc_proto::capability::GenericRequest;
-use flare_grpc_proto::capability::extension_plugin_service_client::ExtensionPluginServiceClient;
+use flare_im_core_protocol_grpc::capability::GenericRequest;
+use flare_im_core_protocol_grpc::capability::extension_plugin_service_client::ExtensionPluginServiceClient;
 use serde_json::Value;
 use tonic::metadata::{Ascii, MetadataValue};
 use tonic::{Code, Request, Status};

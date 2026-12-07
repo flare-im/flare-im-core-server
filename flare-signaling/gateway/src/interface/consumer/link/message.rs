@@ -1,4 +1,4 @@
-//! 消息/ACK/事件/DATA/设备状态处理：实现 ServerEventHandler，按命令类型解码 flare-proto 并委托应用层。
+//! 消息/ACK/事件/DATA/设备状态处理：实现 ServerEventHandler，按命令类型解码 flare-im-core-protocol-grpc-types 并委托应用层。
 
 use async_trait::async_trait;
 use flare_im_transport::error::{Result as CoreResult, TransportError};
@@ -20,8 +20,8 @@ use crate::interface::consumer::link::frames::{
 };
 
 fn proto_ack_error_code(code: flare_im_transport::error::ErrorCode) -> i32 {
+    use flare_im_core_protocol_grpc_types::common::ErrorCode as ProtoCode;
     use flare_im_transport::error::ErrorCode as CoreCode;
-    use flare_proto::common::ErrorCode as ProtoCode;
 
     match code {
         CoreCode::PermissionDenied => ProtoCode::PermissionDenied as i32,
@@ -51,7 +51,7 @@ fn send_ack_failure_from_error(err: TransportError) -> SendAckFailure {
             let proto_code = proto_ack_error_code(code);
             let message = details.clone().unwrap_or_else(|| reason.clone());
             SendAckFailure::new(proto_code, message.clone()).with_error_detail(
-                flare_proto::common::ErrorDetail {
+                flare_im_core_protocol_grpc_types::common::ErrorDetail {
                     code: proto_code,
                     reason: reason.clone(),
                     message,
@@ -59,9 +59,10 @@ fn send_ack_failure_from_error(err: TransportError) -> SendAckFailure {
                 },
             )
         }
-        TransportError::System(msg) | TransportError::Io(msg) => {
-            SendAckFailure::new(flare_proto::common::ErrorCode::Internal as i32, msg)
-        }
+        TransportError::System(msg) | TransportError::Io(msg) => SendAckFailure::new(
+            flare_im_core_protocol_grpc_types::common::ErrorCode::Internal as i32,
+            msg,
+        ),
     }
 }
 
@@ -322,7 +323,7 @@ impl LongConnectionHandler {
         }
     }
 
-    /// ACK 发送处理：解码 [`flare_proto::common::Ack`] → [`ClientAck`]（送达确认就地消化，其余上报路由）。
+    /// ACK 发送处理：解码 [`flare_im_core_protocol_grpc_types::common::Ack`] → [`ClientAck`]（送达确认就地消化，其余上报路由）。
     async fn handle_ack_send(
         &self,
         command: &PayloadCommand,

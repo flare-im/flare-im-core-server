@@ -1,8 +1,8 @@
 //! 事件流写入（init_v2：event_type INT，payload BYTEA 单列）
 
 use flare_im_core_contracts::Ctx;
+use flare_im_core_protocol_grpc_types::common::event::Payload;
 use flare_im_server_runtime::error::{ErrorCode, FlareError, Result, map_infra_error};
-use flare_proto::common::event::Payload;
 use sqlx::{Pool, Postgres, QueryBuilder, Row};
 use std::collections::{HashMap, HashSet};
 use tracing::{debug, instrument, warn};
@@ -122,8 +122,8 @@ fn match_existing_event(
 /// 同一条消息的重投：服务端消息 ID（全局唯一，非空）、`client_msg_id`、发送者、会话、会话序号与
 /// 消息类型相同，内容解码后相同。其余字段（attributes、扩展、展示名、状态等）不参与判断。
 fn same_message(
-    existing: &flare_proto::common::Message,
-    new: &flare_proto::common::Message,
+    existing: &flare_im_core_protocol_grpc_types::common::Message,
+    new: &flare_im_core_protocol_grpc_types::common::Message,
 ) -> bool {
     !new.server_id.is_empty()
         && existing.server_id == new.server_id
@@ -149,7 +149,7 @@ fn event_stream_conflict(row: &EventStreamInsertRow, existing_event_type: i32) -
 /// 按 proto 类型号解 `events.payload`（与 Reader `event_stream_row::decode_payload_oneof` 同一张表）。
 /// 解不开或类型号未知时为 `None`，调用方按冲突处理。
 fn decode_event_payload(event_type: i32, payload: &[u8]) -> Option<Payload> {
-    use flare_proto::common::EventType as T;
+    use flare_im_core_protocol_grpc_types::common::EventType as T;
 
     fn decode<M: prost::Message + Default>(payload: &[u8]) -> Option<M> {
         M::decode(payload).ok()
@@ -485,7 +485,7 @@ mod tests {
         BurnScheduledPayload, Event, EventPayload, EventType, MarkPayload, PinPayload,
         ReactionPayload, RecallPayload, UnmarkPayload, UnpinPayload,
     };
-    use flare_proto::common;
+    use flare_im_core_protocol_grpc_types::common;
 
     fn operation_event(r#type: EventType, payload: EventPayload) -> Event {
         Event {

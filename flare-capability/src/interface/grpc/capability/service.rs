@@ -5,15 +5,15 @@
 
 use std::sync::Arc;
 
-use flare_grpc_proto::capability::capability_service_server::CapabilityService;
-use flare_grpc_proto::capability::plugin_invocation_admin_service_server::PluginInvocationAdminService;
-use flare_grpc_proto::capability::{
+use flare_im_core_contracts::app::normalize_app_id;
+use flare_im_core_protocol_grpc::capability::capability_service_server::CapabilityService;
+use flare_im_core_protocol_grpc::capability::plugin_invocation_admin_service_server::PluginInvocationAdminService;
+use flare_im_core_protocol_grpc::capability::{
     CapabilityDispatchResult as ProtoDispatchResult, DispatchCapabilityRequest,
     DispatchCapabilityResponse, GenericRequest, GenericResponse,
 };
-use flare_grpc_proto::capability::{PluginAdminAnswer, PluginAdminCall};
-use flare_grpc_proto::flare::gateway::v1::JsonValue;
-use flare_im_core_contracts::app::normalize_app_id;
+use flare_im_core_protocol_grpc::capability::{PluginAdminAnswer, PluginAdminCall};
+use flare_im_core_protocol_grpc::flare::gateway::v1::JsonValue;
 use flare_im_core_service_kit::staff_context::{VerifiedStaff, require_staff};
 use flare_im_server_runtime::SignedContextVerifier;
 use tonic::{Request, Response, Status};

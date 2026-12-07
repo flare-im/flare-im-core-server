@@ -114,7 +114,8 @@ where
                 || (configured && row.conversation_type == ConversationType::Group)
         };
         let system_message = |row: &ConversationSummary| {
-            row.last_message_type == Some(flare_proto::common::MessageType::System as i32)
+            row.last_message_type
+                == Some(flare_im_core_protocol_grpc_types::common::MessageType::System as i32)
         };
         let guarded = |row: &ConversationSummary| {
             needs_policy_check(row) && (!row.member_preview.is_empty() || system_message(row))

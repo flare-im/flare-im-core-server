@@ -1,5 +1,6 @@
 [package]
 name = "flare-conversation"
+publish = false
 license.workspace = true
 version.workspace = true
 edition.workspace = true
@@ -16,8 +17,8 @@ path = "src/lib.rs"
 flare-im-server-runtime-config = { workspace = true }
 anyhow = { workspace = true }
 async-trait = { workspace = true }
-flare-proto = { workspace = true }
-flare-grpc-proto = { workspace = true }
+flare-im-core-protocol-grpc-types = { workspace = true }
+flare-im-core-protocol-grpc = { workspace = true }
 flare-im-server-runtime = { workspace = true, features = ["nats", "kafka", "proto", "grpc", "discovery"] }
 flare-im-server-runtime-gateway = { path = "../../flare-im-server-runtime/flare-im-server-runtime-gateway" }
 flare-im-server-runtime-lifecycle = { workspace = true }

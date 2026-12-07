@@ -101,10 +101,10 @@ mod redelivery_tests {
     use std::sync::atomic::{AtomicUsize, Ordering};
     use std::time::Duration;
 
-    use flare_grpc_proto::access_gateway::access_gateway_service_server::{
+    use flare_im_core_protocol_grpc::access_gateway::access_gateway_service_server::{
         AccessGatewayService, AccessGatewayServiceServer,
     };
-    use flare_grpc_proto::access_gateway::{
+    use flare_im_core_protocol_grpc::access_gateway::{
         DeliverToConversationRequest, GetUserConnectionsRequest, GetUserConnectionsResponse,
         PushAckRequest, PushAckResponse, PushCapabilityRequest, PushCustomRequest,
         PushEventRequest, PushNotificationRequest, PushNotificationResponse, PushResponse,
@@ -121,12 +121,12 @@ mod redelivery_tests {
     use tokio::sync::oneshot;
     use tonic::{Request, Response, Status};
 
-    use flare_grpc_proto::access_gateway::PushMessageRequest;
     use flare_im_core_contracts::domain::push_task::{PushTask, PushTaskPayloadKind};
     use flare_im_core_contracts::event::encode_push_task;
+    use flare_im_core_protocol_grpc::access_gateway::PushMessageRequest;
+    use flare_im_core_protocol_grpc_types::common::Message as ProtoMessage;
     use flare_im_server_runtime::Context;
     use flare_im_server_runtime::mq::consumer::{ContentType, MessageContext};
-    use flare_proto::common::Message as ProtoMessage;
     use prost::Message as _;
 
     use super::*;

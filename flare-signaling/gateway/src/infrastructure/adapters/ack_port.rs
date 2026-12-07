@@ -1,15 +1,15 @@
-//! [`IAckReportPort`]：经 Router `RouteAck` 投递 [`flare_proto::common::Ack`]（与 `domain/ports/ack_port.rs` 对应）
+//! [`IAckReportPort`]：经 Router `RouteAck` 投递 [`flare_im_core_protocol_grpc_types::common::Ack`]（与 `domain/ports/ack_port.rs` 对应）
 
 use std::sync::Arc;
 
 use crate::domain::DEFAULT_ROUTE_SVID;
 use crate::domain::ports::IAckReportPort;
 use async_trait::async_trait;
-use flare_grpc_proto::signaling::router::{RouteAckRequest, RouteOptions};
 use flare_im_core_contracts::Ctx;
+use flare_im_core_protocol_grpc::signaling::router::{RouteAckRequest, RouteOptions};
+use flare_im_core_protocol_grpc_types::common::Ack;
 use flare_im_server_runtime::SignedContextSigner;
 use flare_im_server_runtime::error::{ErrorBuilder, ErrorCode as ServerErrorCode, Result};
-use flare_proto::common::Ack;
 use prost::Message;
 
 use super::route_grpc_pool::SignalingRouteGrpcPool;

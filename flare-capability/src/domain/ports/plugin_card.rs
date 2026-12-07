@@ -1,6 +1,6 @@
 //! Ports of the platform card path (plugin platform v2 §1): Capability posts the card a plugin
 //! operation returned as the ticket's user into the ticket's conversation, through Message Ingest.
-use flare_proto::common::Message;
+use flare_im_core_protocol_grpc_types::common::Message;
 
 /// How Ingest routes a message of a conversation: the proto conversation type and the channel
 /// (the peer of a single chat, the group of a group chat).

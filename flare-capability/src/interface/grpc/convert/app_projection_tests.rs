@@ -1,5 +1,5 @@
 use super::*;
-use flare_grpc_proto::control::{AppQuota as ProtoQuota, CoreQuota};
+use flare_im_core_protocol_grpc::control::{AppQuota as ProtoQuota, CoreQuota};
 
 fn upsert() -> AppProjectionUpsert {
     AppProjectionUpsert {

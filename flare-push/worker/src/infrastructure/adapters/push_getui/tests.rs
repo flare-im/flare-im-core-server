@@ -1,10 +1,10 @@
 use super::*;
-use flare_grpc_proto::access_gateway::PushMessageRequest;
 use flare_im_core_contracts::domain::push_task::{
     AlertClass, NotificationPreview, PushDisposition, PushTask, PushTaskPayloadKind,
 };
-use flare_proto::common::ContentVisibility;
-use flare_proto::common::{
+use flare_im_core_protocol_grpc::access_gateway::PushMessageRequest;
+use flare_im_core_protocol_grpc_types::common::ContentVisibility;
+use flare_im_core_protocol_grpc_types::common::{
     Message, MessageContent, MessageRetentionState, OfflinePushInfo, PlaceholderContent,
 };
 use prost::Message as _;

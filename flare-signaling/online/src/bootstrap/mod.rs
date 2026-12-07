@@ -52,9 +52,9 @@ impl ApplicationBootstrap {
         context: ApplicationContext,
         runtime_plan: ImServiceRuntimePlan,
     ) -> Result<()> {
-        use flare_grpc_proto::signaling::online::online_admin_service_server::OnlineAdminServiceServer;
-        use flare_grpc_proto::signaling::online::online_service_server::OnlineServiceServer;
-        use flare_grpc_proto::signaling::online::online_user_service_server::OnlineUserServiceServer;
+        use flare_im_core_protocol_grpc::signaling::online::online_admin_service_server::OnlineAdminServiceServer;
+        use flare_im_core_protocol_grpc::signaling::online::online_service_server::OnlineServiceServer;
+        use flare_im_core_protocol_grpc::signaling::online::online_user_service_server::OnlineUserServiceServer;
         use flare_im_core_service_kit::staff_context::management_rpc_layer;
         use tonic::transport::Server;
 
@@ -83,7 +83,7 @@ impl ApplicationBootstrap {
                     &admin_context, OnlineAdminServiceServer::new(online_handler.clone()),
                 );
                 let auth_revocation_service = ContextLayer::new().allow_missing().layer(
-                    flare_grpc_proto::auth_revoke::auth_revocation_service_server::AuthRevocationServiceServer::new(
+                    flare_im_core_protocol_grpc::auth_revoke::auth_revocation_service_server::AuthRevocationServiceServer::new(
                         online_handler.clone(),
                     )
                 );

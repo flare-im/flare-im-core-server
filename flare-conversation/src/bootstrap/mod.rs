@@ -3,8 +3,8 @@ use flare_im_core_contracts::service_names::CONVERSATION;
 use flare_im_server_runtime::error::AnyhowContext;
 use flare_im_server_runtime_config::Registry;
 use flare_im_server_runtime_lifecycle::ServiceRuntime;
-use tracing::info;
 use tower::Layer;
+use tracing::info;
 
 use self::config::{ConversationConfig, ConversationSection};
 
@@ -79,8 +79,8 @@ impl ApplicationBootstrap {
         runtime_plan: flare_im_core_service_kit::ImServiceRuntimePlan,
         verifier: flare_im_server_runtime::SignedContextVerifier,
     ) -> flare_im_server_runtime::error::Result<()> {
-        use flare_grpc_proto::conversation::conversation_admin_service_server::ConversationAdminServiceServer;
-        use flare_grpc_proto::conversation::conversation_manage_service_server::ConversationManageServiceServer;
+        use flare_im_core_protocol_grpc::conversation::conversation_admin_service_server::ConversationAdminServiceServer;
+        use flare_im_core_protocol_grpc::conversation::conversation_manage_service_server::ConversationManageServiceServer;
         use tonic::transport::Server;
 
         let address = runtime_plan.address;
@@ -101,7 +101,7 @@ impl ApplicationBootstrap {
         let runtime = runtime_plan.service_runtime().add_spawn_with_shutdown(
             "conversation-grpc",
             move |shutdown_rx| async move {
-                use flare_grpc_proto::conversation::{
+                use flare_im_core_protocol_grpc::conversation::{
                     conversation_service_account_service_server::ConversationServiceAccountServiceServer,
                     conversation_user_service_server::ConversationUserServiceServer,
                     message_read_receipt_service_server::MessageReadReceiptServiceServer,

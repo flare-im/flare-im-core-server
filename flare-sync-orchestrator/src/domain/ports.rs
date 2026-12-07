@@ -3,9 +3,9 @@
 use std::future::Future;
 
 use flare_im_core_contracts::Ctx;
+use flare_im_core_protocol_grpc_types::Message;
+use flare_im_core_protocol_grpc_types::common::Event;
 use flare_im_server_runtime::error::FlareError;
-use flare_proto::Message;
-use flare_proto::common::Event;
 use std::collections::{HashMap, VecDeque};
 
 use crate::domain::{

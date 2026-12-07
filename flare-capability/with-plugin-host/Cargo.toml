@@ -25,14 +25,14 @@ path = "src/main.rs"
 
 [dependencies]
 flare-capability = { path = ".." }
-flare-im-plugin-host = { path = "../../../flare-im-plugin-runtime/flare-im-plugin-host" }
-flare-im-server-runtime = { version = "1.0.3", path = "../../../flare-im-server-runtime", features = ["grpc"] }
+flare-im-plugin-runtime = { path = "../../../flare-im-plugin-runtime/flare-im-plugin-host" }
+flare-im-server-runtime = { version = "1.0.0", path = "../../../flare-im-server-runtime", features = ["grpc"] }
 async-trait = "0.1"
 tokio = { version = "1", features = ["full"] }
 tonic = "0.14"
 
 [dev-dependencies]
-flare-grpc-proto = { version = "2.4.0", path = "../../../flare-im-core-protocol-grpc" }
+flare-im-core-protocol-grpc = { version = "1.0.0", path = "../../../flare-im-core-protocol-grpc" }
 ed25519-dalek = { version = "3.0.0", features = ["pkcs8", "pem"] }
 tokio-stream = { version = "0.1", features = ["net"] }
 

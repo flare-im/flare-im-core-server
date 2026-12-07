@@ -7,8 +7,8 @@ use crate::application::handlers::command::delivery_watch::testing::{
 use crate::domain::aggregate::DeviceLinkState;
 use crate::domain::aggregate::{AppState, Attention};
 use async_trait::async_trait;
-use flare_proto::common::EventType;
-use flare_proto::common::event::Payload as EventPayload;
+use flare_im_core_protocol_grpc_types::common::EventType;
+use flare_im_core_protocol_grpc_types::common::event::Payload as EventPayload;
 use std::sync::Mutex;
 
 #[test]
@@ -782,7 +782,7 @@ impl MemberHarness {
     }
 
     async fn deliver_group_message(&self, conversation_id: &str, system: bool) -> Vec<String> {
-        use flare_proto::common::{
+        use flare_im_core_protocol_grpc_types::common::{
             ConversationType, MessageContent, MessageSource, SystemContent, TextContent,
             message_content::Content,
         };

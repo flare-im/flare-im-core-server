@@ -1,9 +1,9 @@
 use super::*;
-use flare_grpc_proto::sync::{
+use flare_im_core_protocol_grpc::sync::{
     sync_service_client::SyncServiceClient,
     sync_service_server::{SyncService, SyncServiceServer},
 };
-use flare_proto::common::{Sync, SyncRes};
+use flare_im_core_protocol_grpc_types::common::{Sync, SyncRes};
 use std::sync::atomic::{AtomicUsize, Ordering};
 use std::time::Duration;
 use tonic::{Request, Response, Status};

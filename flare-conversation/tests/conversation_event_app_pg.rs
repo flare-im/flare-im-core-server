@@ -19,11 +19,11 @@ use flare_conversation::infrastructure::adapters::presence_redis::RedisPresenceR
 use flare_conversation::infrastructure::postgres_write::PostgresConversationRepository;
 use flare_conversation::infrastructure::postgres_write::PostgresConversationSettings;
 use flare_conversation::interface::consumer::ConversationEventHandler;
-use flare_im_server_runtime::error::ErrorCode;
-use flare_proto::common::{
+use flare_im_core_protocol_grpc_types::common::{
     CustomEvent, Event, EventType, Message, MqEnvelope, MqPayloadKind, ReadReceiptEvent, event,
     mq_envelope,
 };
+use flare_im_server_runtime::error::ErrorCode;
 use prost::Message as _;
 use sqlx::postgres::PgPoolOptions;
 use sqlx::{PgPool, Row};

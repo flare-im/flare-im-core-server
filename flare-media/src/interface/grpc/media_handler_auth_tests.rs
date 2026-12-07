@@ -12,8 +12,8 @@ use crate::domain::{
 };
 use ed25519_dalek::SigningKey;
 use ed25519_dalek::pkcs8::{EncodePrivateKey, EncodePublicKey};
-use flare_grpc_proto::media::media_service_client::MediaServiceClient;
-use flare_grpc_proto::media::{
+use flare_im_core_protocol_grpc::media::media_service_client::MediaServiceClient;
+use flare_im_core_protocol_grpc::media::{
     AdminCleanupAssetsRequest, GetFileInfoRequest, UploadFileMetadata,
     media_inventory_admin_service_client::MediaInventoryAdminServiceClient,
 };
@@ -523,9 +523,9 @@ async fn app_user_file_urls_require_signed_login_and_app_but_not_file_ownership(
     );
     // Existing retention visibility rejection is evaluated before application reads.
     for visibility in [
-        flare_proto::common::ContentVisibility::Hidden,
-        flare_proto::common::ContentVisibility::Redacted,
-        flare_proto::common::ContentVisibility::Purged,
+        flare_im_core_protocol_grpc_types::common::ContentVisibility::Hidden,
+        flare_im_core_protocol_grpc_types::common::ContentVisibility::Redacted,
+        flare_im_core_protocol_grpc_types::common::ContentVisibility::Purged,
     ] {
         let guarded = GetFileUrlRequest {
             retention_protected: true,

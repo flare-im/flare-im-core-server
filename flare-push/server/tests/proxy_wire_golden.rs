@@ -7,19 +7,19 @@ use std::collections::HashMap;
 use std::sync::{Arc, Mutex};
 
 use async_trait::async_trait;
-use flare_grpc_proto::push::{PushMessageRequest, PushOptions};
 use flare_im_core_contracts::Ctx;
 use flare_im_core_contracts::constants::topics::{TOPIC_PUSH_HANDOFF, TOPIC_PUSH_MESSAGES};
 use flare_im_core_contracts::event::types::types;
+use flare_im_core_protocol_grpc::push::{PushMessageRequest, PushOptions};
+use flare_im_core_protocol_grpc_types::common::message_content::Content;
+use flare_im_core_protocol_grpc_types::common::{
+    ConversationType, DeviceHandoff, DeviceHandoffCause, DeviceHandoffItem, Message,
+    MessageContent, MessageSource, MessageType, MqPayloadKind, TextContent,
+};
 use flare_im_server_runtime::Context;
 use flare_im_server_runtime::eventbus::{EventEnvelope, EventPublisher, MqEventBus};
 use flare_im_server_runtime::mq::context::mq_headers_to_ctx;
 use flare_im_server_runtime::mq::producer::{Producer, ProducerError, ProducerMessage};
-use flare_proto::common::message_content::Content;
-use flare_proto::common::{
-    ConversationType, DeviceHandoff, DeviceHandoffCause, DeviceHandoffItem, Message,
-    MessageContent, MessageSource, MessageType, MqPayloadKind, TextContent,
-};
 use flare_push_proxy::domain::ports::PushEnqueuePort;
 use flare_push_proxy::domain::{PushSubmission, PushSubmissionKind};
 use flare_push_proxy::infrastructure::adapters::{

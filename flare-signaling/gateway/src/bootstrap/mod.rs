@@ -196,7 +196,7 @@ async fn serve_grpc(
     grpc_metrics: flare_im_core_service_kit::metrics::GrpcMetricsLayer,
     shutdown_rx: tokio::sync::oneshot::Receiver<()>,
 ) -> TaskResult {
-    use flare_grpc_proto::access_gateway::access_gateway_service_server::AccessGatewayServiceServer;
+    use flare_im_core_protocol_grpc::access_gateway::access_gateway_service_server::AccessGatewayServiceServer;
     use flare_im_server_runtime::middleware::ContextLayer;
     use tonic::transport::Server;
 

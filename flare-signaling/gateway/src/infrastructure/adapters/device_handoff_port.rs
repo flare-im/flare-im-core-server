@@ -10,8 +10,8 @@ use std::sync::Arc;
 use std::time::Duration;
 
 use async_trait::async_trait;
-use flare_grpc_proto::push::ReportDeviceHandoffRequest;
 use flare_im_core_contracts::service_names::ACCESS_GATEWAY;
+use flare_im_core_protocol_grpc::push::ReportDeviceHandoffRequest;
 use flare_im_core_service_kit::metrics::AccessGatewayMetrics;
 use flare_im_server_runtime::client::request_with_context;
 use flare_im_server_runtime::context::{ActorContext, ActorType, Context};

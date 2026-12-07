@@ -1,21 +1,21 @@
 //! [`IMessageCommandPort`]：经 Signaling **Router** `RouteMessage` 转发（与 `domain/ports/message_port.rs` 对应）
 //!
-//! 请求体为 [`flare_proto::common::Message`]；响应解码为 [`flare_grpc_proto::message::SendMessageResponse`] 并映射为 [`flare_proto::common::SendAck`]。
+//! 请求体为 [`flare_im_core_protocol_grpc_types::common::Message`]；响应解码为 [`flare_im_core_protocol_grpc::message::SendMessageResponse`] 并映射为 [`flare_im_core_protocol_grpc_types::common::SendAck`]。
 //! 路由层错误仅通过 gRPC `Status` 表达；`RouteMessageResponse` / `SendMessageResponse` 不再携带 `RpcStatus`。
 
 use std::sync::Arc;
 
 use async_trait::async_trait;
-use flare_grpc_proto::message::SendMessageResponse;
-use flare_grpc_proto::signaling::router::{RouteMessageRequest, RouteOptions};
 use flare_im_core_contracts::Ctx;
+use flare_im_core_protocol_grpc::message::SendMessageResponse;
+use flare_im_core_protocol_grpc::signaling::router::{RouteMessageRequest, RouteOptions};
+use flare_im_core_protocol_grpc_types::common::{
+    ErrorCode, Message, MessageSource, SendAccepted, SendAck, SendAckDurability, send_ack,
+};
 use flare_im_server_runtime::client::request_with_context;
 use flare_im_server_runtime::error::{ErrorBuilder, ErrorCode as ServerErrorCode, Result};
 use flare_im_server_runtime::{
     SignedActorType, SignedContextIdentity, SignedContextSigner, set_signed_context_token,
-};
-use flare_proto::common::{
-    ErrorCode, Message, MessageSource, SendAccepted, SendAck, SendAckDurability, send_ack,
 };
 use prost::Message as ProstMessage;
 
@@ -199,12 +199,14 @@ fn send_ack_from_failure(message: &Message, code: i32, msg: String) -> SendAck {
         client_msg_id: message.client_msg_id.clone(),
         conversation_id: message.conversation_id.clone(),
         ack_id: None,
-        result: Some(send_ack::Result::Error(flare_proto::common::ErrorDetail {
-            code,
-            reason: "MESSAGE_SEND_FAILED".to_string(),
-            message: msg,
-            track: String::new(),
-        })),
+        result: Some(send_ack::Result::Error(
+            flare_im_core_protocol_grpc_types::common::ErrorDetail {
+                code,
+                reason: "MESSAGE_SEND_FAILED".to_string(),
+                message: msg,
+                track: String::new(),
+            },
+        )),
     }
 }
 

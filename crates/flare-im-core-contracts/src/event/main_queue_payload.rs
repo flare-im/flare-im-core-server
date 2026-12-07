@@ -2,8 +2,10 @@
 
 use std::collections::HashMap;
 
+use flare_im_core_protocol_grpc_types::common::{
+    Event, Message, MqEnvelope, MqPayloadKind, mq_envelope,
+};
 use flare_im_server_runtime_base::error::FlareError;
-use flare_proto::common::{Event, Message, MqEnvelope, MqPayloadKind, mq_envelope};
 use prost::Message as _;
 
 pub type MqEnvelopeDecodeError = FlareError;

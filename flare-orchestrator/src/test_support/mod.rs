@@ -2,9 +2,9 @@
 //! the way the gRPC entry verifies `x-flare-ctx`.
 use flare_im_core_contracts::Ctx;
 use flare_im_core_message_pipeline::PushRepository;
+use flare_im_core_protocol_grpc_types::common::{Event, Message, PushEnvelope};
 use flare_im_server_runtime::SignedContextVerifier;
 use flare_im_server_runtime::error::{FlareError, Result};
-use flare_proto::common::{Event, Message, PushEnvelope};
 use std::sync::Mutex;
 use std::sync::atomic::{AtomicBool, Ordering};
 

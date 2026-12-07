@@ -2,8 +2,8 @@ use std::sync::Arc;
 
 use flare_im_core_contracts::Ctx;
 use flare_im_core_message_pipeline::{MqPushRepository, PushRepository};
+use flare_im_core_protocol_grpc_types::common::Message;
 use flare_im_server_runtime::error::Result;
-use flare_proto::common::Message;
 use tracing::instrument;
 
 use crate::domain::ports::{

@@ -1,5 +1,6 @@
 [package]
 name = "flare-im-core-service-kit"
+publish = false
 license.workspace = true
 version.workspace = true
 edition.workspace = true
@@ -21,11 +22,11 @@ flare-im-transport = { workspace = true }
 flare-im-server-runtime-base = { workspace = true }
 flare-im-server-runtime-lifecycle = { workspace = true }
 flare-im-server-runtime-config = { workspace = true }
-flare-grpc-proto = { workspace = true }
+flare-im-core-protocol-grpc = { workspace = true }
 flare-im-core-seq = { workspace = true }
 flare-im-core-contracts = { version = "1.0.3", path = "../flare-im-core-contracts" }
-flare-proto = { workspace = true }
-flare-im-plugin-protocol = { version = "0.3.0", path = "../../../flare-im-plugin-sdk/flare-im-plugin-protocol" }
+flare-im-core-protocol-grpc-types = { workspace = true }
+flare-im-plugin-sdk-protocol = { version = "1.0.0", path = "../../../flare-im-plugin-sdk/flare-im-plugin-protocol" }
 flare-im-server-runtime = { workspace = true, features = ["proto", "discovery", "grpc", "nats"] }
 futures = { workspace = true }
 hex = { workspace = true }

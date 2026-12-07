@@ -14,8 +14,8 @@
 
 use std::sync::Arc;
 
-use flare_grpc_proto::control::app_projection_service_server::AppProjectionService;
-use flare_grpc_proto::control::{
+use flare_im_core_protocol_grpc::control::app_projection_service_server::AppProjectionService;
+use flare_im_core_protocol_grpc::control::{
     AppProjectionUpsert, AppVersions, ClientPolicyUpsert, CredentialsProjectionUpsert,
     FeatureFlagsProjectionUpsert, GetVersionsRequest, ProjectionAck, ProjectionVersions,
 };
@@ -65,7 +65,7 @@ impl<R: AppProjectionRepository + 'static> Clone for AppProjectionGrpcServer<R> 
 impl<R: AppProjectionRepository + 'static> AppProjectionService for AppProjectionGrpcServer<R> {
     async fn upsert_plugins(
         &self,
-        request: Request<flare_grpc_proto::control::PluginsProjectionUpsert>,
+        request: Request<flare_im_core_protocol_grpc::control::PluginsProjectionUpsert>,
     ) -> Result<Response<ProjectionAck>, Status> {
         let actor = require_control_ticket(
             &request,

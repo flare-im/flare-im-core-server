@@ -5,7 +5,7 @@
 //! - 实现 proto::ConnectionQuality 到 domain::ConnectionQuality 的转换
 
 use crate::domain::aggregate::{ConnectionQuality, NetworkType};
-use flare_proto::common::ConnectionQuality as ProtoConnectionQuality;
+use flare_im_core_protocol_grpc_types::common::ConnectionQuality as ProtoConnectionQuality;
 
 /// 实现 domain::ConnectionQuality 到 proto::ConnectionQuality 的转换
 impl From<ConnectionQuality> for ProtoConnectionQuality {

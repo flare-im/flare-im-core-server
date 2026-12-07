@@ -1,5 +1,5 @@
-use flare_grpc_proto::auth_revoke::RevokeIdentitySessionsRequest;
 use flare_im_core_contracts::domain::app::is_valid_app_id;
+use flare_im_core_protocol_grpc::auth_revoke::RevokeIdentitySessionsRequest;
 use flare_im_server_runtime::{SignedActorType, SignedContextClaims};
 use tonic::Status;
 

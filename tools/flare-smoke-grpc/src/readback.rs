@@ -8,10 +8,10 @@
 
 use std::time::Duration;
 
-use flare_grpc_proto::conversation::ListConversationsRequest;
-use flare_grpc_proto::conversation::conversation_read_service_client::ConversationReadServiceClient;
-use flare_grpc_proto::storage::QueryMessagesBySeqRequest;
-use flare_grpc_proto::storage::storage_reader_service_client::StorageReaderServiceClient;
+use flare_im_core_protocol_grpc::conversation::ListConversationsRequest;
+use flare_im_core_protocol_grpc::conversation::conversation_read_service_client::ConversationReadServiceClient;
+use flare_im_core_protocol_grpc::storage::QueryMessagesBySeqRequest;
+use flare_im_core_protocol_grpc::storage::storage_reader_service_client::StorageReaderServiceClient;
 use tokio::time::Instant;
 use tonic::Code;
 use tonic::transport::{Channel, Endpoint};

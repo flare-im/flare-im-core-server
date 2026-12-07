@@ -49,15 +49,15 @@ impl ApplicationBootstrap {
         runtime_plan: flare_im_core_service_kit::ImServiceRuntimePlan,
         config: OrchestratorConfig,
     ) -> Result<()> {
-        use flare_grpc_proto::message::message_action_service_server::MessageActionServiceServer;
-        use flare_grpc_proto::message::message_event_service_server::MessageEventServiceServer;
-        use flare_grpc_proto::message::{
+        use flare_im_core_protocol_grpc::message::message_action_service_server::MessageActionServiceServer;
+        use flare_im_core_protocol_grpc::message::message_event_service_server::MessageEventServiceServer;
+        use flare_im_core_protocol_grpc::message::{
             message_user_action_service_server::MessageUserActionServiceServer,
             message_user_event_service_server::MessageUserEventServiceServer,
         };
         use flare_im_core_service_kit::staff_context::management_rpc_layer;
-        use tower::Layer;
         use tonic::transport::Server;
+        use tower::Layer;
 
         let address = runtime_plan.address;
         let service_name = runtime_plan.service_name.clone();

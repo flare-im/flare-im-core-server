@@ -1,10 +1,10 @@
 //! 成员自身状态的 wire 转换：同步游标、已读、会话级个人设置、在线状态。
 
-use flare_grpc_proto::conversation::{
+use flare_im_core_protocol_grpc::conversation::{
     MarkConversationAsReadRequest, UpdateConversationUserSettingsRequest, UpdateCursorRequest,
     UpdatePresenceRequest,
 };
-use flare_proto::common::DeviceState as ProtoDeviceState;
+use flare_im_core_protocol_grpc_types::common::DeviceState as ProtoDeviceState;
 
 use super::conversation::non_empty;
 use crate::application::commands::{
@@ -47,7 +47,9 @@ impl From<UpdateConversationUserSettingsRequest> for UpdateConversationUserSetti
     }
 }
 
-impl From<ConversationUserSettings> for flare_proto::common::ConversationUserSettings {
+impl From<ConversationUserSettings>
+    for flare_im_core_protocol_grpc_types::common::ConversationUserSettings
+{
     fn from(settings: ConversationUserSettings) -> Self {
         Self {
             is_pinned: settings.is_pinned,

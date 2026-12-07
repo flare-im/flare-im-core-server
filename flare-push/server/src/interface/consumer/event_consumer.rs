@@ -16,10 +16,10 @@ use async_trait::async_trait;
 use flare_im_core_contracts::constants::headers::{
     DELIVERY_MODE_PING, HEADER_DELIVERY_MODE, HEADER_INLINE_EVENTS_TRUNCATED,
 };
+use flare_im_core_protocol_grpc_types::common::{MqEnvelope, MqPayloadKind, mq_envelope};
 use flare_im_server_runtime::mq::consumer::{
     ConsumerError, Message, MessageHandler, MessageResult,
 };
-use flare_proto::common::{MqEnvelope, MqPayloadKind, mq_envelope};
 use tracing::instrument;
 
 use super::acknowledge_after_dlq;
@@ -193,7 +193,7 @@ impl MessageHandler for PushEventHandler {
 /// 按投递模式把事件信封转成网关请求；信封形状不合法（要进 DLQ）时返回 `None`。
 fn push_event_request(
     envelope: &MqEnvelope,
-    proto_event: &flare_proto::common::Event,
+    proto_event: &flare_im_core_protocol_grpc_types::common::Event,
 ) -> Option<EventPushRequest> {
     let is_ping = envelope
         .headers

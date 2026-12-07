@@ -1,10 +1,10 @@
 use std::pin::Pin;
 use std::sync::Arc;
 
-use flare_grpc_proto::media::media_service_server::MediaService;
-use flare_grpc_proto::media::media_service_server::MediaServiceServer;
-use flare_grpc_proto::media::upload_file_request;
-use flare_grpc_proto::media::{
+use flare_im_core_protocol_grpc::media::media_service_server::MediaService;
+use flare_im_core_protocol_grpc::media::media_service_server::MediaServiceServer;
+use flare_im_core_protocol_grpc::media::upload_file_request;
+use flare_im_core_protocol_grpc::media::{
     AbortDirectUploadRequest, AbortMultipartUploadRequest, AbortMultipartUploadResponse,
     CommitDirectUploadPartsRequest, CommitDirectUploadPartsResponse, CompleteDirectUploadRequest,
     CompleteMultipartUploadRequest, CreateReferenceRequest, CreateReferenceResponse,
@@ -57,8 +57,11 @@ impl MediaGrpcHandler {
 impl MediaService for MediaGrpcHandler {
     async fn validate_application_media(
         &self,
-        request: Request<flare_grpc_proto::media::ValidateApplicationMediaRequest>,
-    ) -> Result<Response<flare_grpc_proto::media::ValidateApplicationMediaResponse>, Status> {
+        request: Request<flare_im_core_protocol_grpc::media::ValidateApplicationMediaRequest>,
+    ) -> Result<
+        Response<flare_im_core_protocol_grpc::media::ValidateApplicationMediaResponse>,
+        Status,
+    > {
         let ctx = verified_ctx(&request)?;
         let req = request.into_inner();
         let metadata = self
@@ -71,7 +74,7 @@ impl MediaService for MediaGrpcHandler {
             .await
             .into_grpc()?;
         Ok(Response::new(
-            flare_grpc_proto::media::ValidateApplicationMediaResponse {
+            flare_im_core_protocol_grpc::media::ValidateApplicationMediaResponse {
                 file_id: metadata.file_id,
                 purpose: req.purpose,
                 mime_type: metadata.mime_type,
@@ -82,7 +85,7 @@ impl MediaService for MediaGrpcHandler {
 
     async fn resolve_application_avatar_media(
         &self,
-        request: Request<flare_grpc_proto::media::ResolveApplicationAvatarMediaRequest>,
+        request: Request<flare_im_core_protocol_grpc::media::ResolveApplicationAvatarMediaRequest>,
     ) -> Result<Response<GetFileUrlResponse>, Status> {
         let ctx = verified_ctx(&request)?;
         let req = request.into_inner();
@@ -641,10 +644,10 @@ fn to_initiate_direct_upload_response(
         file_id: state.file_id,
         transport_kind: match state.transport_kind {
             crate::domain::DirectUploadTransportKind::SinglePut => {
-                flare_grpc_proto::media::DirectUploadTransportKind::SinglePut as i32
+                flare_im_core_protocol_grpc::media::DirectUploadTransportKind::SinglePut as i32
             }
             crate::domain::DirectUploadTransportKind::MultipartPut => {
-                flare_grpc_proto::media::DirectUploadTransportKind::MultipartPut as i32
+                flare_im_core_protocol_grpc::media::DirectUploadTransportKind::MultipartPut as i32
             }
         },
         bucket: state.bucket,
@@ -667,10 +670,10 @@ fn to_direct_upload_status_response(
         file_id: state.file_id,
         transport_kind: match state.transport_kind {
             crate::domain::DirectUploadTransportKind::SinglePut => {
-                flare_grpc_proto::media::DirectUploadTransportKind::SinglePut as i32
+                flare_im_core_protocol_grpc::media::DirectUploadTransportKind::SinglePut as i32
             }
             crate::domain::DirectUploadTransportKind::MultipartPut => {
-                flare_grpc_proto::media::DirectUploadTransportKind::MultipartPut as i32
+                flare_im_core_protocol_grpc::media::DirectUploadTransportKind::MultipartPut as i32
             }
         },
         bucket: state.bucket,
@@ -682,12 +685,14 @@ fn to_direct_upload_status_response(
         uploaded_parts: state
             .uploaded_parts
             .into_iter()
-            .map(|part| flare_grpc_proto::media::UploadedPartInfo {
-                part_number: part.part_number,
-                etag: part.etag,
-                size: part.size,
-                sha256: part.sha256.unwrap_or_default(),
-            })
+            .map(
+                |part| flare_im_core_protocol_grpc::media::UploadedPartInfo {
+                    part_number: part.part_number,
+                    etag: part.etag,
+                    size: part.size,
+                    sha256: part.sha256.unwrap_or_default(),
+                },
+            )
             .collect(),
         expires_at: Some(to_proto_timestamp(state.expires_at)),
         success: true,

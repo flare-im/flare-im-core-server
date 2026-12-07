@@ -1,9 +1,9 @@
 //! `StorageReaderService`：消息、窗口、标签、附属记录、会话事件与会话头的读。
 
-use flare_grpc_proto::storage::storage_reader_service_server::StorageReaderService;
-use flare_grpc_proto::storage::*;
 use flare_im_core_contracts::message::{message_into_proto, message_to_proto};
 use flare_im_core_contracts::timestamp::datetime_to_timestamp;
+use flare_im_core_protocol_grpc::storage::storage_reader_service_server::StorageReaderService;
+use flare_im_core_protocol_grpc::storage::*;
 use flare_im_server_runtime::auth::management::permission::MESSAGES_READ;
 use tonic::{Request, Response, Status};
 use tracing::error;
@@ -47,7 +47,7 @@ where
             messages: result.messages.iter().map(message_to_proto).collect(),
             next_cursor: result.next_cursor,
             has_more: result.has_more,
-            pagination: Some(flare_proto::common::Pagination {
+            pagination: Some(flare_im_core_protocol_grpc_types::common::Pagination {
                 cursor: req.cursor,
                 limit: req.limit,
                 has_more: result.has_more,

@@ -14,10 +14,10 @@ use std::sync::Arc;
 use flare_im_core_contracts::Ctx;
 use flare_im_core_contracts::app::normalize_optional_app_id;
 use flare_im_core_hooks::hooks::HookDispatcher;
+use flare_im_core_protocol_grpc_types::common::Message;
 use flare_im_server_runtime::error::AnyhowContext;
 use flare_im_server_runtime::error::ErrorCode;
 use flare_im_server_runtime::flare_err;
-use flare_proto::common::Message;
 use tracing::instrument;
 
 use super::builder::{

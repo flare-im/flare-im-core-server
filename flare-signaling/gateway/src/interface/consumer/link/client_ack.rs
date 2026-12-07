@@ -3,9 +3,9 @@
 //! 上行只允许 `push` / `conversation` / `read` / `batch`（见 `common/ack.proto`）；`send` / `event`
 //! 是下行回执语义，不得经本路径上行。
 
+use flare_im_core_protocol_grpc_types::common::ack::Payload as AckPayload;
+use flare_im_core_protocol_grpc_types::common::{Ack, ConversationAck};
 use flare_im_transport::error::TransportError;
-use flare_proto::common::ack::Payload as AckPayload;
-use flare_proto::common::{Ack, ConversationAck};
 use prost::Message;
 
 use crate::domain::aggregate::{ClientAck, DeliveryAck};
@@ -83,7 +83,7 @@ fn upstream(ack_id: Option<String>, ack_at: Option<i64>, payload: AckPayload) ->
 #[cfg(test)]
 mod tests {
     use super::*;
-    use flare_proto::common::{AckBatch, PushAck, ReadAck, SendAck};
+    use flare_im_core_protocol_grpc_types::common::{AckBatch, PushAck, ReadAck, SendAck};
 
     fn ack(payload: AckPayload) -> Ack {
         Ack {

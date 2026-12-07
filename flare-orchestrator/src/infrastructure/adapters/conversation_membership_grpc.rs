@@ -17,9 +17,9 @@
 use std::sync::Arc;
 use std::time::Duration;
 
-use flare_grpc_proto::conversation::ListConversationParticipantsRequest;
-use flare_grpc_proto::conversation::conversation_read_service_client::ConversationReadServiceClient;
 use flare_im_core_contracts::Ctx;
+use flare_im_core_protocol_grpc::conversation::ListConversationParticipantsRequest;
+use flare_im_core_protocol_grpc::conversation::conversation_read_service_client::ConversationReadServiceClient;
 use flare_im_server_runtime::SignedContextSigner;
 use flare_im_server_runtime::error::{ErrorBuilder, ErrorCode, FlareError, Result};
 use tonic::transport::Channel;
@@ -364,9 +364,11 @@ mod tests {
     async fn a_removed_member_cannot_edit_recall_or_pin_from_a_cached_answer() {
         use crate::application::policy::{MessageOperationPolicy, reason};
         use crate::domain::ports::MessageTargetRepository;
-        use flare_proto::common::event::Payload;
-        use flare_proto::common::message_content::Content;
-        use flare_proto::common::{Event, EventType, Message, MessageContent, TextContent};
+        use flare_im_core_protocol_grpc_types::common::event::Payload;
+        use flare_im_core_protocol_grpc_types::common::message_content::Content;
+        use flare_im_core_protocol_grpc_types::common::{
+            Event, EventType, Message, MessageContent, TextContent,
+        };
 
         const NOW: i64 = 1_800_000_000_000;
         struct Sent;
@@ -446,7 +448,7 @@ mod tests {
         let reaction = || {
             event(
                 EventType::EventReaction,
-                Payload::Reaction(flare_proto::common::ReactionEvent {
+                Payload::Reaction(flare_im_core_protocol_grpc_types::common::ReactionEvent {
                     server_msg_id: "m1".into(),
                     emoji: "+1".into(),
                     ..Default::default()
@@ -455,35 +457,41 @@ mod tests {
         };
         let receipt = event(
             EventType::EventReadReceipt,
-            Payload::Read(flare_proto::common::ReadReceiptEvent {
-                read_seq: 3,
-                ..Default::default()
-            }),
+            Payload::Read(
+                flare_im_core_protocol_grpc_types::common::ReadReceiptEvent {
+                    read_seq: 3,
+                    ..Default::default()
+                },
+            ),
         );
         let writes = [
             event(
                 EventType::EventMessageEdit,
-                Payload::Edit(flare_proto::common::MessageEditEvent {
-                    server_msg_id: "m1".into(),
-                    new_content: Some(MessageContent {
-                        content: Some(Content::Text(TextContent {
-                            text: "abuse".into(),
-                            mentions: vec![],
-                        })),
-                    }),
-                    ..Default::default()
-                }),
+                Payload::Edit(
+                    flare_im_core_protocol_grpc_types::common::MessageEditEvent {
+                        server_msg_id: "m1".into(),
+                        new_content: Some(MessageContent {
+                            content: Some(Content::Text(TextContent {
+                                text: "abuse".into(),
+                                mentions: vec![],
+                            })),
+                        }),
+                        ..Default::default()
+                    },
+                ),
             ),
             event(
                 EventType::EventMessageRecall,
-                Payload::Recall(flare_proto::common::MessageRecallEvent {
-                    server_msg_id: "m1".into(),
-                    ..Default::default()
-                }),
+                Payload::Recall(
+                    flare_im_core_protocol_grpc_types::common::MessageRecallEvent {
+                        server_msg_id: "m1".into(),
+                        ..Default::default()
+                    },
+                ),
             ),
             event(
                 EventType::EventPin,
-                Payload::Pin(flare_proto::common::PinEvent {
+                Payload::Pin(flare_im_core_protocol_grpc_types::common::PinEvent {
                     server_msg_id: "m1".into(),
                     ..Default::default()
                 }),
@@ -524,14 +532,14 @@ mod tests {
     }
 
     #[tonic::async_trait]
-    impl flare_grpc_proto::conversation::conversation_read_service_server::ConversationReadService
+    impl flare_im_core_protocol_grpc::conversation::conversation_read_service_server::ConversationReadService
         for FakeLookup
     {
         async fn list_conversation_participants(
             &self,
             request: tonic::Request<ListConversationParticipantsRequest>,
         ) -> std::result::Result<
-            tonic::Response<flare_grpc_proto::conversation::ListConversationParticipantsResponse>,
+            tonic::Response<flare_im_core_protocol_grpc::conversation::ListConversationParticipantsResponse>,
             tonic::Status,
         > {
             let claims = request
@@ -559,9 +567,9 @@ mod tests {
                 "broken" => Err(tonic::Status::unavailable("down")),
                 "" => Err(tonic::Status::invalid_argument("member_ids required")),
                 "alice" => Ok(tonic::Response::new(
-                    flare_grpc_proto::conversation::ListConversationParticipantsResponse {
+                    flare_im_core_protocol_grpc::conversation::ListConversationParticipantsResponse {
                         conversation_id: req.conversation_id,
-                        participants: vec![flare_proto::common::ConversationParticipant {
+                        participants: vec![flare_im_core_protocol_grpc_types::common::ConversationParticipant {
                             user_id: "alice".into(),
                             ..Default::default()
                         }],
@@ -574,9 +582,9 @@ mod tests {
 
         async fn conversation_bootstrap(
             &self,
-            _: tonic::Request<flare_grpc_proto::conversation::ConversationBootstrapRequest>,
+            _: tonic::Request<flare_im_core_protocol_grpc::conversation::ConversationBootstrapRequest>,
         ) -> std::result::Result<
-            tonic::Response<flare_grpc_proto::conversation::ConversationBootstrapResponse>,
+            tonic::Response<flare_im_core_protocol_grpc::conversation::ConversationBootstrapResponse>,
             tonic::Status,
         > {
             Err(tonic::Status::unimplemented("not used"))
@@ -584,9 +592,9 @@ mod tests {
 
         async fn list_conversations(
             &self,
-            _: tonic::Request<flare_grpc_proto::conversation::ListConversationsRequest>,
+            _: tonic::Request<flare_im_core_protocol_grpc::conversation::ListConversationsRequest>,
         ) -> std::result::Result<
-            tonic::Response<flare_grpc_proto::conversation::ListConversationsResponse>,
+            tonic::Response<flare_im_core_protocol_grpc::conversation::ListConversationsResponse>,
             tonic::Status,
         > {
             Err(tonic::Status::unimplemented("not used"))
@@ -594,9 +602,9 @@ mod tests {
 
         async fn get_conversation_detail(
             &self,
-            _: tonic::Request<flare_grpc_proto::conversation::GetConversationDetailRequest>,
+            _: tonic::Request<flare_im_core_protocol_grpc::conversation::GetConversationDetailRequest>,
         ) -> std::result::Result<
-            tonic::Response<flare_grpc_proto::conversation::GetConversationDetailResponse>,
+            tonic::Response<flare_im_core_protocol_grpc::conversation::GetConversationDetailResponse>,
             tonic::Status,
         > {
             Err(tonic::Status::unimplemented("not used"))
@@ -624,7 +632,7 @@ mod tests {
         let address = listener.local_addr().unwrap();
         let service = flare_im_server_runtime::SignedIdentityLayer::new(verifier)
             .layer(
-                flare_grpc_proto::conversation::conversation_read_service_server::ConversationReadServiceServer::new(
+                flare_im_core_protocol_grpc::conversation::conversation_read_service_server::ConversationReadServiceServer::new(
                     fake.clone(),
                 ),
             );

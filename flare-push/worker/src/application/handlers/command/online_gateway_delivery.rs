@@ -5,8 +5,8 @@ use std::sync::Arc;
 use std::time::{Duration, Instant};
 
 use flare_im_core_contracts::Ctx;
+use flare_im_core_protocol_grpc_types::common::{Event, Message};
 use flare_im_server_runtime::error::{ErrorCode, FlareError, Result, map_infra_error};
-use flare_proto::common::{Event, Message};
 
 use crate::domain::aggregate::push_routing::{
     gateway_audience, partition_targets_by_gateway, select_push_targets,

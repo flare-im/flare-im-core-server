@@ -9,12 +9,12 @@ use crate::domain::aggregate::{
 use flare_im_core_contracts::Ctx;
 use flare_im_core_contracts::app::normalize_optional_app_id;
 use flare_im_core_contracts::message::message_from_proto;
-use flare_proto::common;
-use flare_proto::common::message_content::Content;
+use flare_im_core_protocol_grpc_types::common;
+use flare_im_core_protocol_grpc_types::common::message_content::Content;
 use prost::Message as ProstMessage;
 
 /// 从 proto Event 转为领域 Event（common::Event 无 app_id/operator_id，由 metadata 注入，此处填空）
-pub fn event_from_proto(p: &flare_proto::common::Event) -> Event {
+pub fn event_from_proto(p: &flare_im_core_protocol_grpc_types::common::Event) -> Event {
     let r#type = event_type_from_i32(p.r#type);
     let payload = p.payload.as_ref().and_then(event_payload_from_proto);
     Event {
@@ -76,8 +76,10 @@ fn event_type_from_i32(v: i32) -> EventType {
     }
 }
 
-fn event_payload_from_proto(p: &flare_proto::common::event::Payload) -> Option<EventPayload> {
-    use flare_proto::common::event::Payload as P;
+fn event_payload_from_proto(
+    p: &flare_im_core_protocol_grpc_types::common::event::Payload,
+) -> Option<EventPayload> {
+    use flare_im_core_protocol_grpc_types::common::event::Payload as P;
     Some(match p {
         P::Recall(r) => EventPayload::Recall(RecallPayload {
             server_msg_id: r.server_msg_id.clone(),
@@ -220,7 +222,9 @@ fn burned_payload_from_proto(b: &common::MessageRetentionExpiredEvent) -> EventP
 /// 不从消息体确定应用：`attributes` 是发送方提交、PreSend Hook 可整体改写的数据，其中的
 /// `app_id`/`x-app-id` 不是应用来源。`app` 留空，由消费者按消息头填（见
 /// `MessageCreatedHandler`）。
-pub fn message_command_from_proto(msg: flare_proto::common::Message) -> ProcessStoreMessageCommand {
+pub fn message_command_from_proto(
+    msg: flare_im_core_protocol_grpc_types::common::Message,
+) -> ProcessStoreMessageCommand {
     let payload =
         flare_im_core_contracts::abstractions::storage_payload::StorageMessagePayload::from_message(
             msg,
@@ -244,7 +248,7 @@ mod tests {
     use std::sync::Arc;
 
     fn operation_event() -> Event {
-        event_from_proto(&flare_proto::common::Event {
+        event_from_proto(&flare_im_core_protocol_grpc_types::common::Event {
             conversation_id: "conv-a".to_string(),
             conversation_seq: 3,
             r#type: i32::from(common::EventType::EventMessageRecall),
@@ -280,7 +284,7 @@ mod tests {
 
     #[test]
     fn message_attributes_never_set_the_command_app() {
-        let msg = flare_proto::common::Message {
+        let msg = flare_im_core_protocol_grpc_types::common::Message {
             server_id: "msg-a".to_string(),
             conversation_id: "conv-a".to_string(),
             attributes: [
@@ -298,7 +302,7 @@ mod tests {
     #[test]
     fn inbound_event_type_round_trips_through_the_persisted_value() {
         for proto in 1..=17 {
-            let event = event_from_proto(&flare_proto::common::Event {
+            let event = event_from_proto(&flare_im_core_protocol_grpc_types::common::Event {
                 r#type: proto,
                 ..Default::default()
             });

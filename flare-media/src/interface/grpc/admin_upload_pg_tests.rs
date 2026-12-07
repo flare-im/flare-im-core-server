@@ -4,7 +4,7 @@ use super::*;
 use crate::application::handlers::command::media_service::isolation_tests::Sessions;
 use crate::domain::ports::{MediaObjectRepository, UploadSessionStore};
 use crate::domain::{MediaOwnerKind, MediaPurpose, ObjectStat, UploadContext};
-use flare_grpc_proto::media::*;
+use flare_im_core_protocol_grpc::media::*;
 use std::sync::Mutex;
 
 #[derive(Default)]

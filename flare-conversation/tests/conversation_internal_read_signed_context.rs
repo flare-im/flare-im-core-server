@@ -20,8 +20,8 @@ use flare_conversation::infrastructure::adapters::presence_redis::RedisPresenceR
 use flare_conversation::infrastructure::postgres_write::PostgresConversationRepository;
 use flare_conversation::infrastructure::postgres_write::PostgresConversationSettings;
 use flare_conversation::interface::grpc::{ConversationGrpcHandler, signed_internal_read_service};
-use flare_grpc_proto::conversation::conversation_internal_read_service_client::ConversationInternalReadServiceClient;
-use flare_grpc_proto::conversation::{
+use flare_im_core_protocol_grpc::conversation::conversation_internal_read_service_client::ConversationInternalReadServiceClient;
+use flare_im_core_protocol_grpc::conversation::{
     BatchGetUserNotificationSettingsRequest, ListNotificationSubscribersRequest,
     ListRecentUnreadConversationsRequest,
 };

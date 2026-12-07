@@ -8,7 +8,7 @@ use ed25519_dalek::{
     SigningKey,
     pkcs8::{EncodePrivateKey, EncodePublicKey},
 };
-use flare_grpc_proto::{
+use flare_im_core_protocol_grpc::{
     CORE_MANAGEMENT_HTTP_AUDIENCE, CORE_MANAGEMENT_HTTP_PURPOSE, FILE_DESCRIPTOR_SET,
     flare::gateway::v1::route::Audience,
     media::{

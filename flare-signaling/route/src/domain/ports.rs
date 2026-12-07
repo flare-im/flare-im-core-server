@@ -3,8 +3,8 @@
 use std::sync::Arc;
 
 use async_trait::async_trait;
+use flare_im_core_protocol_grpc_types::common::{Event, Message};
 use flare_im_server_runtime::{context::Context, error::Result};
-use flare_proto::common::{Event, Message};
 
 use crate::domain::aggregate::route::Route;
 use crate::domain::aggregate::{ClientAck, CustomDataUplink};

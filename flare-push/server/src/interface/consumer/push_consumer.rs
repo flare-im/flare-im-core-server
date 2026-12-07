@@ -10,10 +10,10 @@
 use std::sync::Arc;
 
 use async_trait::async_trait;
+use flare_im_core_protocol_grpc_types::PushEnvelope;
 use flare_im_server_runtime::mq::consumer::{
     ConsumerError, Message, MessageHandler, MessageResult,
 };
-use flare_proto::PushEnvelope;
 use prost::Message as _;
 use tracing::{debug, instrument};
 
@@ -126,7 +126,7 @@ impl MessageHandler for PushHandler {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use flare_proto::{AckPayload, PushPayloadKind, PushTargetType};
+    use flare_im_core_protocol_grpc_types::{AckPayload, PushPayloadKind, PushTargetType};
 
     #[derive(Clone, Default)]
     struct CapturedLogs(Arc<std::sync::Mutex<Vec<u8>>>);
@@ -192,13 +192,15 @@ mod tests {
             target_device_ids: Vec::new(),
             payload_kind: PushPayloadKind::Ack as i32,
             options: None,
-            payload: Some(flare_proto::push_envelope::Payload::Ack(AckPayload {
-                message_id: "msg-123".to_string(),
-                conversation_id: "conv-123".to_string(),
-                seq: 100,
-                ack_type: "received".to_string(),
-                ack_at: 1234567890,
-            })),
+            payload: Some(
+                flare_im_core_protocol_grpc_types::push_envelope::Payload::Ack(AckPayload {
+                    message_id: "msg-123".to_string(),
+                    conversation_id: "conv-123".to_string(),
+                    seq: 100,
+                    ack_type: "received".to_string(),
+                    ack_at: 1234567890,
+                }),
+            ),
             headers: std::collections::HashMap::new(),
         };
 

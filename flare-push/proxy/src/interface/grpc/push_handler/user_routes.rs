@@ -1,4 +1,4 @@
-use flare_grpc_proto::push::{
+use flare_im_core_protocol_grpc::push::{
     DevicePushProvider, PushReceipt, UserInspectDeviceBindingRequest,
     UserRegisterDeviceTokenRequest, UserReportPushReceiptsRequest,
     push_user_service_server::PushUserService,

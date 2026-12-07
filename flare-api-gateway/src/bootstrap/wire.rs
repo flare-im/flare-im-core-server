@@ -1,7 +1,7 @@
 use std::{collections::HashMap, sync::Arc, time::Duration};
 
 use axum::Router;
-use flare_grpc_proto::{FILE_DESCRIPTOR_SET, flare::gateway::v1::route::Audience};
+use flare_im_core_protocol_grpc::{FILE_DESCRIPTOR_SET, flare::gateway::v1::route::Audience};
 use flare_im_core_service_kit::{
     application_token_watch::ApplicationTokenWatch,
     clients::{DownstreamGrpcResolver, DownstreamKind},

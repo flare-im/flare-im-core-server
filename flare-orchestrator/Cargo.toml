@@ -1,5 +1,6 @@
 [package]
 name = "flare-orchestrator"
+publish = false
 license.workspace = true
 version.workspace = true
 edition.workspace = true
@@ -21,8 +22,8 @@ chrono = { workspace = true }
 flare-im-transport = { workspace = true }
 flare-im-server-runtime = { workspace = true, features = ["proto", "nats", "kafka", "grpc", "discovery"] }
 flare-im-server-runtime-lifecycle = { workspace = true }
-flare-proto = { workspace = true }
-flare-grpc-proto = { workspace = true }
+flare-im-core-protocol-grpc-types = { workspace = true }
+flare-im-core-protocol-grpc = { workspace = true }
 futures = { workspace = true }
 moka = { workspace = true }
 rand = { workspace = true }

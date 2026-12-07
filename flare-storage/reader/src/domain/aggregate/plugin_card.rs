@@ -25,9 +25,9 @@ use flare_im_core_capability_core::plugin::PluginManifest;
 use flare_im_core_capability_core::plugin::manifest::{UiContribution, UiContributionKind};
 use flare_im_core_capability_core::plugin::runtime::PluginProjection;
 use flare_im_core_capability_core::plugin::ui::PluginMessage;
+use flare_im_core_protocol_grpc_types::common::MessageContent;
+use flare_im_core_protocol_grpc_types::common::message_content::Content;
 use flare_im_server_runtime::error::Result;
-use flare_proto::common::MessageContent;
-use flare_proto::common::message_content::Content;
 
 /// Message attribute (extra) of a plugin card that is not the card bound to its entity.
 pub const PLUGIN_CARD_UNBOUND_KEY: &str = "pluginCardUnbound";
@@ -56,7 +56,7 @@ impl PluginCardCarrier for flare_im_core_contracts::message::Message {
     }
 }
 
-impl PluginCardCarrier for flare_proto::common::Message {
+impl PluginCardCarrier for flare_im_core_protocol_grpc_types::common::Message {
     fn server_id(&self) -> &str {
         &self.server_id
     }

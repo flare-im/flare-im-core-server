@@ -28,7 +28,7 @@ use ed25519_dalek::{
     SigningKey,
     pkcs8::{EncodePrivateKey, EncodePublicKey},
 };
-use flare_grpc_proto::media::{
+use flare_im_core_protocol_grpc::media::{
     AdminCleanupAssetsRequest,
     media_inventory_admin_service_client::MediaInventoryAdminServiceClient,
     media_service_client::MediaServiceClient,
@@ -490,7 +490,7 @@ async fn acl_replacement_is_atomic_revokes_actual_reads_and_inventory_is_app_sco
 }
 
 async fn check_acl(pool: Arc<PgPool>, root: PathBuf) {
-    use flare_grpc_proto::media::{
+    use flare_im_core_protocol_grpc::media::{
         AccessControlEntry, DeleteFileRequest, ListReferencesRequest, ListRegisteredMediaRequest,
         SetObjectAclRequest,
     };

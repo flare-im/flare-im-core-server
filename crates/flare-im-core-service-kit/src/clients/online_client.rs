@@ -2,8 +2,8 @@ use flare_im_server_runtime::error::Result;
 use tonic::transport::Channel;
 
 use crate::clients::Ctx;
-use flare_grpc_proto::signaling::online::online_service_client::OnlineServiceClient;
-use flare_grpc_proto::signaling::online::{
+use flare_im_core_protocol_grpc::signaling::online::online_service_client::OnlineServiceClient;
+use flare_im_core_protocol_grpc::signaling::online::{
     BatchGetUserPresenceRequest, BatchGetUserPresenceResponse, GetDeviceRequest, GetDeviceResponse,
     GetUserPresenceRequest, GetUserPresenceResponse, KickDeviceRequest, KickDeviceResponse,
     ListUserDevicesRequest, ListUserDevicesResponse, LogoutRequest, LogoutResponse,

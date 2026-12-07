@@ -1,7 +1,7 @@
 //! Access Gateway 推送请求 → 应用层命令与领域过滤条件。
 
-use flare_grpc_proto::access_gateway::deliver_to_conversation_request::Payload;
-use flare_grpc_proto::access_gateway::{DeliverToConversationRequest, PushOptions};
+use flare_im_core_protocol_grpc::access_gateway::deliver_to_conversation_request::Payload;
+use flare_im_core_protocol_grpc::access_gateway::{DeliverToConversationRequest, PushOptions};
 
 use crate::application::commands::{ConversationPayload, DeliverToConversationCommand};
 use crate::domain::aggregate::ConnectionFilter;

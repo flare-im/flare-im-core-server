@@ -1,5 +1,6 @@
 [package]
 name = "flare-push-worker"
+publish = false
 license.workspace = true
 version.workspace = true
 edition.workspace = true
@@ -15,10 +16,10 @@ path = "src/main.rs"
 flare-im-server-runtime-config = { workspace = true }
 flare-im-server-runtime = { workspace = true, features = ["nats", "kafka"] }
 flare-im-server-runtime-lifecycle = { workspace = true }
-flare-proto = { workspace = true }
-flare-grpc-proto = { workspace = true }
+flare-im-core-protocol-grpc-types = { workspace = true }
+flare-im-core-protocol-grpc = { workspace = true }
 # 通知文案模板（与客户端引擎共用一份）；提示规则也在这个 crate 里
-flare-im-notify-rules = { version = "0.1.0", path = "../../../flare-im-notify-rules" }
+flare-im-notify-rules = { version = "1.0.0", path = "../../../flare-im-notify-rules" }
 flare-im-core-contracts = { workspace = true }
 flare-im-core-service-kit = { workspace = true }
 flare-im-core-usage = { workspace = true }

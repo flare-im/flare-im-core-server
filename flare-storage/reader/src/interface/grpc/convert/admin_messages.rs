@@ -1,11 +1,11 @@
 use super::message_body::{body, content_state};
-use flare_grpc_proto::storage::{
+use flare_im_core_protocol_grpc::storage::{
     ExportMessagesRequest, GetMessageRequest, GetMessageResponse,
     MessageWriteLedgerEntry as ProtoMessageWriteLedgerEntry, QueryMessageEventsRequest,
     QueryMessageEventsResponse, QueryMessageWriteLedgerRequest, QueryMessageWriteLedgerResponse,
     SearchMessagesRequest, SearchMessagesResponse,
 };
-use flare_proto::common::{
+use flare_im_core_protocol_grpc_types::common::{
     Event, EventType as ProtoEventType, FilterExpression, FilterOperator, Message, Pagination,
     TimeRange, message_content,
 };
@@ -13,7 +13,7 @@ use flare_proto::common::{
 const DEFAULT_ADMIN_MESSAGE_QUERY_LIMIT: i32 = 100;
 const MAX_ADMIN_MESSAGE_QUERY_LIMIT: i32 = 500;
 
-use flare_grpc_proto::storage::{
+use flare_im_core_protocol_grpc::storage::{
     AdminMessage, AdminMessageDetail, AdminMessageEvent, AdminMessageEventsPage,
     AdminMessageEventsRequest, AdminMessageExportRequest, AdminMessagePage,
     AdminMessageQueryRequest, AdminMessageWriteLedgerEntry, AdminMessageWriteLedgerPage,
@@ -497,7 +497,9 @@ fn event_type_kind(event_type: i32) -> String {
     .to_string()
 }
 
-fn content_kind(content: Option<&flare_proto::common::MessageContent>) -> String {
+fn content_kind(
+    content: Option<&flare_im_core_protocol_grpc_types::common::MessageContent>,
+) -> String {
     match content.and_then(|value| value.content.as_ref()) {
         Some(message_content::Content::Text(_)) => "text",
         Some(message_content::Content::Image(_)) => "image",
@@ -527,11 +529,11 @@ fn content_kind(content: Option<&flare_proto::common::MessageContent>) -> String
 #[cfg(test)]
 mod tests {
     use super::*;
-    use flare_grpc_proto::storage::{
+    use flare_im_core_protocol_grpc::storage::{
         GetMessageResponse, MessageWriteLedgerEntry, QueryMessageEventsResponse,
         QueryMessageWriteLedgerResponse,
     };
-    use flare_proto::common::{Event, Pagination};
+    use flare_im_core_protocol_grpc_types::common::{Event, Pagination};
     use std::collections::HashMap;
 
     #[test]

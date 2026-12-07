@@ -8,8 +8,8 @@
 use std::sync::Arc;
 
 use chrono::{DateTime, TimeZone, Utc};
-use flare_grpc_proto::conversation::ListConversationParticipantsRequest;
-use flare_grpc_proto::conversation::conversation_read_service_server::ConversationReadService;
+use flare_im_core_protocol_grpc::conversation::ListConversationParticipantsRequest;
+use flare_im_core_protocol_grpc::conversation::conversation_read_service_server::ConversationReadService;
 use flare_im_server_runtime::context::{ActorContext, ActorType, Context};
 use flare_im_server_runtime::error::ErrorCode;
 use sqlx::PgPool;
@@ -180,7 +180,10 @@ async fn lookup(
     handler: &ConversationGrpcHandler<Adapters>,
     ctx: &Context,
     user_ids: &str,
-) -> Result<flare_grpc_proto::conversation::ListConversationParticipantsResponse, tonic::Status> {
+) -> Result<
+    flare_im_core_protocol_grpc::conversation::ListConversationParticipantsResponse,
+    tonic::Status,
+> {
     let mut request = tonic::Request::new(ListConversationParticipantsRequest {
         conversation_id: "g1".into(),
         // A lookup ignores paging: neither the cursor nor the limit narrows it.

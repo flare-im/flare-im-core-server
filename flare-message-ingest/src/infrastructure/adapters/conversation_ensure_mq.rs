@@ -5,9 +5,9 @@ use std::sync::Arc;
 
 use flare_im_core_contracts::constants::topics::TOPIC_CONVERSATION_ENSURE;
 use flare_im_core_contracts::event::mq_envelope_for_main_queue_event_with_headers;
+use flare_im_core_protocol_grpc_types::common::{CustomEvent, Event, EventType, event};
 use flare_im_server_runtime::context::{Context, Ctx};
 use flare_im_server_runtime::mq::producer::Producer;
-use flare_proto::common::{CustomEvent, Event, EventType, event};
 use prost::Message as _;
 use serde::Serialize;
 use uuid::Uuid;

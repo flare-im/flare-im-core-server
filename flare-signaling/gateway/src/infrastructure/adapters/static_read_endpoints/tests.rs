@@ -2,8 +2,8 @@ use super::*;
 use crate::infrastructure::adapters::{
     ConversationReadGrpcPool, SignalingRouteGrpcPool, StorageSyncGrpcPool,
 };
-use flare_grpc_proto::sync::sync_service_server::{SyncService, SyncServiceServer};
-use flare_proto::common::{Sync, SyncRes};
+use flare_im_core_protocol_grpc::sync::sync_service_server::{SyncService, SyncServiceServer};
+use flare_im_core_protocol_grpc_types::common::{Sync, SyncRes};
 use futures::StreamExt;
 use std::sync::Arc;
 use std::sync::atomic::{AtomicUsize, Ordering};

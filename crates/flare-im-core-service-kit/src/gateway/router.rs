@@ -18,8 +18,8 @@ use std::time::{Duration, Instant};
 
 use flare_im_server_runtime::error::{AnyhowContext, ErrorBuilder, ErrorCode, FlareError, Result};
 
-use flare_grpc_proto::access_gateway::access_gateway_service_client::AccessGatewayServiceClient;
-use flare_grpc_proto::access_gateway::{
+use flare_im_core_protocol_grpc::access_gateway::access_gateway_service_client::AccessGatewayServiceClient;
+use flare_im_core_protocol_grpc::access_gateway::{
     DeliverToConversationRequest, PushAckRequest, PushAckResponse, PushCapabilityRequest,
     PushCustomRequest, PushEventRequest, PushMessageRequest, PushNotificationRequest,
     PushNotificationResponse, PushResponse, RelayRealtimeControlRequest,
@@ -1073,10 +1073,12 @@ mod delivery_retry_tests {
     //! 把它送进 DLQ，在线投递就此丢掉。
 
     use super::*;
-    use flare_grpc_proto::access_gateway::access_gateway_service_server::{
+    use flare_im_core_protocol_grpc::access_gateway::access_gateway_service_server::{
         AccessGatewayService, AccessGatewayServiceServer,
     };
-    use flare_grpc_proto::access_gateway::{GetUserConnectionsRequest, GetUserConnectionsResponse};
+    use flare_im_core_protocol_grpc::access_gateway::{
+        GetUserConnectionsRequest, GetUserConnectionsResponse,
+    };
     use tokio::sync::oneshot;
     use tonic::{Request, Response, Status};
 

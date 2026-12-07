@@ -15,9 +15,11 @@ use std::sync::Arc;
 use flare_capability::domain::aggregate::AppProjectionRecord;
 use flare_capability::domain::write_repo::AppProjectionRepository;
 use flare_capability::infrastructure::postgres_write::app_projection::PostgresAppProjectionRepository;
-use flare_grpc_proto::control::AppStatus as ProtoStatus;
-use flare_grpc_proto::control::{AppProjectionUpsert, AppQuota as ProtoQuota, CoreQuota};
 use flare_im_core_contracts::domain::app::AppStatus;
+use flare_im_core_protocol_grpc::control::AppStatus as ProtoStatus;
+use flare_im_core_protocol_grpc::control::{
+    AppProjectionUpsert, AppQuota as ProtoQuota, CoreQuota,
+};
 use flare_im_core_service_kit::app_runtime::{AppRuntimeSource, PgAppRuntimeSource};
 use sqlx::postgres::PgPoolOptions;
 

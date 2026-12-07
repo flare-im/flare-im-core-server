@@ -43,11 +43,13 @@ use flare_im_core_capability_core::plugin::manifest::{
     UNBOUND_REASON_POST_FAILED, UiContribution, UiContributionKind,
 };
 use flare_im_core_capability_core::plugin::ui::{MAX_PLUGIN_DISPLAY_NAME_BYTES, PluginMessage};
+use flare_im_core_protocol_grpc_types::common::message_content::Content;
+use flare_im_core_protocol_grpc_types::common::{
+    AppCardContent, Message, MessageContent, MessageSource, MessageType,
+};
 use flare_im_core_service_kit::plugin_platform::{
     PLUGIN_CARD_NOT_POSTED, PLUGIN_CARD_PAYLOAD_SCHEMA, PLUGIN_CARD_TYPE, PLUGIN_MESSAGE_RECALLED,
 };
-use flare_proto::common::message_content::Content;
-use flare_proto::common::{AppCardContent, Message, MessageContent, MessageSource, MessageType};
 use serde_json::{Value, json};
 use sha2::{Digest, Sha256};
 

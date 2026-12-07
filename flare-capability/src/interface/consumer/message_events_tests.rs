@@ -3,7 +3,6 @@ use crate::domain::ports::capability::CapabilityPolicyBackend;
 use crate::domain::read_repo::PluginAuthorizationReader;
 use crate::infrastructure::adapters::capability::InMemoryCapabilityGrants;
 use crate::infrastructure::adapters::plugin_event_grpc::PluginEventGrpcAdapter;
-use flare_grpc_proto::capability::GenericRequest;
 use flare_im_core_capability_core::plugin::invocation::{PLUGIN_CALL_HEADER, PluginCallSigner};
 use flare_im_core_capability_core::plugin::{
     PluginManifest,
@@ -11,11 +10,14 @@ use flare_im_core_capability_core::plugin::{
     invocation::PluginCallVerifier,
     runtime::{PluginDeployment, PluginRuntimeSnapshot, ResolvedPlugin, configuration_digest},
 };
+use flare_im_core_protocol_grpc::capability::GenericRequest;
+use flare_im_core_protocol_grpc_types::common::{
+    Message as RawMessage, MessageContent, TextContent,
+};
 use flare_im_server_runtime::{
     Context,
     mq::consumer::{ContentType, MessageContext},
 };
-use flare_proto::common::{Message as RawMessage, MessageContent, TextContent};
 use prost::Message as _;
 use serde_json::json;
 use std::sync::Arc;
@@ -166,13 +168,17 @@ struct Receiver {
     notify: Arc<tokio::sync::Notify>,
 }
 #[tonic::async_trait]
-impl flare_grpc_proto::capability::extension_plugin_service_server::ExtensionPluginService
+impl
+    flare_im_core_protocol_grpc::capability::extension_plugin_service_server::ExtensionPluginService
     for Receiver
 {
     async fn call(
         &self,
         request: tonic::Request<GenericRequest>,
-    ) -> Result<tonic::Response<flare_grpc_proto::capability::GenericResponse>, tonic::Status> {
+    ) -> Result<
+        tonic::Response<flare_im_core_protocol_grpc::capability::GenericResponse>,
+        tonic::Status,
+    > {
         let token = request
             .metadata()
             .get(PLUGIN_CALL_HEADER)
@@ -198,7 +204,7 @@ impl flare_grpc_proto::capability::extension_plugin_service_server::ExtensionPlu
             return Err(tonic::Status::unavailable("retry"));
         }
         Ok(tonic::Response::new(
-            flare_grpc_proto::capability::GenericResponse {
+            flare_im_core_protocol_grpc::capability::GenericResponse {
                 ok: true,
                 request_id: body.request_id.clone(),
                 ..Default::default()
@@ -286,7 +292,7 @@ async fn delivery_test(jetstream: bool, system_policy: bool, unavailable_binding
     let server = tokio::spawn(
         tonic::transport::Server::builder()
             .add_service(
-                flare_grpc_proto::capability::extension_plugin_service_server::ExtensionPluginServiceServer::new(
+                flare_im_core_protocol_grpc::capability::extension_plugin_service_server::ExtensionPluginServiceServer::new(
                     Receiver {
                         verifier,
                         ids: ids.clone(),

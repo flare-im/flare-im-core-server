@@ -2,12 +2,12 @@
 //! business-neutral [`PluginMessageEvent`] and hands it to [`MessageEventHandler`].
 use crate::application::handlers::command::message_events::MessageEventHandler;
 use flare_im_core_capability_core::plugin::{event::*, runtime::digest_bytes};
-use flare_im_server_runtime::mq::consumer::{
-    ConsumerError, Message, MessageHandler, MessageResult,
-};
-use flare_proto::common::{
+use flare_im_core_protocol_grpc_types::common::{
     ConversationType, MessageSource, MessageType, MqEnvelope, MqPayloadKind, message_content,
     mq_envelope,
+};
+use flare_im_server_runtime::mq::consumer::{
+    ConsumerError, Message, MessageHandler, MessageResult,
 };
 
 /// Only original member text messages. App and actor come from ingest's MQ context;

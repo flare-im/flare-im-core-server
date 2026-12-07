@@ -154,11 +154,13 @@ impl ConnectionObserver for Observer {
                     if msg.r#type != MsgType::Message as i32 {
                         return;
                     }
-                    match flare_proto::common::Message::decode(msg.payload.as_slice()) {
+                    match flare_im_core_protocol_grpc_types::common::Message::decode(
+                        msg.payload.as_slice(),
+                    ) {
                         Ok(message) => {
                             let sender = message.sender_id;
                             let text = match message.content.and_then(|c| c.content) {
-                                Some(flare_proto::common::message_content::Content::Text(t)) => {
+                                Some(flare_im_core_protocol_grpc_types::common::message_content::Content::Text(t)) => {
                                     t.text
                                 }
                                 _ => String::from_utf8_lossy(&msg.payload).to_string(),

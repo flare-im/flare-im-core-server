@@ -7,8 +7,8 @@ use std::sync::Arc;
 
 use flare_im_core_contracts::Ctx;
 use flare_im_core_contracts::app::normalize_optional_app_id;
+use flare_im_core_protocol_grpc_types::Message;
 use flare_im_server_runtime::error::{ErrorBuilder, ErrorCode, FlareError};
-use flare_proto::Message;
 use tracing::{debug, trace, warn};
 
 use crate::application::commands::sync::{

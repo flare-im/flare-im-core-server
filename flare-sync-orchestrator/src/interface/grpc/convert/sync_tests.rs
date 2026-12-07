@@ -1,11 +1,11 @@
-use flare_im_server_runtime::error::ErrorCode;
-use flare_proto::common::sync::Payload;
-use flare_proto::common::sync_res::Payload as ResPayload;
-use flare_proto::common::sync_slice_item::Payload as SlicePayload;
-use flare_proto::common::{
+use flare_im_core_protocol_grpc_types::common::sync::Payload;
+use flare_im_core_protocol_grpc_types::common::sync_res::Payload as ResPayload;
+use flare_im_core_protocol_grpc_types::common::sync_slice_item::Payload as SlicePayload;
+use flare_im_core_protocol_grpc_types::common::{
     ConversationsAllSync, NotificationPreview, QueryEventsSync, QuietHours, Sync, SyncRes,
     UserNotificationSettings, UserNotificationSettingsSync,
 };
+use flare_im_server_runtime::error::ErrorCode;
 use prost::Message as _;
 
 use crate::application::queries::sync::{
@@ -36,7 +36,8 @@ fn missing_and_unsupported_payloads_are_invalid_parameters() {
 fn replay_preset_maps_known_values_and_rejects_unknown_ones() {
     let request = SyncRequest::try_from(sync(Some(Payload::QueryEvents(QueryEventsSync {
         conversation_id: "c1".to_string(),
-        replay_preset: flare_proto::common::EventReplayPreset::AllPersisted as i32,
+        replay_preset: flare_im_core_protocol_grpc_types::common::EventReplayPreset::AllPersisted
+            as i32,
         ..Default::default()
     }))))
     .unwrap();

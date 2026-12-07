@@ -1,6 +1,6 @@
 //! [`PushReport`] → AccessGateway 推送应答。
 
-use flare_grpc_proto::access_gateway::{
+use flare_im_core_protocol_grpc::access_gateway::{
     PushAckResponse, PushNotificationResponse, PushResponse, PushResult, UserPushResult,
 };
 use prost_types::Timestamp;

@@ -42,9 +42,9 @@ use crate::infrastructure::adapters::push_display::{
 use crate::infrastructure::adapters::push_text::fit_utf16;
 use crate::infrastructure::adapters::vendor_http;
 use flare_im_core_contracts::{Ctx, DevicePushToken};
+use flare_im_core_protocol_grpc_types::common::message_content::Content as MessageContentVariant;
 use flare_im_notify_rules::text::Lang;
 use flare_im_server_runtime::error::{ErrorCode, FlareError};
-use flare_proto::common::message_content::Content as MessageContentVariant;
 use regex::Regex;
 use reqwest::StatusCode;
 use serde::{Deserialize, Serialize};
@@ -1137,7 +1137,9 @@ fn uri_encode(value: &str) -> String {
     encoded
 }
 
-pub(crate) fn message_has_e2ee_placeholder(message: &flare_proto::common::Message) -> bool {
+pub(crate) fn message_has_e2ee_placeholder(
+    message: &flare_im_core_protocol_grpc_types::common::Message,
+) -> bool {
     let Some(content) = message.content.as_ref() else {
         return false;
     };

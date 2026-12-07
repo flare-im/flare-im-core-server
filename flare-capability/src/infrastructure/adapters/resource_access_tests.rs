@@ -3,7 +3,7 @@ use ed25519_dalek::{
     SigningKey,
     pkcs8::{EncodePrivateKey, EncodePublicKey},
 };
-use flare_grpc_proto::{
+use flare_im_core_protocol_grpc::{
     capability::{
         GenericResponse,
         plugin_resource_backend_service_server::{
@@ -12,8 +12,8 @@ use flare_grpc_proto::{
     },
     conversation::*,
 };
+use flare_im_core_protocol_grpc_types::common::{ConversationDetail, ConversationParticipant};
 use flare_im_server_runtime::SignedContextVerifier;
-use flare_proto::common::{ConversationDetail, ConversationParticipant};
 use serde_json::json;
 use std::sync::Mutex;
 use std::sync::atomic::{AtomicBool, AtomicUsize, Ordering};

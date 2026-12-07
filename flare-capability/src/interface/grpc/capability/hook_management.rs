@@ -4,8 +4,8 @@ mod views;
 
 use std::sync::Arc;
 
-use flare_grpc_proto::capability::hook_management_service_server::HookManagementService;
-use flare_grpc_proto::capability::*;
+use flare_im_core_protocol_grpc::capability::hook_management_service_server::HookManagementService;
+use flare_im_core_protocol_grpc::capability::*;
 use flare_im_core_service_kit::audit_effects::target::AuditTarget;
 use flare_im_core_service_kit::staff_context::{VerifiedStaff, management_staff};
 use flare_im_server_runtime::auth::management::{

@@ -1,7 +1,7 @@
 //! [`IDownlinkEncoder`]：消息批 → `MessagePush`，事件批 → `EventEnvelope`（客户端 SDK 按
 //! `PayloadCommand::Message` 的内层载荷解码）。
 
-use flare_proto::common::{EventEnvelope, Message, MessagePush};
+use flare_im_core_protocol_grpc_types::common::{EventEnvelope, Message, MessagePush};
 use prost::Message as _;
 
 use crate::domain::aggregate::EventBatch;
@@ -46,7 +46,7 @@ fn event_envelope(batch: EventBatch) -> EventEnvelope {
 mod tests {
     use super::*;
     use crate::domain::aggregate::EventDeliveryMode;
-    use flare_proto::common::{Event, EventEnvelopeDeliveryMode};
+    use flare_im_core_protocol_grpc_types::common::{Event, EventEnvelopeDeliveryMode};
 
     #[test]
     fn an_event_batch_encodes_as_an_event_envelope_with_a_cursor() {

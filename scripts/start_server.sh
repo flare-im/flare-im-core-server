@@ -803,7 +803,7 @@ if [ "${FLARE_SKIP_BUILD:-0}" != "1" ] || ! core_binaries_ready; then
         echo -e "${YELLOW}   或运行: PROTOC=$PROTOC ${cargo_build_cmd[*]}${NC}"
         exit 1
     fi
-    # 有 flare-im-plugin-host 时，用链接插件服务路由的 flare-capability 覆盖开源版（同名同目录），
+    # 有 flare-im-plugin-runtime 时，用链接插件服务路由的 flare-capability 覆盖开源版（同名同目录），
     # 见 scripts/lib/capability_build.sh。
     capability_build_args=()
     if [ "$FLARE_BUILD_PROFILE" = "release" ]; then

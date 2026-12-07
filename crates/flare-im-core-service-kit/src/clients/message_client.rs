@@ -2,10 +2,10 @@ use flare_im_server_runtime::error::Result;
 use tonic::transport::Channel;
 
 use crate::clients::Ctx;
-use flare_grpc_proto::message::message_action_service_client::MessageActionServiceClient;
-use flare_grpc_proto::message::message_event_service_client::MessageEventServiceClient;
-use flare_grpc_proto::message::message_send_service_client::MessageSendServiceClient;
-use flare_grpc_proto::message::*;
+use flare_im_core_protocol_grpc::message::message_action_service_client::MessageActionServiceClient;
+use flare_im_core_protocol_grpc::message::message_event_service_client::MessageEventServiceClient;
+use flare_im_core_protocol_grpc::message::message_send_service_client::MessageSendServiceClient;
+use flare_im_core_protocol_grpc::message::*;
 
 /// MessageSendService gRPC 客户端封装
 #[derive(Clone)]

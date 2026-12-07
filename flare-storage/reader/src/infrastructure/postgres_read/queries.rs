@@ -447,7 +447,7 @@ async fn visible_cached_messages(
     ctx: &Ctx,
     app_id: &str,
     conversation_id: &str,
-    cached_messages: Vec<flare_proto::Message>,
+    cached_messages: Vec<flare_im_core_protocol_grpc_types::Message>,
     visible_from_seq: i64,
     include_burned_placeholder: bool,
 ) -> Result<Vec<Message>> {
@@ -503,7 +503,7 @@ fn spawn_range_cache_backfill(
     let conversation_id_clone = conversation_id.to_string();
     tokio::spawn(async move {
         // 转换领域模型消息为 proto 类型
-        let proto_messages: Vec<flare_proto::Message> =
+        let proto_messages: Vec<flare_im_core_protocol_grpc_types::Message> =
             messages_clone.iter().map(message_to_proto).collect();
 
         if let Err(e) = cache_clone

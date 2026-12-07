@@ -1,10 +1,10 @@
 //! Read-only, transport-owned message inspection. No business policy or client URLs.
-use flare_proto::common::{
+use flare_im_core_protocol_grpc_types::common::{
     ContentVisibility, ImageInfo, Message, MessageRetentionLifecycle, MessageStatus,
     message_content::Content,
 };
 
-use flare_grpc_proto::storage::{AdminMessageAttachment, AdminMessageBody};
+use flare_im_core_protocol_grpc::storage::{AdminMessageAttachment, AdminMessageBody};
 
 pub fn content_state(message: &Message) -> &'static str {
     if matches!(
@@ -187,7 +187,9 @@ pub fn body(message: &Message, summary: bool) -> Option<AdminMessageBody> {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use flare_proto::common::{FileContent, MessageContent, MessageRetentionState, TextContent};
+    use flare_im_core_protocol_grpc_types::common::{
+        FileContent, MessageContent, MessageRetentionState, TextContent,
+    };
     #[test]
     fn text_is_real_and_summaries_are_bounded() {
         let message = Message {

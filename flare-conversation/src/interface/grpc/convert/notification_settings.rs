@@ -1,10 +1,10 @@
 //! 用户级通知设置的 wire 转换：设置两向、部分更新命令、批量读与订阅者分页。
 
-use flare_grpc_proto::conversation::{
+use flare_im_core_protocol_grpc::conversation::{
     BatchGetUserNotificationSettingsRequest, ListNotificationSubscribersRequest,
     ListNotificationSubscribersResponse, UpdateUserNotificationSettingsRequest,
 };
-use flare_proto::common::{
+use flare_im_core_protocol_grpc_types::common::{
     QuietHours as ProtoQuietHours, UserNotificationSettings as ProtoUserNotificationSettings,
 };
 
@@ -107,11 +107,11 @@ mod tests {
         assert!(quiet.allow_mentions);
         assert_eq!(
             wire.preview,
-            flare_proto::common::NotificationPreview::SenderOnly as i32
+            flare_im_core_protocol_grpc_types::common::NotificationPreview::SenderOnly as i32
         );
         assert_eq!(
             wire.multi_device,
-            flare_proto::common::MultiDeviceAlertPolicy::BadgeOnly as i32
+            flare_im_core_protocol_grpc_types::common::MultiDeviceAlertPolicy::BadgeOnly as i32
         );
         assert_eq!(wire.settings_version, 9);
 

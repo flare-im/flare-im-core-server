@@ -9,14 +9,14 @@
 use std::sync::Arc;
 
 use async_trait::async_trait;
-use flare_grpc_proto::signaling::router::{RouteEventRequest, RouteOptions};
 use flare_im_core_contracts::Ctx;
+use flare_im_core_protocol_grpc::signaling::router::{RouteEventRequest, RouteOptions};
+use flare_im_core_protocol_grpc_types::common::Event;
 use flare_im_server_runtime::client::request_with_context;
 use flare_im_server_runtime::error::{ErrorBuilder, ErrorCode as ServerErrorCode, Result};
 use flare_im_server_runtime::{
     SignedActorType, SignedContextIdentity, SignedContextSigner, set_signed_context_token,
 };
-use flare_proto::common::Event;
 
 use crate::domain::DEFAULT_ROUTE_SVID;
 use crate::domain::ports::IEventCommandPort;

@@ -5,15 +5,15 @@
 use std::sync::Arc;
 
 use crate::application::handlers::command::EventHandler;
-use flare_grpc_proto::message::ExecuteEventRequest;
-use flare_grpc_proto::message::message_event_service_server::MessageEventService;
-use flare_grpc_proto::message::{
+use flare_im_core_protocol_grpc::message::ExecuteEventRequest;
+use flare_im_core_protocol_grpc::message::message_event_service_server::MessageEventService;
+use flare_im_core_protocol_grpc::message::{
     ExecuteUserCustomEventRequest, ExecuteUserCustomEventResponse,
     message_user_event_service_server::MessageUserEventService,
 };
+use flare_im_core_protocol_grpc_types::common::{CustomEvent, Event, EventType, event};
 use flare_im_server_runtime::error::grpc::IntoGrpc;
 use flare_im_server_runtime::require_ctx_from_request;
-use flare_proto::common::{CustomEvent, Event, EventType, event};
 use tonic::{Request, Response, Status};
 use tracing::{debug, instrument};
 

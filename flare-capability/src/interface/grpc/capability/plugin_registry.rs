@@ -2,8 +2,8 @@
 use std::sync::Arc;
 
 use base64::{Engine, engine::general_purpose::STANDARD};
-use flare_grpc_proto::capability::{GenericRequest, GenericResponse};
 use flare_im_core_capability_core::plugin::data::DataRequest;
+use flare_im_core_protocol_grpc::capability::{GenericRequest, GenericResponse};
 use flare_im_core_service_kit::control_auth::{
     CORE_PROJECTION_AUDIENCE, ControlTicketVerifier, require_control_ticket,
 };

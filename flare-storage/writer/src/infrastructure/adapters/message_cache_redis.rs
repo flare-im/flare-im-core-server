@@ -45,7 +45,7 @@ fn ttl_seconds(ttl: u64) -> Result<i64> {
 
 /// 缓存里的一条消息：base64 编码的 protobuf（与 Storage Reader 的解码对应）。编码写进 `Vec`
 /// 不会失败。
-fn encode_cached_message(message: &flare_proto::common::Message) -> String {
+fn encode_cached_message(message: &flare_im_core_protocol_grpc_types::common::Message) -> String {
     BASE64.encode(message.encode_to_vec())
 }
 
@@ -163,11 +163,11 @@ impl HotCacheRepository for RedisHotCacheRepository {
         if messages.is_empty() {
             return Ok(());
         }
-        let messages: Vec<flare_proto::common::Message> = messages
+        let messages: Vec<flare_im_core_protocol_grpc_types::common::Message> = messages
             .iter()
             .map(crate::infrastructure::mapping::proto::message_to_proto)
             .collect();
-        let messages: &[flare_proto::common::Message] = &messages;
+        let messages: &[flare_im_core_protocol_grpc_types::common::Message] = &messages;
 
         let mut conn = self.get_connection().await?;
 
@@ -513,11 +513,11 @@ mod tests {
     /// 写进缓存的编码与 Storage Reader 的解码对应：base64 的 protobuf。
     #[test]
     fn cached_messages_are_base64_protobuf() {
-        let message = flare_proto::common::Message {
+        let message = flare_im_core_protocol_grpc_types::common::Message {
             server_id: "m1".into(),
             ..Default::default()
         };
-        let decoded = flare_proto::common::Message::decode(
+        let decoded = flare_im_core_protocol_grpc_types::common::Message::decode(
             &BASE64
                 .decode(encode_cached_message(&message))
                 .expect("base64")[..],

@@ -51,9 +51,9 @@ impl ApplicationBootstrap {
         runtime_plan: flare_im_core_service_kit::ImServiceRuntimePlan,
         verifier: SignedContextVerifier,
     ) -> Result<()> {
-        use flare_grpc_proto::push::push_admin_service_server::PushAdminServiceServer;
-        use flare_grpc_proto::push::push_service_server::PushServiceServer;
-        use flare_grpc_proto::push::push_user_service_server::PushUserServiceServer;
+        use flare_im_core_protocol_grpc::push::push_admin_service_server::PushAdminServiceServer;
+        use flare_im_core_protocol_grpc::push::push_service_server::PushServiceServer;
+        use flare_im_core_protocol_grpc::push::push_user_service_server::PushUserServiceServer;
         use tonic::transport::Server;
 
         let user_context = flare_im_core_service_kit::staff_context::management_rpc_layer(

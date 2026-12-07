@@ -38,8 +38,8 @@ pub const DEFAULT_READER_PAGE: usize = 50;
 pub const MAX_READER_PAGE: usize = 200;
 /// Message statuses that end a message's receipts (`MessageStatus`): recalled and deleted.
 const ENDED_STATUSES: [i32; 2] = [
-    flare_proto::common::MessageStatus::Recalled as i32,
-    flare_proto::common::MessageStatus::Deleted as i32,
+    flare_im_core_protocol_grpc_types::common::MessageStatus::Recalled as i32,
+    flare_im_core_protocol_grpc_types::common::MessageStatus::Deleted as i32,
 ];
 
 /// One member's read watermark and history floor.

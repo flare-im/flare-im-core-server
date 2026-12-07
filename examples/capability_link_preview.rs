@@ -39,11 +39,11 @@
 
 use std::time::Duration;
 
-use flare_grpc_proto::capability::extension_plugin_service_server::{
+use flare_im_core_capability_core::plugin::invocation::{PLUGIN_CALL_HEADER, PluginCallVerifier};
+use flare_im_core_protocol_grpc::capability::extension_plugin_service_server::{
     ExtensionPluginService, ExtensionPluginServiceServer,
 };
-use flare_grpc_proto::capability::{GenericRequest, GenericResponse};
-use flare_im_core_capability_core::plugin::invocation::{PLUGIN_CALL_HEADER, PluginCallVerifier};
+use flare_im_core_protocol_grpc::capability::{GenericRequest, GenericResponse};
 use tonic::{Request, Response, Status, transport::Server};
 
 /// 能力 id。客户端就是用这个字符串来调用本插件。

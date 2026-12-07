@@ -1,7 +1,7 @@
 //! `MessageActionService` 入站请求到消息操作命令的转换。
 
+use flare_im_core_protocol_grpc_types::message_content_ext::MessageContentExt;
 use flare_im_server_runtime::error::Result;
-use flare_proto::message_content_ext::MessageContentExt;
 
 use crate::application::commands::{
     AddReactionCommand, DeleteMessageCommand, DeleteScope, DeleteType, EditMessageCommand,
@@ -13,7 +13,7 @@ use crate::application::commands::{
 impl RecallMessageCommand {
     /// 从protobuf请求创建命令
     pub fn from_request(
-        request: &flare_grpc_proto::message::RecallMessageRequest,
+        request: &flare_im_core_protocol_grpc::message::RecallMessageRequest,
         ctx: &flare_im_server_runtime::context::Ctx,
     ) -> Result<Self> {
         let operator_id = operator_id_from_ctx(ctx);
@@ -44,7 +44,7 @@ impl RecallMessageCommand {
 impl EditMessageCommand {
     /// 从protobuf请求创建命令
     pub fn from_request(
-        request: &flare_grpc_proto::message::EditMessageRequest,
+        request: &flare_im_core_protocol_grpc::message::EditMessageRequest,
         ctx: &flare_im_server_runtime::context::Ctx,
     ) -> Result<Self> {
         let operator_id = operator_id_from_ctx(ctx);
@@ -78,7 +78,7 @@ impl EditMessageCommand {
 impl DeleteMessageCommand {
     /// 从protobuf请求创建命令
     pub fn from_request(
-        request: &flare_grpc_proto::message::DeleteMessageRequest,
+        request: &flare_im_core_protocol_grpc::message::DeleteMessageRequest,
         ctx: &flare_im_server_runtime::context::Ctx,
     ) -> Result<Self> {
         let operator_id = operator_id_from_ctx(ctx);
@@ -120,7 +120,7 @@ impl DeleteMessageCommand {
 impl AddReactionCommand {
     /// 从protobuf请求创建命令
     pub fn from_request(
-        request: &flare_grpc_proto::message::AddReactionRequest,
+        request: &flare_im_core_protocol_grpc::message::AddReactionRequest,
         ctx: &flare_im_server_runtime::context::Ctx,
     ) -> Result<Self> {
         let operator_id = ctx
@@ -144,7 +144,7 @@ impl AddReactionCommand {
 impl RemoveReactionCommand {
     /// 从protobuf请求创建命令
     pub fn from_request(
-        request: &flare_grpc_proto::message::RemoveReactionRequest,
+        request: &flare_im_core_protocol_grpc::message::RemoveReactionRequest,
         ctx: &flare_im_server_runtime::context::Ctx,
     ) -> Result<Self> {
         let operator_id = ctx
@@ -168,7 +168,7 @@ impl RemoveReactionCommand {
 impl PinMessageCommand {
     /// 从protobuf请求创建命令
     pub fn from_request(
-        request: &flare_grpc_proto::message::PinMessageRequest,
+        request: &flare_im_core_protocol_grpc::message::PinMessageRequest,
         ctx: &flare_im_server_runtime::context::Ctx,
     ) -> Result<Self> {
         let operator_id = operator_id_from_ctx(ctx);
@@ -200,7 +200,7 @@ impl PinMessageCommand {
 impl UnpinMessageCommand {
     /// 从protobuf请求创建命令
     pub fn from_request(
-        request: &flare_grpc_proto::message::UnpinMessageRequest,
+        request: &flare_im_core_protocol_grpc::message::UnpinMessageRequest,
         ctx: &flare_im_server_runtime::context::Ctx,
     ) -> Result<Self> {
         let operator_id = operator_id_from_ctx(ctx);
@@ -221,7 +221,7 @@ impl UnpinMessageCommand {
 impl MarkMessageCommand {
     /// 从protobuf请求创建命令
     pub fn from_request(
-        request: &flare_grpc_proto::message::MarkMessageRequest,
+        request: &flare_im_core_protocol_grpc::message::MarkMessageRequest,
         ctx: &flare_im_server_runtime::context::Ctx,
     ) -> Result<Self> {
         let operator_id = ctx
@@ -245,7 +245,7 @@ impl MarkMessageCommand {
 impl UnmarkMessageCommand {
     /// 从protobuf请求创建命令
     pub fn from_request(
-        request: &flare_grpc_proto::message::UnmarkMessageRequest,
+        request: &flare_im_core_protocol_grpc::message::UnmarkMessageRequest,
         ctx: &flare_im_server_runtime::context::Ctx,
     ) -> Result<Self> {
         let operator_id = ctx
@@ -275,7 +275,7 @@ impl UnmarkMessageCommand {
 mod tests {
     use std::sync::Arc;
 
-    use flare_grpc_proto::message::{
+    use flare_im_core_protocol_grpc::message::{
         AddReactionRequest, DeleteMessageRequest, EditMessageRequest, MarkMessageRequest,
         PinMessageRequest, RecallMessageRequest, RemoveReactionRequest, UnmarkMessageRequest,
         UnpinMessageRequest,

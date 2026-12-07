@@ -33,9 +33,10 @@ pub(super) async fn recent_unread(
     user_id: &str,
     since: i64,
     limit: i32,
-) -> Result<Vec<flare_grpc_proto::conversation::RecentUnreadConversation>, tonic::Status> {
-    use flare_grpc_proto::conversation::ListRecentUnreadConversationsRequest;
-    use flare_grpc_proto::conversation::conversation_internal_read_service_server::ConversationInternalReadService;
+) -> Result<Vec<flare_im_core_protocol_grpc::conversation::RecentUnreadConversation>, tonic::Status>
+{
+    use flare_im_core_protocol_grpc::conversation::ListRecentUnreadConversationsRequest;
+    use flare_im_core_protocol_grpc::conversation::conversation_internal_read_service_server::ConversationInternalReadService;
     let mut request = tonic::Request::new(ListRecentUnreadConversationsRequest {
         user_id: user_id.into(),
         since,
@@ -114,7 +115,7 @@ pub(super) async fn recent_unread_conversations_follow_the_conversation_list_unr
         "recalled-2",
         2,
         "bob",
-        flare_proto::common::MessageStatus::Recalled as i32,
+        flare_im_core_protocol_grpc_types::common::MessageStatus::Recalled as i32,
     )
     .await;
     // 新消息在 alice 的历史下限之下（她看不到）。

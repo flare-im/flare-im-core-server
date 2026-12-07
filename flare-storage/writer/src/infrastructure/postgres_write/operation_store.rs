@@ -1,7 +1,7 @@
 use base64::Engine;
 use chrono::Utc;
+use flare_im_core_protocol_grpc_types::common::{Event, EventType, MessageStatus};
 use flare_im_server_runtime::error::Result;
-use flare_proto::common::{Event, EventType, MessageStatus};
 use prost::Message as ProstMessage;
 use serde_json::{Value, json};
 use sqlx::{Pool, Postgres, Row};
@@ -394,12 +394,14 @@ impl OperationStore {
             return Ok(());
         }
         states.retain(|state| state.user_id != user_id || state.emoji != emoji);
-        states.push(flare_proto::common::MessageReactionState {
-            user_id: user_id.into(),
-            emoji: emoji.into(),
-            event_seq,
-            active: add,
-        });
+        states.push(
+            flare_im_core_protocol_grpc_types::common::MessageReactionState {
+                user_id: user_id.into(),
+                emoji: emoji.into(),
+                event_seq,
+                active: add,
+            },
+        );
 
         // FOR UPDATE：同一表情的两次变更（含同一事件的并发重投）串行，后一次看到前一次的结果，
         // 不会各自从同一个旧值算起、重复减计数。

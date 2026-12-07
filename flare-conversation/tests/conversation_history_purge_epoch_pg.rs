@@ -17,7 +17,7 @@ use flare_conversation::infrastructure::adapters::message_cache_redis::MessageCa
 use flare_conversation::infrastructure::adapters::presence_redis::RedisPresenceRepository;
 use flare_conversation::infrastructure::postgres_write::PostgresConversationRepository;
 use flare_conversation::infrastructure::postgres_write::PostgresConversationSettings;
-use flare_grpc_proto::conversation::PurgeConversationHistoryRequest;
+use flare_im_core_protocol_grpc::conversation::PurgeConversationHistoryRequest;
 use flare_im_server_runtime::context::Context;
 use flare_im_server_runtime::error::ErrorCode;
 use prost::Message as _;

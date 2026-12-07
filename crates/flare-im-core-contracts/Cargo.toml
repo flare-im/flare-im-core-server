@@ -1,5 +1,6 @@
 [package]
 name = "flare-im-core-contracts"
+publish = false
 license.workspace = true
 version.workspace = true
 edition.workspace = true
@@ -14,7 +15,7 @@ chrono = { workspace = true }
 flare-im-transport = { workspace = true }
 flare-im-server-runtime-base = { workspace = true }
 flare-im-server-runtime-messaging = { workspace = true }
-flare-proto = { workspace = true }
+flare-im-core-protocol-grpc-types = { workspace = true }
 flare-im-server-runtime = { workspace = true, features = ["proto"] }
 prost = { workspace = true }
 prost-types = { workspace = true }

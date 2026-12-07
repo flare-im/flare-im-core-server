@@ -15,7 +15,7 @@
 # 而且需要几个 GB 的构建缓存。有镜像可拉时不要用这一层。
 #
 # 构建上下文是**工作区根目录**（flare-im-core 的父目录）：本仓的 path 依赖指向
-# flare-proto / flare-grpc-proto / flare-im-transport / flare-im-server-runtime 这几个同级仓，
+# flare-im-core-protocol-grpc-types / flare-im-core-protocol-grpc / flare-im-transport / flare-im-server-runtime 这几个同级仓，
 # 上下文只给 flare-im-core 的话 cargo 直接解析失败。
 
 x-flare-build: &flare-build

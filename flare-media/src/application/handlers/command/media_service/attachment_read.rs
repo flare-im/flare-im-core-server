@@ -1,6 +1,6 @@
 use super::*;
 use crate::domain::aggregate::{require_app, require_owner};
-use flare_proto::common::{Message, MessageStatus, message_content::Content};
+use flare_im_core_protocol_grpc_types::common::{Message, MessageStatus, message_content::Content};
 
 impl MediaService {
     /// Presentation under the verified user's application media policy.
@@ -113,25 +113,32 @@ fn owns_visible_attachment(message: &Message, media: &MediaFileMetadata, message
         || !matches!(
             MessageStatus::try_from(message.status),
             Ok(MessageStatus::Sent | MessageStatus::Persisted)
-        )
-        || message.retention_state.as_ref().is_some_and(|state| {
-            matches!(
-                flare_proto::common::MessageRetentionLifecycle::try_from(state.lifecycle),
-                Ok(flare_proto::common::MessageRetentionLifecycle::Expired
-                    | flare_proto::common::MessageRetentionLifecycle::Purged)
-            ) || matches!(
-                flare_proto::common::ContentVisibility::try_from(state.content_visibility),
-                Ok(flare_proto::common::ContentVisibility::Hidden
-                    | flare_proto::common::ContentVisibility::Redacted
-                    | flare_proto::common::ContentVisibility::Purged)
+        ) || message.retention_state.as_ref().is_some_and(|state| {
+        matches!(
+            flare_im_core_protocol_grpc_types::common::MessageRetentionLifecycle::try_from(
+                state.lifecycle
+            ),
+            Ok(
+                flare_im_core_protocol_grpc_types::common::MessageRetentionLifecycle::Expired
+                    | flare_im_core_protocol_grpc_types::common::MessageRetentionLifecycle::Purged
             )
-        })
-    {
+        ) || matches!(
+            flare_im_core_protocol_grpc_types::common::ContentVisibility::try_from(
+                state.content_visibility
+            ),
+            Ok(
+                flare_im_core_protocol_grpc_types::common::ContentVisibility::Hidden
+                    | flare_im_core_protocol_grpc_types::common::ContentVisibility::Redacted
+                    | flare_im_core_protocol_grpc_types::common::ContentVisibility::Purged
+            )
+        )
+    }) {
         return false;
     }
     let id = media.file_id.as_str();
-    let image_matches =
-        |image: &flare_proto::common::ImageInfo| image.image_id == id || image.uuid == id;
+    let image_matches = |image: &flare_im_core_protocol_grpc_types::common::ImageInfo| {
+        image.image_id == id || image.uuid == id
+    };
     match message
         .content
         .as_ref()
@@ -178,11 +185,13 @@ mod tests {
             conversation_seq: 7,
             sender_id: "alice".into(),
             status: MessageStatus::Sent as i32,
-            content: Some(flare_proto::common::MessageContent {
-                content: Some(Content::File(flare_proto::common::FileContent {
-                    file_id: "file-1".into(),
-                    ..Default::default()
-                })),
+            content: Some(flare_im_core_protocol_grpc_types::common::MessageContent {
+                content: Some(Content::File(
+                    flare_im_core_protocol_grpc_types::common::FileContent {
+                        file_id: "file-1".into(),
+                        ..Default::default()
+                    },
+                )),
             }),
             ..Default::default()
         };
@@ -210,10 +219,14 @@ mod tests {
         other.file_id = "another-file".into();
         assert!(!owns_visible_attachment(&message, &other, "message-1"));
         let mut expired = message.clone();
-        expired.retention_state = Some(flare_proto::common::MessageRetentionState {
-            lifecycle: flare_proto::common::MessageRetentionLifecycle::Expired as i32,
-            ..Default::default()
-        });
+        expired.retention_state = Some(
+            flare_im_core_protocol_grpc_types::common::MessageRetentionState {
+                lifecycle:
+                    flare_im_core_protocol_grpc_types::common::MessageRetentionLifecycle::Expired
+                        as i32,
+                ..Default::default()
+            },
+        );
         assert!(!owns_visible_attachment(&expired, &media, "message-1"));
     }
 }

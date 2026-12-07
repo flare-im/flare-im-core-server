@@ -25,16 +25,16 @@
 
 use std::collections::{BTreeSet, HashMap};
 
-use flare_grpc_proto::capability::DispatchCapabilityRequest;
-use flare_grpc_proto::capability::capability_service_client::CapabilityServiceClient;
-use flare_grpc_proto::control::PluginsProjectionUpsert;
-use flare_grpc_proto::control::app_projection_service_client::AppProjectionServiceClient;
 use flare_im_core_capability_core::plugin::PluginManifest;
 use flare_im_core_capability_core::plugin::authorization::AppPluginGrant;
 use flare_im_core_capability_core::plugin::runtime::{
     BindingLifecycle, MAX_PROJECTION_LEASE_MS, PluginProjection, ProjectedBinding,
     ProjectedLifecycle, ProjectedPlugin, digest_bytes,
 };
+use flare_im_core_protocol_grpc::capability::DispatchCapabilityRequest;
+use flare_im_core_protocol_grpc::capability::capability_service_client::CapabilityServiceClient;
+use flare_im_core_protocol_grpc::control::PluginsProjectionUpsert;
+use flare_im_core_protocol_grpc::control::app_projection_service_client::AppProjectionServiceClient;
 use flare_im_server_runtime::error::grpc::decode_error_detail;
 use flare_im_server_runtime::grpc::client::set_signed_context_token;
 use flare_im_server_runtime::{

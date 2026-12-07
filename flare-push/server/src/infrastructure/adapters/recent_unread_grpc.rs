@@ -7,12 +7,12 @@
 use std::sync::Arc;
 use std::time::Duration;
 
-use flare_grpc_proto::conversation::conversation_internal_read_service_client::ConversationInternalReadServiceClient;
-use flare_grpc_proto::conversation::{
-    ListRecentUnreadConversationsRequest, RecentUnreadConversation,
-};
 use flare_im_core_contracts::Ctx;
 use flare_im_core_contracts::service_names::CONVERSATION;
+use flare_im_core_protocol_grpc::conversation::conversation_internal_read_service_client::ConversationInternalReadServiceClient;
+use flare_im_core_protocol_grpc::conversation::{
+    ListRecentUnreadConversationsRequest, RecentUnreadConversation,
+};
 use flare_im_server_runtime::error::{ErrorCode, FlareError};
 use tokio::sync::Mutex;
 use tonic::transport::Channel;

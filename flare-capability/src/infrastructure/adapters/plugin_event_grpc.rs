@@ -3,10 +3,10 @@
 
 use std::time::Duration;
 
-use flare_grpc_proto::capability::GenericRequest;
-use flare_grpc_proto::capability::extension_plugin_service_client::ExtensionPluginServiceClient;
 use flare_im_core_capability_core::plugin::event::MAX_EVENT_BYTES;
 use flare_im_core_capability_core::plugin::invocation::PLUGIN_CALL_HEADER;
+use flare_im_core_protocol_grpc::capability::GenericRequest;
+use flare_im_core_protocol_grpc::capability::extension_plugin_service_client::ExtensionPluginServiceClient;
 
 use crate::domain::ports::capability::{
     PluginEventDelivery, PluginEventDeliveryError, PluginEventDeliveryPort,

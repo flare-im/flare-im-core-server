@@ -20,8 +20,8 @@ use flare_conversation::infrastructure::adapters::presence_redis::RedisPresenceR
 use flare_conversation::infrastructure::postgres_write::PostgresConversationRepository;
 use flare_conversation::infrastructure::postgres_write::PostgresConversationSettings;
 use flare_conversation::interface::grpc::ConversationGrpcHandler;
-use flare_grpc_proto::conversation::PurgeConversationHistoryRequest;
-use flare_grpc_proto::conversation::conversation_manage_service_server::ConversationManageService;
+use flare_im_core_protocol_grpc::conversation::PurgeConversationHistoryRequest;
+use flare_im_core_protocol_grpc::conversation::conversation_manage_service_server::ConversationManageService;
 use flare_im_core_service_kit::trusted_integration::TrustedIntegrationPrincipals;
 use flare_im_server_runtime::{
     SignedActorType, SignedContextIdentity, SignedContextSigner, SignedContextVerifier,
@@ -195,7 +195,7 @@ async fn without_a_verifier_purge_fails_closed() {
 /// conversation is refused before any write.
 #[tokio::test]
 async fn a_keyed_create_needs_the_integration_signature() {
-    use flare_grpc_proto::conversation::CreateConversationRequest;
+    use flare_im_core_protocol_grpc::conversation::CreateConversationRequest;
     let (signer, verifier) = keys(61);
     let handler = handler(Some(verifier));
     let create = |token: Option<&str>, conversation_type: i32| {
@@ -214,8 +214,8 @@ async fn a_keyed_create_needs_the_integration_signature() {
         }
         request
     };
-    let group = flare_proto::common::ConversationType::Group as i32;
-    let single = flare_proto::common::ConversationType::Single as i32;
+    let group = flare_im_core_protocol_grpc_types::common::ConversationType::Group as i32;
+    let single = flare_im_core_protocol_grpc_types::common::ConversationType::Single as i32;
     let code = |result: Result<_, tonic::Status>| result.map(|_| ()).unwrap_err().code();
     assert_eq!(
         code(handler.create_conversation(create(None, group)).await),

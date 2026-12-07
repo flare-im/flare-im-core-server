@@ -1,7 +1,7 @@
 //! 快照行到会话摘要：最新消息、会话类型、预览文案。
 
 use super::*;
-use flare_proto::common::ConversationType as ProtoConversationType;
+use flare_im_core_protocol_grpc_types::common::ConversationType as ProtoConversationType;
 
 pub(super) fn latest_message(item: &SnapshotConversationRow) -> Option<&Message> {
     item.messages
@@ -93,9 +93,9 @@ pub(super) fn merge_sync_summary_conversation_type(from_message: i32, hint: i32)
 /// 从消息 content 派生会话列表预览文本:文本类取正文,媒体/卡片等取占位标签。
 /// 供 `message_preview` 在 `attributes["text_preview"]` 缺失时兜底(历史消息普遍未写该属性)。
 pub(super) fn preview_text_from_content(
-    content: Option<&flare_proto::common::MessageContent>,
+    content: Option<&flare_im_core_protocol_grpc_types::common::MessageContent>,
 ) -> String {
-    use flare_proto::common::message_content::Content;
+    use flare_im_core_protocol_grpc_types::common::message_content::Content;
     let Some(mc) = content else {
         return String::new();
     };

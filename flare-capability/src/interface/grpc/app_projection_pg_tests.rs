@@ -3,7 +3,7 @@ async fn exercise_credential_rpc(repo: Arc<PostgresAppProjectionRepository>, poo
         SigningKey,
         pkcs8::{EncodePrivateKey, EncodePublicKey},
     };
-    use flare_grpc_proto::control::{
+    use flare_im_core_protocol_grpc::control::{
         CredentialKey, CredentialsProjectionUpsert,
         app_projection_service_client::AppProjectionServiceClient,
         app_projection_service_server::AppProjectionServiceServer,

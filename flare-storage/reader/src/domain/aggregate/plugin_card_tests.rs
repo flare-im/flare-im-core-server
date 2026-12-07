@@ -4,7 +4,7 @@ use flare_im_core_capability_core::plugin::runtime::{
     ProjectedLifecycle, ProjectedPlugin, digest_bytes,
 };
 use flare_im_core_contracts::message::Message;
-use flare_proto::common::{AppCardContent, CustomContent, TextContent};
+use flare_im_core_protocol_grpc_types::common::{AppCardContent, CustomContent, TextContent};
 use std::sync::Mutex;
 use std::sync::atomic::{AtomicUsize, Ordering};
 

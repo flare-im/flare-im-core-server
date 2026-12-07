@@ -12,7 +12,7 @@ use ed25519_dalek::{
     pkcs8::{EncodePrivateKey, EncodePublicKey},
 };
 use flare_admin_gateway::bootstrap::{admin_openapi, management_routes, router};
-use flare_grpc_proto::{
+use flare_im_core_protocol_grpc::{
     CORE_MANAGEMENT_HTTP_AUDIENCE, CORE_MANAGEMENT_HTTP_PURPOSE,
     flare::gateway::v1::route::{Audience, Requirement, Scope},
 };

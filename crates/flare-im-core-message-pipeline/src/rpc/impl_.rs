@@ -5,9 +5,9 @@
 
 use super::ConversationRpcClient;
 use crate::model::ConversationType;
-use flare_grpc_proto::conversation::conversation_manage_service_client::ConversationManageServiceClient;
-use flare_grpc_proto::conversation::conversation_read_service_client::ConversationReadServiceClient;
-use flare_grpc_proto::conversation::{
+use flare_im_core_protocol_grpc::conversation::conversation_manage_service_client::ConversationManageServiceClient;
+use flare_im_core_protocol_grpc::conversation::conversation_read_service_client::ConversationReadServiceClient;
+use flare_im_core_protocol_grpc::conversation::{
     GetConversationDetailRequest, ListConversationParticipantsRequest, ManageParticipantsRequest,
     MarkConversationAsReadRequest,
 };
@@ -152,8 +152,8 @@ impl ConversationRpcClient for ConversationClient {
         let conversation_type_proto = conversation_type.as_proto();
         let business_type = business_type.to_string();
 
-        // 建群约定（attributes 携带 conversation_id 等）唯一实现在 flare-grpc-proto。
-        let request = flare_grpc_proto::ensure_conversation_request(
+        // 建群约定（attributes 携带 conversation_id 等）唯一实现在 flare-im-core-protocol-grpc。
+        let request = flare_im_core_protocol_grpc::ensure_conversation_request(
             &conversation_id,
             conversation_type_proto,
             business_type.clone(),

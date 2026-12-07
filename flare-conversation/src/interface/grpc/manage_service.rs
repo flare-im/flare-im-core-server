@@ -1,7 +1,8 @@
 //! `ConversationManageService`：会话写命令与侧效应（游标、已读、在线等）
 
-use flare_grpc_proto::conversation::conversation_manage_service_server::ConversationManageService;
-use flare_grpc_proto::conversation::{
+use flare_im_core_contracts::app::normalize_app_id;
+use flare_im_core_protocol_grpc::conversation::conversation_manage_service_server::ConversationManageService;
+use flare_im_core_protocol_grpc::conversation::{
     ClearConversationHistoryRequest, ClearConversationHistoryResponse, CreateConversationRequest,
     CreateConversationResponse, DeleteConversationRequest, ForceConversationSyncRequest,
     ManageParticipantsRequest, ManageParticipantsResponse, MarkConversationAsReadRequest,
@@ -10,7 +11,6 @@ use flare_grpc_proto::conversation::{
     UpdateConversationUserSettingsRequest, UpdateConversationUserSettingsResponse,
     UpdateCursorRequest, UpdatePresenceRequest,
 };
-use flare_im_core_contracts::app::normalize_app_id;
 use flare_im_core_service_kit::trusted_integration::TrustedIntegrationPrincipals;
 use flare_im_server_runtime::auth::{SignedActorType, SignedContextVerifier};
 use flare_im_server_runtime::context::Ctx;

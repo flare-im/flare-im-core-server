@@ -1,7 +1,7 @@
 use std::sync::Arc;
 
-use flare_grpc_proto::auth_revoke::RevokeIdentitySessionsRequest;
-use flare_grpc_proto::control::{
+use flare_im_core_protocol_grpc::auth_revoke::RevokeIdentitySessionsRequest;
+use flare_im_core_protocol_grpc::control::{
     ApplicationTokenRevocation, ApplicationTokenSnapshot, ApplicationTokenSnapshotRequest,
     ApplicationVerificationKey, GatewayCredentialVersion, GatewayCredentialWatchRequest,
     IssueApplicationTokenRequest, IssuedApplicationToken, ProjectionAck,

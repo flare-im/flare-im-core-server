@@ -1,5 +1,6 @@
 [package]
 name = "flare-storage-reader"
+publish = false
 license.workspace = true
 version.workspace = true
 edition.workspace = true
@@ -18,8 +19,8 @@ async-trait = { workspace = true }
 flare-im-server-runtime = { workspace = true, features = ["grpc", "discovery"] }
 flare-im-server-runtime-gateway = { path = "../../../flare-im-server-runtime/flare-im-server-runtime-gateway" }
 flare-im-server-runtime-lifecycle = { workspace = true }
-flare-proto = { workspace = true }
-flare-grpc-proto = { workspace = true }
+flare-im-core-protocol-grpc-types = { workspace = true }
+flare-im-core-protocol-grpc = { workspace = true }
 flare-im-core-contracts = { workspace = true }
 flare-im-core-capability-core = { workspace = true }
 flare-im-core-service-kit = { workspace = true }

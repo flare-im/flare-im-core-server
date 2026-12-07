@@ -13,10 +13,10 @@
 use std::sync::Arc;
 
 use async_trait::async_trait;
+use flare_im_core_protocol_grpc_types::common::{MqEnvelope, MqPayloadKind, mq_envelope};
 use flare_im_server_runtime::mq::consumer::{
     ConsumerError, Message, MessageHandler, MessageResult,
 };
-use flare_proto::common::{MqEnvelope, MqPayloadKind, mq_envelope};
 use prost::Message as _;
 use tracing::instrument;
 
@@ -239,7 +239,7 @@ mod tests {
 
     #[test]
     fn message_envelope_decodes_to_push_request() {
-        let message = flare_proto::common::Message {
+        let message = flare_im_core_protocol_grpc_types::common::Message {
             server_id: "srv-1".to_string(),
             conversation_id: "conv-1".to_string(),
             ..Default::default()

@@ -1,9 +1,9 @@
 //! Management operations owned by Capability.
 use std::sync::Arc;
 
-use flare_grpc_proto::capability::capability_admin_service_server::CapabilityAdminService;
-use flare_grpc_proto::capability::*;
 use flare_im_core_contracts::domain::app::AppStatus;
+use flare_im_core_protocol_grpc::capability::capability_admin_service_server::CapabilityAdminService;
+use flare_im_core_protocol_grpc::capability::*;
 use flare_im_core_service_kit::audit_effects::{durable::StaffAudit, target::AuditTarget};
 use flare_im_core_service_kit::staff_context::management_app_staff;
 use flare_im_server_runtime::auth::management::permission::{

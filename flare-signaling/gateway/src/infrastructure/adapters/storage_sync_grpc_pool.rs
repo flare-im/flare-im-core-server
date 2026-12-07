@@ -1,8 +1,8 @@
 //! Storage + Sync gRPC 客户端池
 
-use flare_grpc_proto::storage::storage_reader_service_client::StorageReaderServiceClient;
-use flare_grpc_proto::sync::sync_service_client::SyncServiceClient;
 use flare_im_core_contracts::service_names::{STORAGE_READER, SYNC_ORCHESTRATOR};
+use flare_im_core_protocol_grpc::storage::storage_reader_service_client::StorageReaderServiceClient;
+use flare_im_core_protocol_grpc::sync::sync_service_client::SyncServiceClient;
 use std::sync::Arc;
 
 use flare_im_core_service_kit::discovery::{GrpcChannelResolver, connect_static_channel};

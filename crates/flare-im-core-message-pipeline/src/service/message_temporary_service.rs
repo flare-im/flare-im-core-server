@@ -9,8 +9,8 @@
 use std::sync::Arc;
 
 use flare_im_core_contracts::Ctx;
+use flare_im_core_protocol_grpc_types::common::{Message, MessageType};
 use flare_im_server_runtime::error::{ErrorBuilder, ErrorCode, Result};
-use flare_proto::common::{Message, MessageType};
 use tracing::instrument;
 
 use crate::{MqPushRepository, PushRepository};
@@ -74,8 +74,10 @@ impl MessageTemporaryService {
     fn extract_recipient_user_ids(&self, message: &Message) -> Vec<String> {
         let mut user_ids = Vec::new();
 
-        if let Ok(flare_proto::common::ConversationType::Single) =
-            flare_proto::common::ConversationType::try_from(message.conversation_type)
+        if let Ok(flare_im_core_protocol_grpc_types::common::ConversationType::Single) =
+            flare_im_core_protocol_grpc_types::common::ConversationType::try_from(
+                message.conversation_type,
+            )
             && !message.channel_id.is_empty()
         {
             user_ids.push(message.channel_id.clone());

@@ -1,5 +1,6 @@
 [package]
 name = "flare-api-gateway"
+publish = false
 license.workspace = true
 version.workspace = true
 edition.workspace = true
@@ -15,7 +16,7 @@ path = "src/main.rs"
 [dependencies]
 async-trait = { workspace = true }
 axum = { workspace = true }
-flare-grpc-proto = { workspace = true }
+flare-im-core-protocol-grpc = { workspace = true }
 flare-im-core-service-kit = { workspace = true }
 flare-im-core-usage = { workspace = true }
 flare-im-server-runtime = { workspace = true }

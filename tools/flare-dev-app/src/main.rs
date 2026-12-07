@@ -4,13 +4,13 @@ use std::{
     time::{Duration, SystemTime, UNIX_EPOCH},
 };
 
-use flare_grpc_proto::control::{
+use flare_im_core_contracts::{app::normalize_app_id, domain::app::is_valid_app_id};
+use flare_im_core_protocol_grpc::control::{
     AppProjectionUpsert, AppStatus, ApplicationVerificationKey,
     RegisterApplicationVerificationKeyRequest,
     app_projection_service_client::AppProjectionServiceClient,
     application_token_projection_service_client::ApplicationTokenProjectionServiceClient,
 };
-use flare_im_core_contracts::{app::normalize_app_id, domain::app::is_valid_app_id};
 use flare_im_core_service_kit::control_auth::{
     APPLICATION_TOKEN_PUBLISHER_AUDIENCE, CORE_PROJECTION_AUDIENCE,
 };

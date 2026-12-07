@@ -3,8 +3,8 @@ use crate::domain::aggregate::{AppProjectionOutcome, ClientPolicyRecord};
 use crate::domain::ports::app_notice::AppNotices;
 use ed25519_dalek::SigningKey;
 use ed25519_dalek::pkcs8::{EncodePrivateKey, EncodePublicKey};
-use flare_grpc_proto::control::AppStatus as ProtoStatus;
 use flare_im_core_contracts::domain::app::ClientBuildRange;
+use flare_im_core_protocol_grpc::control::AppStatus as ProtoStatus;
 use flare_im_core_service_kit::app_notice::PLUGIN_CATALOG_TOPIC;
 use flare_im_server_runtime::auth::credential_snapshot::CredentialSnapshot;
 use flare_im_server_runtime::error::Result as FlareResult;
@@ -199,8 +199,8 @@ impl AppNotices for RecordedNotices {
 /// repository committed it; a replay or a refused projection says nothing.
 #[tokio::test]
 async fn an_accepted_plugin_projection_announces_the_catalog_change() {
-    use flare_grpc_proto::control::PluginsProjectionUpsert;
     use flare_im_core_capability_core::plugin::runtime::PluginProjection;
+    use flare_im_core_protocol_grpc::control::PluginsProjectionUpsert;
     let notices = Arc::new(RecordedNotices::default());
     let (repo, server) = server_with(Some(notices.clone() as Arc<dyn AppNotices>));
     let now = chrono::Utc::now().timestamp_millis();
@@ -239,8 +239,8 @@ async fn an_accepted_plugin_projection_announces_the_catalog_change() {
 
 #[tokio::test]
 async fn plugins_require_worker_and_exact_app_and_keep_empty_revocation_watermark() {
-    use flare_grpc_proto::control::PluginsProjectionUpsert;
     use flare_im_core_capability_core::plugin::runtime::PluginProjection;
+    use flare_im_core_protocol_grpc::control::PluginsProjectionUpsert;
     let (_, server) = server();
     let now = chrono::Utc::now().timestamp_millis();
     let snapshot = PluginProjection {
@@ -409,7 +409,7 @@ async fn credentials_rpc_requires_worker_scope_and_preserves_empty_watermarks() 
     let mut invalid = request();
     invalid
         .keys
-        .push(flare_grpc_proto::control::CredentialKey::default());
+        .push(flare_im_core_protocol_grpc::control::CredentialKey::default());
     assert_eq!(
         server
             .upsert_credentials(authed(invalid, "app-a"))
@@ -441,7 +441,7 @@ fn signed_request<T>(payload: T, app_id: &str, subject: &str, audience: &str) ->
 }
 
 fn client_policy(app_id: &str, version: u64, access_serial: u64) -> ClientPolicyUpsert {
-    use flare_grpc_proto::control::{BuildPolicy, BuildRange};
+    use flare_im_core_protocol_grpc::control::{BuildPolicy, BuildRange};
     ClientPolicyUpsert {
         app_id: app_id.into(),
         version,

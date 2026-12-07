@@ -2,7 +2,7 @@
 
 use std::collections::HashMap;
 
-use flare_proto::common::{
+use flare_im_core_protocol_grpc_types::common::{
     ContentVisibility, MessageContent, MessageRetentionLifecycle, MessageRetentionPolicy,
     MessageRetentionState, OfflinePushInfo, RetentionMode, RetentionTrigger,
 };
@@ -58,7 +58,7 @@ pub struct Message {
     pub content: Option<MessageContent>,
     pub status: i32,
     pub last_edit_seq: u64,
-    pub reaction_states: Vec<flare_proto::common::MessageReactionState>,
+    pub reaction_states: Vec<flare_im_core_protocol_grpc_types::common::MessageReactionState>,
     pub retention_policy: Option<MessageRetentionPolicy>,
     pub retention_state: Option<MessageRetentionState>,
     pub offline_push_info: Option<OfflinePushInfo>,
@@ -69,7 +69,9 @@ pub struct Message {
 impl Message {
     /// 单聊时对方 user_id（= channel_id）；群聊/频道返回空。proto 无 receiver_id，以此替代。
     pub fn single_chat_receiver(&self) -> &str {
-        if self.conversation_type == flare_proto::common::ConversationType::Single as i32 {
+        if self.conversation_type
+            == flare_im_core_protocol_grpc_types::common::ConversationType::Single as i32
+        {
             self.channel_id.as_str()
         } else {
             ""
@@ -306,7 +308,7 @@ pub struct Attachment {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use flare_proto::common::{TextContent, message_content::Content};
+    use flare_im_core_protocol_grpc_types::common::{TextContent, message_content::Content};
 
     fn plain_message() -> Message {
         Message {

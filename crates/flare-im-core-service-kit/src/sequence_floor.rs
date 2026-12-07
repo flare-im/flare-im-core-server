@@ -7,9 +7,9 @@
 use std::future::Future;
 use std::pin::Pin;
 
-use flare_grpc_proto::storage::GetConversationMessageHeadRequest;
-use flare_grpc_proto::storage::storage_reader_service_client::StorageReaderServiceClient;
 use flare_im_core_contracts::Ctx;
+use flare_im_core_protocol_grpc::storage::GetConversationMessageHeadRequest;
+use flare_im_core_protocol_grpc::storage::storage_reader_service_client::StorageReaderServiceClient;
 use flare_im_server_runtime::SignedContextSigner;
 use flare_im_server_runtime::context::{ActorContext, ActorType, Context};
 use flare_im_server_runtime::error::{FlareError, Result};

@@ -1,7 +1,7 @@
 //! Signaling Route gRPC 客户端池（与 [`super::connection_port::ConnectionRepository`] 相同的服务发现模式）
 
-use flare_grpc_proto::signaling::router::router_upstream_service_client::RouterUpstreamServiceClient;
 use flare_im_core_contracts::service_names::SIGNALING_ROUTE;
+use flare_im_core_protocol_grpc::signaling::router::router_upstream_service_client::RouterUpstreamServiceClient;
 use std::sync::Arc;
 
 use flare_im_core_service_kit::discovery::{GrpcChannelResolver, connect_static_channel};

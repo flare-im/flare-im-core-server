@@ -1,5 +1,6 @@
 [package]
 name = "flare-im-core-message-pipeline"
+publish = false
 license.workspace = true
 version.workspace = true
 edition.workspace = true
@@ -7,11 +8,11 @@ edition.workspace = true
 [dependencies]
 flare-im-server-runtime-config = { workspace = true }
 async-trait = { workspace = true }
-flare-grpc-proto = { workspace = true }
+flare-im-core-protocol-grpc = { workspace = true }
 flare-im-core-contracts = { workspace = true }
 flare-im-core-hooks = { workspace = true }
 flare-im-core-service-kit = { workspace = true }
-flare-proto = { workspace = true }
+flare-im-core-protocol-grpc-types = { workspace = true }
 flare-im-server-runtime = { workspace = true, features = ["proto", "nats", "kafka", "grpc"] }
 prost = { workspace = true }
 serde_json = { workspace = true }

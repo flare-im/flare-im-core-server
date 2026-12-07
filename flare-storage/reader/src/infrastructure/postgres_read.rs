@@ -28,8 +28,10 @@ use crate::infrastructure::mapping::proto::{
 use crate::infrastructure::postgres_read::base::PostgresBaseStorage;
 use crate::infrastructure::postgres_read::plugin_card_bindings::PostgresPluginCardBindings;
 use flare_im_core_contracts::Ctx;
-use flare_proto::common::event::Payload as ProtoEventPayload;
-use flare_proto::common::{ContentVisibility, Event as ProtoEvent, MessageStatus};
+use flare_im_core_protocol_grpc_types::common::event::Payload as ProtoEventPayload;
+use flare_im_core_protocol_grpc_types::common::{
+    ContentVisibility, Event as ProtoEvent, MessageStatus,
+};
 
 // TODO: 暂时使用占位符类型，等 monitoring 模块实现后再替换
 // use crate::infrastructure::monitoring::performance_metrics::PerformanceMetrics;
@@ -82,7 +84,9 @@ fn redact_deleted_edit_events(events: &mut [ProtoEvent], hidden_message_ids: &Ha
 /// proto → 领域映射。以前这里只认下面的旧名，Writer 写的 `EVENT_*` 全部读成 Custom。
 /// `OPERATION_TYPE_*` 是 2026-03（`c1a0804`）之前的 Writer 写的串，小写名是更早的写法，存量行仍按原义读。
 pub fn event_type_from_operation_type(operation_type: &str) -> EventType {
-    if let Some(proto) = flare_proto::common::EventType::from_str_name(operation_type) {
+    if let Some(proto) =
+        flare_im_core_protocol_grpc_types::common::EventType::from_str_name(operation_type)
+    {
         return EventType::from_wire(proto as i32);
     }
     match operation_type {
@@ -137,7 +141,7 @@ fn domain_event_from_events_row(
                 seq,
                 "proto_event_from_events_row failed; returning shell Event"
             );
-            flare_proto::common::Event {
+            flare_im_core_protocol_grpc_types::common::Event {
                 conversation_id: conversation_id.to_string(),
                 conversation_seq: seq as u64,
                 r#type: event_type,

@@ -462,7 +462,7 @@ async fn kick_user_dispatches_one_command_in_the_signed_app() {
     assert_descriptor_context(&calls[0], &token, "core:users:kick");
 
     // The forwarded command assertion cannot read Online presence.
-    use flare_grpc_proto::signaling::online::{
+    use flare_im_core_protocol_grpc::signaling::online::{
         AdminGetUserPresenceRequest, online_admin_service_client::OnlineAdminServiceClient,
     };
     let channel = tonic::transport::Channel::from_shared(format!("http://{}", h.downstream))

@@ -1,7 +1,7 @@
 use std::{collections::HashMap, sync::Arc, time::Duration};
 
 use axum::Router;
-use flare_grpc_proto::{
+use flare_im_core_protocol_grpc::{
     CORE_MANAGEMENT_HTTP_AUDIENCE, CORE_MANAGEMENT_HTTP_PURPOSE, FILE_DESCRIPTOR_SET,
     flare::gateway::v1::{GatewayUpstream, route::Audience},
 };
@@ -247,7 +247,7 @@ mod tests {
         SigningKey,
         pkcs8::{EncodePrivateKey, EncodePublicKey},
     };
-    use flare_grpc_proto::capability::{
+    use flare_im_core_protocol_grpc::capability::{
         PluginAdminAnswer, PluginAdminCall, PluginPackageReference, PluginPackageUpload,
         PluginPackageVersion, RegisterPluginPackageRequest,
         plugin_invocation_admin_service_server::{

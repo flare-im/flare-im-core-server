@@ -6,7 +6,7 @@ mod tests {
         calculate_unread_count, embed_seq_in_extra, embed_seq_in_message, extract_seq_from_extra,
         extract_seq_from_message,
     };
-    use flare_proto::common::Message;
+    use flare_im_core_protocol_grpc_types::common::Message;
     use std::collections::HashMap;
 
     #[test]

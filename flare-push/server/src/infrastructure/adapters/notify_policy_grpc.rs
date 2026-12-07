@@ -11,13 +11,13 @@
 use std::collections::{HashMap, HashSet};
 use std::sync::Arc;
 
-use flare_grpc_proto::conversation::conversation_internal_read_service_client::ConversationInternalReadServiceClient;
-use flare_grpc_proto::conversation::conversation_read_service_client::ConversationReadServiceClient;
-use flare_grpc_proto::conversation::{
-    ListConversationParticipantsRequest, ListNotificationSubscribersRequest,
-};
 use flare_im_core_contracts::Ctx;
 use flare_im_core_contracts::service_names::CONVERSATION;
+use flare_im_core_protocol_grpc::conversation::conversation_internal_read_service_client::ConversationInternalReadServiceClient;
+use flare_im_core_protocol_grpc::conversation::conversation_read_service_client::ConversationReadServiceClient;
+use flare_im_core_protocol_grpc::conversation::{
+    ListConversationParticipantsRequest, ListNotificationSubscribersRequest,
+};
 use flare_im_server_runtime::error::FlareError;
 use tokio::sync::Mutex;
 use tonic::transport::Channel;
@@ -133,7 +133,7 @@ impl ConversationNotifyPolicy {
         mut sink: F,
     ) -> Result<bool, FlareError>
     where
-        F: FnMut(&flare_proto::common::ConversationParticipant) -> bool,
+        F: FnMut(&flare_im_core_protocol_grpc_types::common::ConversationParticipant) -> bool,
     {
         let mut client = self.client().await?;
         let mut cursor = String::new();
@@ -180,7 +180,9 @@ impl ConversationNotifyPolicy {
     }
 }
 
-fn preference_of(p: &flare_proto::common::ConversationParticipant) -> NotifyPreference {
+fn preference_of(
+    p: &flare_im_core_protocol_grpc_types::common::ConversationParticipant,
+) -> NotifyPreference {
     NotifyPreference {
         muted: p.muted,
         mention_only: p.mention_only,

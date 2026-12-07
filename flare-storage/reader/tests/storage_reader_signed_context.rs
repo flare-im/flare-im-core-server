@@ -13,8 +13,8 @@ use std::time::Duration;
 
 use ed25519_dalek::SigningKey;
 use ed25519_dalek::pkcs8::{EncodePrivateKey, EncodePublicKey};
-use flare_grpc_proto::storage::storage_reader_service_client::StorageReaderServiceClient;
-use flare_grpc_proto::storage::{
+use flare_im_core_protocol_grpc::storage::storage_reader_service_client::StorageReaderServiceClient;
+use flare_im_core_protocol_grpc::storage::{
     ConversationWindowTarget, GetConversationMessageHeadRequest, GetMessageRequest,
     QueryConversationsMessageWindowsRequest, QueryMessagesBySeqRequest,
 };

@@ -1,11 +1,11 @@
 //! 按消息 ID 的附属记录（编辑历史、已读、标记、反应、事件链）。
 
-use flare_grpc_proto::storage::{
+use flare_im_core_contracts::timestamp::datetime_to_timestamp;
+use flare_im_core_protocol_grpc::storage::{
     MessageEditHistoryEntry, MessageMarkEntry, MessageReactionItem, MessageReadListEntry,
     QueryMessageEventsRequest,
 };
-use flare_im_core_contracts::timestamp::datetime_to_timestamp;
-use flare_proto::common::{MessageContent, Pagination};
+use flare_im_core_protocol_grpc_types::common::{MessageContent, Pagination};
 use prost::Message as _;
 use tonic::Status;
 

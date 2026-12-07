@@ -2,13 +2,13 @@
 
 use std::collections::HashMap;
 
-use flare_grpc_proto::signaling::online::{
+use flare_im_core_protocol_grpc::signaling::online::{
     DeviceConflictStrategy as ProtoStrategy, DeviceInfo, GetOnlineStatusRequest,
     GetOnlineStatusResponse, HeartbeatRequest, KickAppRequest, KickAppResponse, KickDeviceRequest,
     LoginRequest, LoginResponse, LogoutRequest, OnlineStatus, ReportDeviceStateRequest,
     UserPresence as ProtoUserPresence, UserPresenceEvent,
 };
-use flare_proto::common::{
+use flare_im_core_protocol_grpc_types::common::{
     DeviceAppState as ProtoDeviceAppState, DeviceAttention as ProtoDeviceAttention,
 };
 
@@ -289,7 +289,7 @@ pub fn user_presence_event(event: PresenceChangeEvent) -> UserPresenceEvent {
 
 /// 已复核的吊销请求：应用、请求与签名方取自签名上下文。
 pub fn revoke_identity_sessions_command(
-    input: flare_grpc_proto::auth_revoke::RevokeIdentitySessionsRequest,
+    input: flare_im_core_protocol_grpc::auth_revoke::RevokeIdentitySessionsRequest,
     claims: flare_im_server_runtime::auth::SignedContextClaims,
     signed_context: String,
 ) -> RevokeIdentitySessionsCommand {

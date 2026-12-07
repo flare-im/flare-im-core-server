@@ -2,8 +2,8 @@
 
 use std::sync::Arc;
 
-use flare_grpc_proto::push::push_admin_service_server::PushAdminService;
-use flare_grpc_proto::push::{AdminQueryPushTraceRequest, AdminQueryPushTraceResponse};
+use flare_im_core_protocol_grpc::push::push_admin_service_server::PushAdminService;
+use flare_im_core_protocol_grpc::push::{AdminQueryPushTraceRequest, AdminQueryPushTraceResponse};
 use flare_im_core_service_kit::staff_context::{audit_management_read, management_app_staff};
 use flare_im_server_runtime::auth::management::permission::USERS_READ;
 use tonic::{Request, Response, Status};

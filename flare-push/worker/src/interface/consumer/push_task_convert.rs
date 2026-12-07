@@ -1,11 +1,11 @@
 //! 推送任务载荷（wire 推送请求）→ 领域投递。
 
-use flare_grpc_proto::access_gateway::{
+use flare_im_core_protocol_grpc::access_gateway::{
     PushAckRequest, PushCapabilityRequest, PushCustomRequest, PushEventRequest, PushMessageRequest,
     PushNotificationRequest, PushOptions,
 };
+use flare_im_core_protocol_grpc_types::common::EventEnvelopeDeliveryMode;
 use flare_im_server_runtime::{ErrorCode, FlareError, flare_err};
-use flare_proto::common::EventEnvelopeDeliveryMode;
 use prost::Message as _;
 
 use flare_im_core_contracts::domain::push_task::{PushTask, PushTaskPayloadKind};

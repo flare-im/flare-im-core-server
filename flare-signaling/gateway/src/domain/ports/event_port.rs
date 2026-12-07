@@ -2,8 +2,8 @@
 
 use async_trait::async_trait;
 use flare_im_core_contracts::Ctx;
+use flare_im_core_protocol_grpc_types::common::Event;
 use flare_im_server_runtime::error::Result;
-use flare_proto::common::Event;
 
 #[async_trait]
 pub trait IEventCommandPort: Send + Sync {

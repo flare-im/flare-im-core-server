@@ -12,9 +12,11 @@ use flare_capability::domain::read_repo::AppRuntimeReader;
 use flare_capability::domain::write_repo::AppProjectionRepository;
 use flare_capability::infrastructure::postgres_read::capability_policy::PostgresCapabilityPolicy;
 use flare_capability::infrastructure::postgres_write::app_projection::PostgresAppProjectionRepository;
-use flare_grpc_proto::control::AppStatus as ProtoStatus;
-use flare_grpc_proto::control::{AppProjectionUpsert, AppQuota as ProtoQuota, CoreQuota};
 use flare_im_core_contracts::domain::app::AppStatus;
+use flare_im_core_protocol_grpc::control::AppStatus as ProtoStatus;
+use flare_im_core_protocol_grpc::control::{
+    AppProjectionUpsert, AppQuota as ProtoQuota, CoreQuota,
+};
 use sqlx::postgres::PgPoolOptions;
 
 const ENV_DATABASE_URL: &str = "FLARE_CORE_APP_TEST_DATABASE_URL";

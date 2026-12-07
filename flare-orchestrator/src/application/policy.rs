@@ -56,14 +56,16 @@
 use std::sync::Arc;
 
 use flare_im_core_contracts::Ctx;
+use flare_im_core_protocol_grpc_types::common::event::Payload;
+use flare_im_core_protocol_grpc_types::common::message_content::Content;
+use flare_im_core_protocol_grpc_types::common::{
+    Event, EventType, Message, MessageContent, MessageStatus,
+};
 use flare_im_core_service_kit::plugin_platform;
 use flare_im_core_service_kit::trusted_integration::TrustedIntegrationPrincipals;
 use flare_im_server_runtime::VerifiedContext;
 use flare_im_server_runtime::auth::SignedActorType;
 use flare_im_server_runtime::error::{ErrorBuilder, ErrorCode, FlareError, Result};
-use flare_proto::common::event::Payload;
-use flare_proto::common::message_content::Content;
-use flare_proto::common::{Event, EventType, Message, MessageContent, MessageStatus};
 
 use crate::domain::ports::{
     ConversationMembershipRepository, MembershipRead, MessageTargetRepository,
@@ -507,7 +509,7 @@ impl MessageOperationPolicy {
         app_id: &str,
         conversation_id: &str,
         operator: &Operator,
-        recall: &mut flare_proto::common::MessageRecallEvent,
+        recall: &mut flare_im_core_protocol_grpc_types::common::MessageRecallEvent,
     ) -> Result<()> {
         let message = self
             .target(ctx, app_id, conversation_id, &recall.server_msg_id)
@@ -532,7 +534,7 @@ impl MessageOperationPolicy {
         app_id: &str,
         conversation_id: &str,
         operator: &Operator,
-        edit: &mut flare_proto::common::MessageEditEvent,
+        edit: &mut flare_im_core_protocol_grpc_types::common::MessageEditEvent,
     ) -> Result<()> {
         if plugin_platform::claims_plugin_card(edit.new_content.as_ref()) {
             return Err(denied(
@@ -576,13 +578,17 @@ impl MessageOperationPolicy {
         app_id: &str,
         conversation_id: &str,
         operator: &Operator,
-        delete: &mut flare_proto::common::MessageDeleteEvent,
+        delete: &mut flare_im_core_protocol_grpc_types::common::MessageDeleteEvent,
     ) -> Result<()> {
-        let hard = delete.delete_type == Some(flare_proto::common::DeleteType::Hard as i32);
-        let global = match delete.scope {
-            Some(scope) => scope == flare_proto::common::DeleteScope::ConversationGlobal as i32,
-            None => hard,
-        };
+        let hard = delete.delete_type
+            == Some(flare_im_core_protocol_grpc_types::common::DeleteType::Hard as i32);
+        let global =
+            match delete.scope {
+                Some(scope) => scope
+                    == flare_im_core_protocol_grpc_types::common::DeleteScope::ConversationGlobal
+                        as i32,
+                None => hard,
+            };
         if hard && !matches!(operator, Operator::Trusted(_)) {
             return Err(denied(
                 reason::FORBIDDEN,
@@ -607,7 +613,7 @@ impl MessageOperationPolicy {
 /// A user's custom event may not name another user as its operator.
 fn check_custom_identity(
     operator: &Operator,
-    custom: &flare_proto::common::CustomEvent,
+    custom: &flare_im_core_protocol_grpc_types::common::CustomEvent,
 ) -> Result<()> {
     if let Operator::User(user) = operator {
         for key in [

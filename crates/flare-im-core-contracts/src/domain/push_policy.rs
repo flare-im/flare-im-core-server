@@ -1,5 +1,7 @@
 //! Mobile alerts are optional display, never a substitute for client state synchronization.
-use flare_proto::common::{Event, EventType, Message, event::Payload, message_content::Content};
+use flare_im_core_protocol_grpc_types::common::{
+    Event, EventType, Message, event::Payload, message_content::Content,
+};
 
 use super::push_task::AlertClass;
 
@@ -104,7 +106,7 @@ pub fn device_digest_collapse_key(app_id: &str, user_id: &str, device_id: &str) 
 #[cfg(test)]
 mod tests {
     use super::*;
-    use flare_proto::common::{MessageContent, NotificationContent};
+    use flare_im_core_protocol_grpc_types::common::{MessageContent, NotificationContent};
     #[test]
     fn sync_facts_keep_their_carrier_but_cannot_become_mobile_alerts() {
         let mut message = Message {

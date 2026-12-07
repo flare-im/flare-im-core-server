@@ -15,7 +15,7 @@ use flare_capability::infrastructure::adapters::redis_app_notices::RedisAppNotic
 use flare_capability::infrastructure::postgres_write::app_projection::PostgresAppProjectionRepository;
 use flare_capability::infrastructure::postgres_write::client_policy::PostgresAppNoticeOutbox;
 use flare_capability::interface::grpc::app_projection::AppProjectionGrpcServer;
-use flare_grpc_proto::control::{
+use flare_im_core_protocol_grpc::control::{
     BuildPolicy, BuildRange, ClientPolicyUpsert, GetVersionsRequest,
     app_projection_service_client::AppProjectionServiceClient,
     app_projection_service_server::AppProjectionServiceServer,

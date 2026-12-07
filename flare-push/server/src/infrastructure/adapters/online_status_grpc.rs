@@ -1,14 +1,14 @@
 use std::collections::HashMap;
 use std::sync::Arc;
 
-use flare_grpc_proto::signaling::online::online_service_client::OnlineServiceClient;
-use flare_grpc_proto::signaling::online::{BatchGetUserPresenceRequest, UserPresence};
 use flare_im_core_contracts::Ctx;
+use flare_im_core_protocol_grpc::signaling::online::online_service_client::OnlineServiceClient;
+use flare_im_core_protocol_grpc::signaling::online::{BatchGetUserPresenceRequest, UserPresence};
+use flare_im_core_protocol_grpc_types::common::{DeviceAppState, DeviceAttention};
 use flare_im_core_service_kit::discovery::GrpcChannelResolver;
 use flare_im_server_runtime::SignedActorType;
 use flare_im_server_runtime::error::{ErrorBuilder, ErrorCode, FlareError, Result};
 use flare_im_server_runtime::grpc::middleware::signed_context::VerifiedContext;
-use flare_proto::common::{DeviceAppState, DeviceAttention};
 use redis::aio::ConnectionManager;
 
 use crate::domain::aggregate::{LinkState, UserReachability};
@@ -488,7 +488,7 @@ impl crate::domain::ports::ConversationOnlineIndexReader for OnlineStatusService
 #[cfg(test)]
 mod device_reachability_tests {
     use super::*;
-    use flare_grpc_proto::signaling::online::DeviceInfo;
+    use flare_im_core_protocol_grpc::signaling::online::DeviceInfo;
 
     fn records(values: &[&str]) -> Vec<Vec<u8>> {
         values

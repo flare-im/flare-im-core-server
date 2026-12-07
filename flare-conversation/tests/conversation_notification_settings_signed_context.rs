@@ -21,8 +21,8 @@ use flare_conversation::infrastructure::postgres_write::PostgresConversationSett
 use flare_conversation::interface::grpc::{
     ConversationGrpcHandler, signed_notification_settings_service,
 };
-use flare_grpc_proto::conversation::UpdateUserNotificationSettingsRequest;
-use flare_grpc_proto::conversation::user_notification_settings_service_client::UserNotificationSettingsServiceClient;
+use flare_im_core_protocol_grpc::conversation::UpdateUserNotificationSettingsRequest;
+use flare_im_core_protocol_grpc::conversation::user_notification_settings_service_client::UserNotificationSettingsServiceClient;
 use flare_im_server_runtime::{
     SignedActorType, SignedContextIdentity, SignedContextSigner, SignedContextVerifier,
     SignedIdentityLayer,

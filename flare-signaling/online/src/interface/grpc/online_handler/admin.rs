@@ -191,7 +191,7 @@ fn timestamp_ms(timestamp: prost_types::Timestamp) -> i64 {
 }
 
 fn admin_device(device: DeviceInfo) -> AdminDevice {
-    use flare_proto::common::DevicePriority;
+    use flare_im_core_protocol_grpc_types::common::DevicePriority;
     let priority = match device.priority() {
         DevicePriority::Low => "low",
         DevicePriority::Normal => "normal",

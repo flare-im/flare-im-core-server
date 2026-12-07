@@ -52,7 +52,7 @@ Flare IM 采用**开放核心（Open Core）**模式：**通信开源，身份�
 
 | 仓库 | 内容 |
 |---|---|
-| `flare-proto` / `flare-grpc-proto` | 协议契约 |
+| `flare-im-core-protocol-grpc-types` / `flare-im-core-protocol-grpc` | 协议契约 |
 | `flare-im-transport` | 传输层（WebSocket / QUIC） |
 | `flare-im-server-runtime` | 服务端基座 + 鉴权契约 |
 | `flare-im-core-server` | IM 微服务 |

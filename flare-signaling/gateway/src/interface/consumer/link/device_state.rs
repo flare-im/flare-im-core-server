@@ -1,6 +1,8 @@
 //! DEVICE_STATE 上报 → 领域 [`DeviceStateUpdate`]。
 
-use flare_proto::common::{DeviceAppState, DeviceAttention, DeviceStateReport};
+use flare_im_core_protocol_grpc_types::common::{
+    DeviceAppState, DeviceAttention, DeviceStateReport,
+};
 
 use crate::domain::aggregate::{AppState, Attention, DeviceLinkState, DeviceStateUpdate};
 

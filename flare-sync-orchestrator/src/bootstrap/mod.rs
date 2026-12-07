@@ -1,5 +1,5 @@
-use flare_grpc_proto::sync::sync_service_server::SyncServiceServer;
 use flare_im_core_contracts::service_names::SYNC_ORCHESTRATOR;
+use flare_im_core_protocol_grpc::sync::sync_service_server::SyncServiceServer;
 use flare_im_server_runtime::error::Result;
 use tonic::transport::Server;
 

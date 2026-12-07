@@ -6,11 +6,11 @@ use std::sync::Arc;
 use async_trait::async_trait;
 use flare_im_core_contracts::Ctx;
 use flare_im_core_contracts::request_context::require_user_id_from_context;
+use flare_im_core_protocol_grpc_types::common::data_packet::Payload as DataPayload;
+use flare_im_core_protocol_grpc_types::common::sync_res::Payload as SyncResPayload;
+use flare_im_core_protocol_grpc_types::common::{DataPacket, Sync, SyncRes};
 use flare_im_server_runtime::SignedContextSigner;
 use flare_im_server_runtime::error::{ErrorCode as ServerErrorCode, FlareError};
-use flare_proto::common::data_packet::Payload as DataPayload;
-use flare_proto::common::sync_res::Payload as SyncResPayload;
-use flare_proto::common::{DataPacket, Sync, SyncRes};
 use prost::Message;
 use tonic::Status;
 
@@ -126,11 +126,13 @@ mod tests {
     fn settings_written_comes_only_from_a_settings_answer_that_carries_settings() {
         let user = SyncRes {
             payload: Some(SyncResPayload::UserNotificationSettings(
-                flare_proto::common::UserNotificationSettingsSyncRes {
-                    settings: Some(flare_proto::common::UserNotificationSettings {
-                        settings_version: 6,
-                        ..Default::default()
-                    }),
+                flare_im_core_protocol_grpc_types::common::UserNotificationSettingsSyncRes {
+                    settings: Some(
+                        flare_im_core_protocol_grpc_types::common::UserNotificationSettings {
+                            settings_version: 6,
+                            ..Default::default()
+                        },
+                    ),
                 },
             )),
         };
@@ -140,12 +142,14 @@ mod tests {
         );
         let conversation = SyncRes {
             payload: Some(SyncResPayload::ConversationUserSettings(
-                flare_proto::common::ConversationUserSettingsSyncRes {
-                    settings: Some(flare_proto::common::ConversationUserSettings {
-                        settings_version: 9,
-                        notify_all: true,
-                        ..Default::default()
-                    }),
+                flare_im_core_protocol_grpc_types::common::ConversationUserSettingsSyncRes {
+                    settings: Some(
+                        flare_im_core_protocol_grpc_types::common::ConversationUserSettings {
+                            settings_version: 9,
+                            notify_all: true,
+                            ..Default::default()
+                        },
+                    ),
                 },
             )),
         };
@@ -158,7 +162,9 @@ mod tests {
         );
         let without_settings = SyncRes {
             payload: Some(SyncResPayload::UserNotificationSettings(
-                flare_proto::common::UserNotificationSettingsSyncRes { settings: None },
+                flare_im_core_protocol_grpc_types::common::UserNotificationSettingsSyncRes {
+                    settings: None,
+                },
             )),
         };
         assert_eq!(settings_written(&without_settings), None);
@@ -203,7 +209,7 @@ mod tests {
 
     #[test]
     fn sync_rpc_error_unknown_detail_falls_back_to_grpc_not_display_text() {
-        let detail = flare_proto::common::ErrorDetail {
+        let detail = flare_im_core_protocol_grpc_types::common::ErrorDetail {
             code: 123_456,
             reason: "PermissionDenied".into(),
             message: "PermissionDenied".into(),

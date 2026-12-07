@@ -5,20 +5,20 @@ use std::collections::HashMap;
 use std::sync::Arc;
 use std::time::{SystemTime, UNIX_EPOCH};
 
-use flare_grpc_proto::push::{
-    PushCapabilityRequest, PushCustomRequest, PushMessageRequest, PushNotificationRequest,
-    PushOptions as GrpcPushOptions,
-};
 use flare_im_core_contracts::Ctx;
 use flare_im_core_contracts::constants::topics::TOPIC_PUSH_HANDOFF;
 use flare_im_core_contracts::event::mq_envelope_for_main_queue_message_with_headers;
-use flare_im_server_runtime::context::keys;
-use flare_im_server_runtime::error::{ErrorBuilder, ErrorCode, Result};
-use flare_im_server_runtime::mq::producer::Producer;
-use flare_proto::common::{
+use flare_im_core_protocol_grpc::push::{
+    PushCapabilityRequest, PushCustomRequest, PushMessageRequest, PushNotificationRequest,
+    PushOptions as GrpcPushOptions,
+};
+use flare_im_core_protocol_grpc_types::common::{
     CustomPayload, NotificationPayload, PushEnvelope, PushOptions, PushPayloadKind, PushTargetType,
     push_envelope,
 };
+use flare_im_server_runtime::context::keys;
+use flare_im_server_runtime::error::{ErrorBuilder, ErrorCode, Result};
+use flare_im_server_runtime::mq::producer::Producer;
 use prost::Message as _;
 use tracing::instrument;
 use uuid::Uuid;
@@ -470,11 +470,13 @@ impl crate::domain::ports::PushEnqueuePort for PushProxyMqPublisher {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use flare_grpc_proto::push::{Notification, PushOptions as GrpcPushOptions};
     use flare_im_core_contracts::domain::device_handoff::DeviceHandoffCause;
     use flare_im_core_contracts::domain::device_handoff::DeviceHandoffItem;
+    use flare_im_core_protocol_grpc::push::{Notification, PushOptions as GrpcPushOptions};
+    use flare_im_core_protocol_grpc_types::common::{
+        CustomData, Message, MqEnvelope, MqPayloadKind, mq_envelope,
+    };
     use flare_im_server_runtime::Context;
-    use flare_proto::common::{CustomData, Message, MqEnvelope, MqPayloadKind, mq_envelope};
 
     #[test]
     fn notification_request_maps_to_raw_push_envelope() {
@@ -541,7 +543,7 @@ mod tests {
     #[test]
     fn capability_request_maps_to_an_expiring_capability_envelope() {
         let ctx = Arc::new(Context::with_request_id("req-3").with_app_id("app-3"));
-        let packet = flare_proto::common::CapabilityPacket {
+        let packet = flare_im_core_protocol_grpc_types::common::CapabilityPacket {
             capability_id: "plugin.call".to_string(),
             packet_type: "call.snapshot".to_string(),
             version: "1".to_string(),

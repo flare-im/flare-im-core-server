@@ -183,7 +183,7 @@ fn default_business_type() -> String {
     "im".into()
 }
 fn default_conversation_type() -> i32 {
-    flare_proto::common::ConversationType::Single as i32
+    flare_im_core_protocol_grpc_types::common::ConversationType::Single as i32
 }
 fn default_sender_type() -> String {
     "user".into()

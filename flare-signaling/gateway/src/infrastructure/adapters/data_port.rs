@@ -4,12 +4,12 @@
 use std::sync::Arc;
 
 use async_trait::async_trait;
-use flare_grpc_proto::signaling::router::{RouteDataRequest, RouteOptions};
 use flare_im_core_contracts::Ctx;
+use flare_im_core_protocol_grpc::signaling::router::{RouteDataRequest, RouteOptions};
+use flare_im_core_protocol_grpc_types::common::data_packet::Payload as DataPayload;
+use flare_im_core_protocol_grpc_types::common::{CustomData, DataPacket};
 use flare_im_server_runtime::client::request_with_context;
 use flare_im_server_runtime::error::{ErrorBuilder, ErrorCode as ServerErrorCode, Result};
-use flare_proto::common::data_packet::Payload as DataPayload;
-use flare_proto::common::{CustomData, DataPacket};
 use prost::Message;
 
 use crate::domain::DEFAULT_ROUTE_SVID;

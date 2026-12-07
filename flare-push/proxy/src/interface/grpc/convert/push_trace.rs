@@ -1,7 +1,9 @@
 //! 员工查推送决策链：请求 → 查询，决策链读模型 → wire。
 
-use flare_grpc_proto::push::{AdminQueryPushTraceRequest, PushTraceEntryView, PushTraceView};
 use flare_im_core_contracts::push_trace::trace_key;
+use flare_im_core_protocol_grpc::push::{
+    AdminQueryPushTraceRequest, PushTraceEntryView, PushTraceView,
+};
 use tonic::Status;
 
 use crate::application::queries::{PushTraceLookup, PushTraceQuery};

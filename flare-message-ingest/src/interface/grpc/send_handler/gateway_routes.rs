@@ -1,11 +1,11 @@
 use super::{MessageSendGrpcHandler, MessageSendService};
-use flare_grpc_proto::message::{
+use flare_im_core_protocol_grpc::message::{
     SendMessageRequest, SendServiceSystemMessageRequest, SendServiceSystemMessageResponse,
     SendSystemMessageRequest, SendUserMessageRequest, SendUserMessageResponse,
     message_service_account_service_server::MessageServiceAccountService,
     message_user_service_server::MessageUserService,
 };
-use flare_proto::common::{
+use flare_im_core_protocol_grpc_types::common::{
     ConversationType, CustomContent, Message, MessageContent, MessageSource, MessageStatus,
     MessageType, SystemContent, message_content::Content,
 };

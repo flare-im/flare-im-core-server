@@ -1,5 +1,6 @@
 [package]
 name = "flare-push-server"
+publish = false
 license.workspace = true
 version.workspace = true
 edition.workspace = true
@@ -15,11 +16,11 @@ path = "src/main.rs"
 flare-im-server-runtime-config = { workspace = true }
 flare-im-server-runtime = { workspace = true, features = ["nats", "kafka", "grpc"] }
 flare-im-server-runtime-lifecycle = { workspace = true }
-flare-proto = { workspace = true }
-flare-grpc-proto = { workspace = true }
+flare-im-core-protocol-grpc-types = { workspace = true }
+flare-im-core-protocol-grpc = { workspace = true }
 flare-im-core-contracts = { workspace = true }
 flare-im-core-service-kit = { workspace = true }
-flare-im-transport = { version = "3.0.0", path = "../../../flare-im-transport" }
+flare-im-transport = { version = "1.0.0", path = "../../../flare-im-transport" }
 tokio = { workspace = true }
 tonic = { workspace = true }
 tracing = { workspace = true }

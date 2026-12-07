@@ -4,7 +4,7 @@
 
 use std::sync::Arc;
 
-use flare_grpc_proto::signaling::online::*;
+use flare_im_core_protocol_grpc::signaling::online::*;
 use tokio_stream::wrappers::ReceiverStream;
 use tonic::{Request, Response, Status};
 
@@ -489,9 +489,11 @@ where
     /// 只有部署信任的业务集成服务能吊销；签名上下文原文随吊销交给投影方复核。
     pub async fn handle_revoke_identity_sessions(
         &self,
-        request: Request<flare_grpc_proto::auth_revoke::RevokeIdentitySessionsRequest>,
-    ) -> Result<Response<flare_grpc_proto::auth_revoke::RevokeIdentitySessionsResponse>, Status>
-    {
+        request: Request<flare_im_core_protocol_grpc::auth_revoke::RevokeIdentitySessionsRequest>,
+    ) -> Result<
+        Response<flare_im_core_protocol_grpc::auth_revoke::RevokeIdentitySessionsResponse>,
+        Status,
+    > {
         let (_, claims) = self.verified_identity(&request)?;
         flare_im_core_service_kit::identity_revocation::validate_identity_revocation(
             &self.trusted_integrations,
@@ -512,7 +514,7 @@ where
             .await
             .into_grpc()?;
         Ok(Response::new(
-            flare_grpc_proto::auth_revoke::RevokeIdentitySessionsResponse { kicked },
+            flare_im_core_protocol_grpc::auth_revoke::RevokeIdentitySessionsResponse { kicked },
         ))
     }
 

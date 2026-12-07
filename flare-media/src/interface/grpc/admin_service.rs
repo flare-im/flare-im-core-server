@@ -1,5 +1,5 @@
 //! Descriptor-verified Media management transport.
-use flare_grpc_proto::media::{
+use flare_im_core_protocol_grpc::media::{
     media_admin_service_server::MediaAdminService,
     media_inventory_admin_service_server::MediaInventoryAdminService, *,
 };

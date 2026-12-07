@@ -4,8 +4,8 @@
 
 use crate::domain::MessageSyncResult;
 use crate::domain::ports::MessageProvider;
-use flare_grpc_proto::storage::QueryMessagesRequest;
-use flare_grpc_proto::storage::storage_reader_service_client::StorageReaderServiceClient;
+use flare_im_core_protocol_grpc::storage::QueryMessagesRequest;
+use flare_im_core_protocol_grpc::storage::storage_reader_service_client::StorageReaderServiceClient;
 use flare_im_core_service_kit::ServiceClient;
 use flare_im_core_service_kit::discovery::GrpcChannelResolver;
 use flare_im_server_runtime::context::Context;
@@ -146,7 +146,9 @@ impl StorageReaderClient {
         Ok(StorageReaderServiceClient::new(self.channel().await?))
     }
 
-    fn last_timestamp(messages: &[flare_proto::common::Message]) -> Option<i64> {
+    fn last_timestamp(
+        messages: &[flare_im_core_protocol_grpc_types::common::Message],
+    ) -> Option<i64> {
         messages
             .last()
             .map(|msg| msg.created_at)
@@ -171,13 +173,15 @@ impl StorageReaderClient {
         }
     }
 
-    fn last_seq(messages: &[flare_proto::common::Message]) -> Option<i64> {
+    fn last_seq(messages: &[flare_im_core_protocol_grpc_types::common::Message]) -> Option<i64> {
         messages
             .last()
             .and_then(flare_im_core_contracts::seq::extract_seq_from_message)
     }
 
-    fn map_response(resp: flare_grpc_proto::storage::QueryMessagesResponse) -> MessageSyncResult {
+    fn map_response(
+        resp: flare_im_core_protocol_grpc::storage::QueryMessagesResponse,
+    ) -> MessageSyncResult {
         let server_cursor_ts = Self::last_timestamp(&resp.messages);
         let server_cursor_seq = Self::last_seq(&resp.messages);
         MessageSyncResult {
@@ -223,20 +227,22 @@ impl StorageReaderClient {
         conversation_id: &str,
         after_seq: i64,
         limit: i32,
-    ) -> Result<Vec<flare_proto::common::Message>> {
+    ) -> Result<Vec<flare_im_core_protocol_grpc_types::common::Message>> {
         let mut client = StorageReaderServiceClient::new(channel);
         if after_seq > 0 {
-            let mut request = Request::new(flare_grpc_proto::storage::QueryMessagesBySeqRequest {
-                conversation_id: conversation_id.to_string(),
-                after_seq,
-                before_seq: 0,
-                limit,
-                user_id: task_ctx
-                    .user_id()
-                    .map(|s| s.to_string())
-                    .unwrap_or_default(),
-                include_burned_placeholder: false,
-            });
+            let mut request = Request::new(
+                flare_im_core_protocol_grpc::storage::QueryMessagesBySeqRequest {
+                    conversation_id: conversation_id.to_string(),
+                    after_seq,
+                    before_seq: 0,
+                    limit,
+                    user_id: task_ctx
+                        .user_id()
+                        .map(|s| s.to_string())
+                        .unwrap_or_default(),
+                    include_burned_placeholder: false,
+                },
+            );
             set_context_metadata(&mut request, task_ctx)?;
             let response = client
                 .query_messages_by_seq(request)
@@ -296,7 +302,7 @@ impl MessageProvider for StorageReaderClient {
         conversation_ids: &[String],
         limit_per_session: i32,
         client_cursor: &HashMap<String, i64>,
-    ) -> Result<Vec<flare_proto::common::Message>> {
+    ) -> Result<Vec<flare_im_core_protocol_grpc_types::common::Message>> {
         use tokio::task::JoinSet;
 
         // 扇出前取一次通道：下游不可用时整批直接失败，而不是逐个会话各失败一次。
@@ -386,14 +392,16 @@ impl MessageProvider for StorageReaderClient {
     ) -> Result<MessageSyncResult> {
         let mut client = self.client().await?;
 
-        let mut request = Request::new(flare_grpc_proto::storage::QueryMessagesBySeqRequest {
-            conversation_id: conversation_id.to_string(),
-            after_seq,
-            before_seq: before_seq.unwrap_or(0),
-            limit,
-            user_id: ctx.user_id().map(|s| s.to_string()).unwrap_or_default(),
-            include_burned_placeholder: false,
-        });
+        let mut request = Request::new(
+            flare_im_core_protocol_grpc::storage::QueryMessagesBySeqRequest {
+                conversation_id: conversation_id.to_string(),
+                after_seq,
+                before_seq: before_seq.unwrap_or(0),
+                limit,
+                user_id: ctx.user_id().map(|s| s.to_string()).unwrap_or_default(),
+                include_burned_placeholder: false,
+            },
+        );
 
         set_context_metadata(&mut request, ctx)?;
 

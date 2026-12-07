@@ -104,7 +104,7 @@ pub(super) fn message_content_bytes(content: Option<&MessageContent>) -> Option<
 }
 
 pub(super) fn offline_push_info_to_json(
-    opt: Option<&flare_proto::common::OfflinePushInfo>,
+    opt: Option<&flare_im_core_protocol_grpc_types::common::OfflinePushInfo>,
 ) -> serde_json::Value {
     let o = match opt {
         Some(o) => o,

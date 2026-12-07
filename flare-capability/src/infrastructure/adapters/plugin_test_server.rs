@@ -3,11 +3,11 @@
 //! `permission_denied`, `unauthenticated`, `failed_precondition`, `unavailable`) answers that gRPC
 //! status instead of `ok: false`, with `reason` as its `ErrorDetail.reason`. Any other error
 //! `<code>` or `<code>\n<message>` answers `ok: false` with that `error_code` and `error_message`.
-use flare_grpc_proto::capability::{
+use flare_im_core_capability_core::plugin::invocation::PLUGIN_CALL_HEADER;
+use flare_im_core_protocol_grpc::capability::{
     GenericRequest, GenericResponse,
     extension_plugin_service_server::{ExtensionPluginService, ExtensionPluginServiceServer},
 };
-use flare_im_core_capability_core::plugin::invocation::PLUGIN_CALL_HEADER;
 use serde_json::Value;
 use std::sync::{Arc, Mutex};
 use tonic::{Request, Response, Status};

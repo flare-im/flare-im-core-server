@@ -1,7 +1,7 @@
 //! Test issuer for the app-scoped management auth check.
 use std::{fs, path::Path};
 
-use flare_grpc_proto::{CORE_MANAGEMENT_HTTP_AUDIENCE, CORE_MANAGEMENT_HTTP_PURPOSE};
+use flare_im_core_protocol_grpc::{CORE_MANAGEMENT_HTTP_AUDIENCE, CORE_MANAGEMENT_HTTP_PURPOSE};
 use flare_im_server_runtime::{SignedActorType, SignedContextIdentity, SignedContextSigner};
 
 fn main() -> Result<(), Box<dyn std::error::Error>> {

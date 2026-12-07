@@ -21,10 +21,10 @@ use std::sync::Arc;
 
 use flare_im_core_contracts::Ctx;
 use flare_im_core_message_pipeline::{MqPushRepository, PushRepository};
+use flare_im_core_protocol_grpc_types::common::event::Payload as EventPayload;
+use flare_im_core_protocol_grpc_types::common::{Event, EventType};
 use flare_im_core_seq::SequenceAllocator;
 use flare_im_server_runtime::{flare_err, flare_err_details};
-use flare_proto::common::event::Payload as EventPayload;
-use flare_proto::common::{Event, EventType};
 use tracing::instrument;
 
 use crate::application::policy::MessageOperationPolicy;
@@ -663,7 +663,7 @@ fn is_member_based_conversation(conversation_id: &str) -> bool {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use flare_proto::common::{ReadReceiptEvent, event};
+    use flare_im_core_protocol_grpc_types::common::{ReadReceiptEvent, event};
 
     #[test]
     fn read_receipt_does_not_resolve_to_reader_from_payload() {

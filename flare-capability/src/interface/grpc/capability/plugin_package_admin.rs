@@ -1,4 +1,4 @@
-use flare_grpc_proto::capability::{
+use flare_im_core_protocol_grpc::capability::{
     PluginPackageAsset, PluginPackageReference, PluginPackageUpload, PluginPackageVersion,
     RegisterPluginPackageRequest, plugin_package_admin_service_server::PluginPackageAdminService,
 };

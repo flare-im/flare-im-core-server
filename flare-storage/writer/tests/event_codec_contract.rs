@@ -7,7 +7,7 @@
 //! 的全部变体与 proto `EventType` 的全部取值：proto 新增取值、或任一侧改了映射而另一侧没跟上，
 //! 这里都会失败。
 
-use flare_proto::common::{self, EventType as ProtoEventType};
+use flare_im_core_protocol_grpc_types::common::{self, EventType as ProtoEventType};
 use flare_storage_reader::infrastructure::mapping::event_stream_row::proto_event_from_events_row;
 use flare_storage_reader::infrastructure::mapping::proto as reader_convert;
 use flare_storage_reader::infrastructure::postgres_read::event_type_from_operation_type;

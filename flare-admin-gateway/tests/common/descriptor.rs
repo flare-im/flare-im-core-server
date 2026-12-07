@@ -4,7 +4,7 @@ use super::{
     APP, Arc, Call, Channel, EMPLOYEE, Router, SignedContextIdentity, SignedContextSigner,
     SignedContextVerifier, kid, pem_pair,
 };
-use flare_grpc_proto::{
+use flare_im_core_protocol_grpc::{
     CORE_MANAGEMENT_HTTP_AUDIENCE, CORE_MANAGEMENT_HTTP_PURPOSE, FILE_DESCRIPTOR_SET,
     flare::gateway::v1::route::Audience,
 };
@@ -50,7 +50,8 @@ pub fn descriptor_write(method: &str, path: &str) -> bool {
             path.split('?').next().unwrap(),
         )
         .is_some_and(|(binding, _)| {
-            binding.options.kind() == flare_grpc_proto::flare::gateway::v1::route::Kind::Command
+            binding.options.kind()
+                == flare_im_core_protocol_grpc::flare::gateway::v1::route::Kind::Command
         })
 }
 

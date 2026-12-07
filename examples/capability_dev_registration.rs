@@ -2,7 +2,12 @@
 
 use std::{collections::BTreeMap, time::Duration};
 
-use flare_grpc_proto::{
+use flare_im_core_capability_core::plugin::{
+    PluginManifest,
+    package::{PackageContents, PackageSignature, write_package},
+    runtime::digest_bytes,
+};
+use flare_im_core_protocol_grpc::{
     capability::{
         PluginPackageReference, PutRegistryConfigRequest, RegisterPluginPackageRequest,
         RegisterRegistryDeploymentRequest, SetRegistryVersionStateRequest,
@@ -10,11 +15,6 @@ use flare_grpc_proto::{
         plugin_registry_admin_service_client::PluginRegistryAdminServiceClient,
     },
     flare::gateway::v1::JsonValue,
-};
-use flare_im_core_capability_core::plugin::{
-    PluginManifest,
-    package::{PackageContents, PackageSignature, write_package},
-    runtime::digest_bytes,
 };
 use flare_im_server_runtime::{
     SignedActorType, SignedContextIdentity, SignedContextSigner,
@@ -128,7 +128,7 @@ pub(super) async fn register(options: &Options) -> Result<()> {
 }
 
 async fn upload_package(
-    upload: flare_grpc_proto::capability::PluginPackageUpload,
+    upload: flare_im_core_protocol_grpc::capability::PluginPackageUpload,
     staging: &str,
     bytes: Vec<u8>,
 ) -> Result<()> {

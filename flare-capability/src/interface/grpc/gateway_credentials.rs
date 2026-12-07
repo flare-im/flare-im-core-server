@@ -1,6 +1,6 @@
 use std::sync::Arc;
 
-use flare_grpc_proto::control::{
+use flare_im_core_protocol_grpc::control::{
     CredentialKey, GatewayCredentialGrant, GatewayCredentialSnapshot,
     GatewayCredentialSnapshotRequest, GatewayCredentialVersion, GatewayCredentialWatchRequest,
     gateway_credential_snapshot_service_server::GatewayCredentialSnapshotService,

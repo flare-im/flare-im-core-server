@@ -8,18 +8,18 @@
 //! key (`kid=capability`): the user's identity, the single role `plugin.card.post` and the request
 //! id that binds the context to this exact post ([`plugin_platform::card_post_request_id`]).
 use crate::domain::ports::plugin_card::{CardPostError, CardRoute, PluginCardDelivery, PostedCard};
-use flare_grpc_proto::conversation::{
+use flare_im_core_protocol_grpc::conversation::{
     GetConversationDetailRequest, ListConversationParticipantsRequest,
     conversation_read_service_client::ConversationReadServiceClient,
 };
-use flare_grpc_proto::message::SendMessageRequest;
-use flare_grpc_proto::message::message_send_service_client::MessageSendServiceClient;
+use flare_im_core_protocol_grpc::message::SendMessageRequest;
+use flare_im_core_protocol_grpc::message::message_send_service_client::MessageSendServiceClient;
+use flare_im_core_protocol_grpc_types::common::{ConversationType, Message};
 use flare_im_core_service_kit::discovery::GrpcChannelResolver;
 use flare_im_core_service_kit::plugin_platform::{CARD_POST_ROLE, card_post_request_id};
 use flare_im_server_runtime::{
     SignedActorType, SignedContextIdentity, SignedContextSigner, set_signed_context_token,
 };
-use flare_proto::common::{ConversationType, Message};
 use std::sync::Arc;
 use std::time::Duration;
 
@@ -246,11 +246,11 @@ mod tests {
     use super::*;
     use ed25519_dalek::SigningKey;
     use ed25519_dalek::pkcs8::EncodePrivateKey;
-    use flare_grpc_proto::conversation::conversation_read_service_server::{
+    use flare_im_core_protocol_grpc::conversation::conversation_read_service_server::{
         ConversationReadService, ConversationReadServiceServer,
     };
-    use flare_grpc_proto::conversation::*;
-    use flare_proto::common::{ConversationDetail, ConversationParticipant};
+    use flare_im_core_protocol_grpc::conversation::*;
+    use flare_im_core_protocol_grpc_types::common::{ConversationDetail, ConversationParticipant};
     use std::sync::Mutex;
 
     /// A single chat whose peer `bob` hid it: Conversation's in-seat pages leave him out, its

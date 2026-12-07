@@ -2,8 +2,8 @@ use flare_im_server_runtime::error::Result;
 use tonic::transport::Channel;
 
 use crate::clients::Ctx;
-use flare_grpc_proto::storage::storage_reader_service_client::StorageReaderServiceClient;
-use flare_grpc_proto::storage::{
+use flare_im_core_protocol_grpc::storage::storage_reader_service_client::StorageReaderServiceClient;
+use flare_im_core_protocol_grpc::storage::{
     GetConversationMessageHeadRequest, GetConversationMessageHeadResponse,
 };
 

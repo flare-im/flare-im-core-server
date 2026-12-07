@@ -6,7 +6,7 @@
 # FLARE_CAPABILITY_PLUGIN_HOST:
 #   auto (default)  build it when ../flare-im-plugin-runtime/flare-im-plugin-host is checked out, otherwise keep
 #                   the open binary, which refuses plugin.service.dispatch;
-#   1               require it (fail when flare-im-plugin-host is missing);
+#   1               require it (fail when flare-im-plugin-runtime is missing);
 #   0               keep the open binary.
 #
 # Usage: flare_build_capability_with_plugin_host <project_root> <target_dir> [cargo build args...]
@@ -31,7 +31,7 @@ flare_build_capability_with_plugin_host() {
             echo "flare-capability: FLARE_CAPABILITY_PLUGIN_HOST=1 but $host is missing" >&2
             return 1
         fi
-        echo "flare-capability: flare-im-plugin-host is not checked out, open build, plugin.service.dispatch is refused" >&2
+        echo "flare-capability: flare-im-plugin-runtime is not checked out, open build, plugin.service.dispatch is refused" >&2
         return 0
     fi
     echo "flare-capability: building with the plugin service router (flare-capability/with-plugin-host)" >&2

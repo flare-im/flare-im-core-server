@@ -104,12 +104,12 @@ impl ApplicationBootstrap {
             runtime.add_spawn_with_shutdown("media-grpc", move |shutdown_rx| async move {
                 let admin_service = tower::Layer::layer(
                     &admin_context,
-                    flare_grpc_proto::media::media_admin_service_server::MediaAdminServiceServer::new(handler.clone()),
+                    flare_im_core_protocol_grpc::media::media_admin_service_server::MediaAdminServiceServer::new(handler.clone()),
                 );
                 // 只接受 Cell 签名的内部上下文；未签名的网内调用方无法冒用任意应用。
                 let user_service = tower::Layer::layer(
                     &user_context,
-                    flare_grpc_proto::media::media_user_service_server::MediaUserServiceServer::new(
+                    flare_im_core_protocol_grpc::media::media_user_service_server::MediaUserServiceServer::new(
                         handler.clone(),
                     ),
                 );

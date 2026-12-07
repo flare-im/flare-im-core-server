@@ -2,8 +2,8 @@
 //! (`inbox:<user_id>`). The interface verifies the caller and the request; the fan-out to one
 //! Notification message per recipient is the application's `send_notification`.
 
-use flare_grpc_proto::message::notification_service_server::NotificationService;
-use flare_grpc_proto::message::{
+use flare_im_core_protocol_grpc::message::notification_service_server::NotificationService;
+use flare_im_core_protocol_grpc::message::{
     NotificationDelivery, SendNotificationRequest, SendNotificationResponse,
 };
 use flare_im_server_runtime::auth::SignedActorType;
@@ -120,7 +120,7 @@ impl NotificationService for MessageSendGrpcHandler {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use flare_proto::common::NotificationContent;
+    use flare_im_core_protocol_grpc_types::common::NotificationContent;
 
     fn request(user_ids: &[&str]) -> SendNotificationRequest {
         SendNotificationRequest {

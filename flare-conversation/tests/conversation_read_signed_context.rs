@@ -24,8 +24,8 @@ use flare_conversation::infrastructure::postgres_write::PostgresConversationSett
 use flare_conversation::interface::grpc::{
     ConversationGrpcHandler, signed_read_receipt_service, signed_read_service,
 };
-use flare_grpc_proto::conversation::GetConversationDetailRequest;
-use flare_grpc_proto::conversation::conversation_read_service_client::ConversationReadServiceClient;
+use flare_im_core_protocol_grpc::conversation::GetConversationDetailRequest;
+use flare_im_core_protocol_grpc::conversation::conversation_read_service_client::ConversationReadServiceClient;
 use flare_im_server_runtime::{
     SignedActorType, SignedContextIdentity, SignedContextSigner, SignedContextVerifier,
     SignedIdentityLayer,
@@ -213,7 +213,7 @@ async fn a_valid_signature_reaches_the_handler_with_the_signed_identity() {
     assert_eq!(status.message(), "user_id is required", "{status:?}");
 }
 
-type ReceiptClient = flare_grpc_proto::conversation::message_read_receipt_service_client::MessageReadReceiptServiceClient<tonic::transport::Channel>;
+type ReceiptClient = flare_im_core_protocol_grpc::conversation::message_read_receipt_service_client::MessageReadReceiptServiceClient<tonic::transport::Channel>;
 
 /// 起一个只挂已读回执读接口的服务（与 `service/mod.rs` 同一个装配函数）。
 async fn serve_read_receipts(layer: SignedIdentityLayer) -> ReceiptClient {
@@ -234,7 +234,7 @@ async fn ask_read_summaries(
     conversation_id: &str,
     metadata: &[(&'static str, &str)],
 ) -> tonic::Status {
-    use flare_grpc_proto::conversation::GetMessageReadSummariesRequest;
+    use flare_im_core_protocol_grpc::conversation::GetMessageReadSummariesRequest;
     let mut request = tonic::Request::new(GetMessageReadSummariesRequest {
         conversation_id: conversation_id.into(),
         server_msg_ids: vec!["m1".into()],

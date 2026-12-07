@@ -1,7 +1,7 @@
 //! 推送任务的线上编解码：领域 [`PushTask`] 与 `PushTaskEnvelope` 互转。
 
+use flare_im_core_protocol_grpc_types::common::PushTaskEnvelope;
 use flare_im_server_runtime_base::error::FlareError;
-use flare_proto::common::PushTaskEnvelope;
 use prost::Message as _;
 
 use crate::domain::push_task::{

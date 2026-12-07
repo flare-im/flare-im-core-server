@@ -7,10 +7,10 @@ use std::collections::{HashMap, HashSet};
 use chrono::{DateTime, Utc};
 use flare_im_core_contracts::message::Message;
 use flare_im_core_contracts::timestamp::datetime_to_timestamp;
-use flare_im_server_runtime::error::{ErrorCode, Result};
-use flare_proto::common::{
+use flare_im_core_protocol_grpc_types::common::{
     ContentVisibility, MessageContent, MessageRetentionLifecycle, MessageRetentionState,
 };
+use flare_im_server_runtime::error::{ErrorCode, Result};
 use prost::Message as ProstMessage;
 use serde_json::{Value, from_value};
 use sqlx::{Pool, Postgres, Row};
@@ -470,9 +470,11 @@ impl PostgresBaseStorage {
     }
 }
 
-fn offline_push_info_from_json(v: &Value) -> Option<flare_proto::common::OfflinePushInfo> {
+fn offline_push_info_from_json(
+    v: &Value,
+) -> Option<flare_im_core_protocol_grpc_types::common::OfflinePushInfo> {
     let o = v.as_object()?;
-    Some(flare_proto::common::OfflinePushInfo {
+    Some(flare_im_core_protocol_grpc_types::common::OfflinePushInfo {
         title: o
             .get("title")
             .and_then(|t| t.as_str())

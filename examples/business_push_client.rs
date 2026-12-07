@@ -29,13 +29,13 @@
 
 use std::env;
 
-use flare_grpc_proto::access_gateway::{
+use flare_im_core_protocol_grpc::access_gateway::{
     PushMessageRequest, PushResponse, access_gateway_service_client::AccessGatewayServiceClient,
 };
-use flare_im_server_runtime::TokenService;
-use flare_proto::common::{
+use flare_im_core_protocol_grpc_types::common::{
     Message, MessageContent, MessageSource, MessageType, TextContent, message_content,
 };
+use flare_im_server_runtime::TokenService;
 use tonic::Request;
 use tracing::{error, info, warn};
 use uuid::Uuid;
@@ -215,7 +215,8 @@ fn build_chatroom_message(
         source: MessageSource::System as i32,
         conversation_seq: 0,
         created_at: now.timestamp_millis(),
-        conversation_type: flare_proto::common::ConversationType::Group as i32,
+        conversation_type: flare_im_core_protocol_grpc_types::common::ConversationType::Group
+            as i32,
         message_type: MessageType::Text as i32,
         content: Some(MessageContent {
             content: Some(message_content::Content::Text(TextContent {

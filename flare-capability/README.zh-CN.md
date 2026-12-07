@@ -22,7 +22,7 @@ Flare IM **能力服务**：**Hook 控制面**（配置、校验、统计和保�
 
 ### 能力 gRPC（`CapabilityService`）
 
-与 `config/base.toml` 中 `port`（默认 **50051**）一致；客户端使用 `flare-grpc-proto` 生成的 `CapabilityServiceClient`。主要 RPC：`ListCapabilities`、`Dispatch`、`SetAppCapabilitySwitch`。`Dispatch` 的 `payload_json` 为 JSON 字符串，例如 `example.poll.vote`：
+与 `config/base.toml` 中 `port`（默认 **50051**）一致；客户端使用 `flare-im-core-protocol-grpc` 生成的 `CapabilityServiceClient`。主要 RPC：`ListCapabilities`、`Dispatch`、`SetAppCapabilitySwitch`。`Dispatch` 的 `payload_json` 为 JSON 字符串，例如 `example.poll.vote`：
 
 ```json
 { "codec": "VP8" }
@@ -36,7 +36,7 @@ Flare IM **能力服务**：**Hook 控制面**（配置、校验、统计和保�
 
 ### 插件服务调用（`plugin.service.dispatch`）
 
-插件部署经资源桥、凭自己的运行时凭据（`x-flare-plugin-runtime`）调用另一个已安装插件提供的服务。Core 按本地投影、应用操作开关和共享请求预算准入；校验服务票据并转发调用的路由器在 `flare-im-plugin-host` 里，不属于这个开源工作区。所以这里编出的 `flare-capability` 对所有服务调用都按被拒的资源请求拒绝（配置了插件运行时公钥时，启动日志会说明）。
+插件部署经资源桥、凭自己的运行时凭据（`x-flare-plugin-runtime`）调用另一个已安装插件提供的服务。Core 按本地投影、应用操作开关和共享请求预算准入；校验服务票据并转发调用的路由器在 `flare-im-plugin-runtime` 里，不属于这个开源工作区。所以这里编出的 `flare-capability` 对所有服务调用都按被拒的资源请求拒绝（配置了插件运行时公钥时，启动日志会说明）。
 
 发布镜像、开发脚本和插件实验台改编 `with-plugin-host/`：一个链接路由器的独立 Cargo 工作区，产出同名的 `flare-capability`（`cargo build --manifest-path flare-capability/with-plugin-host/Cargo.toml`）。检出了 `../flare-im-plugin-sdk` 时 `scripts/start_server.sh` 自动这样编；`FLARE_CAPABILITY_PLUGIN_HOST=0` 保持开源版，`=1` 要求必须带路由器。
 

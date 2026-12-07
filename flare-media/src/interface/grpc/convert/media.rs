@@ -1,6 +1,6 @@
 //! 媒体 gRPC 入站请求到应用命令、查询与领域类型的转换。
 
-use flare_grpc_proto::media::{
+use flare_im_core_protocol_grpc::media::{
     AccessControlEntry, CreateReferenceRequest, GetFileUrlRequest, InitiateDirectUploadRequest,
     ProcessImageRequest, ProcessVideoRequest, UploadFileMetadata, UploadFileResponse,
     UploadedPartInfo,
@@ -37,10 +37,11 @@ impl From<UploadFileMetadata> for UploadFileSpec {
 impl From<GetFileUrlRequest> for FileUrlQuery {
     fn from(request: GetFileUrlRequest) -> Self {
         Self {
-            content_visibility: flare_proto::common::ContentVisibility::try_from(
-                request.content_visibility,
-            )
-            .ok(),
+            content_visibility:
+                flare_im_core_protocol_grpc_types::common::ContentVisibility::try_from(
+                    request.content_visibility,
+                )
+                .ok(),
             file_id: request.file_id,
             expires_in: request.expires_in,
             download: request.download,
@@ -56,7 +57,9 @@ impl From<GetFileUrlRequest> for FileUrlQuery {
 pub(in crate::interface::grpc) fn stored_file_url(file_id: &str) -> FileUrlQuery {
     FileUrlQuery {
         file_id: file_id.to_owned(),
-        content_visibility: Some(flare_proto::common::ContentVisibility::Available),
+        content_visibility: Some(
+            flare_im_core_protocol_grpc_types::common::ContentVisibility::Available,
+        ),
         ..Default::default()
     }
 }
@@ -172,9 +175,11 @@ impl TryFrom<ProcessVideoRequest> for ProcessMediaCommand {
 }
 
 /// wire 的图片操作转成领域操作。
-fn image_operation(operation: &flare_grpc_proto::media::ImageOperation) -> Result<MediaOperation> {
+fn image_operation(
+    operation: &flare_im_core_protocol_grpc::media::ImageOperation,
+) -> Result<MediaOperation> {
     use crate::domain::MediaOperationParam as Param;
-    use flare_grpc_proto::media::image_operation::Operation::*;
+    use flare_im_core_protocol_grpc::media::image_operation::Operation::*;
     use std::collections::HashMap;
 
     let mut parameters = HashMap::new();
@@ -216,9 +221,11 @@ fn image_operation(operation: &flare_grpc_proto::media::ImageOperation) -> Resul
 }
 
 /// wire 的视频操作转成领域操作。
-fn video_operation(operation: &flare_grpc_proto::media::VideoOperation) -> Result<MediaOperation> {
+fn video_operation(
+    operation: &flare_im_core_protocol_grpc::media::VideoOperation,
+) -> Result<MediaOperation> {
     use crate::domain::MediaOperationParam as Param;
-    use flare_grpc_proto::media::video_operation::Operation::*;
+    use flare_im_core_protocol_grpc::media::video_operation::Operation::*;
     use std::collections::HashMap;
 
     let mut parameters = HashMap::new();

@@ -1,9 +1,11 @@
 use super::*;
 
-use flare_grpc_proto::flare::gateway::v1::HttpRedirect;
-use flare_grpc_proto::google::api::HttpBody;
-use flare_grpc_proto::media::{ServeUserFileRequest, media_user_service_server::MediaUserService};
 use flare_im_core_contracts::media_response::MediaResponseHeaders;
+use flare_im_core_protocol_grpc::flare::gateway::v1::HttpRedirect;
+use flare_im_core_protocol_grpc::google::api::HttpBody;
+use flare_im_core_protocol_grpc::media::{
+    ServeUserFileRequest, media_user_service_server::MediaUserService,
+};
 use prost::Message;
 
 use crate::application::handlers::query::FileUrlQuery;
@@ -160,7 +162,9 @@ async fn serve_file(
                     expires_in: 3600,
                     download: file.download,
                     response_headers: requested,
-                    content_visibility: Some(flare_proto::common::ContentVisibility::Available),
+                    content_visibility: Some(
+                        flare_im_core_protocol_grpc_types::common::ContentVisibility::Available,
+                    ),
                     ..Default::default()
                 },
             )

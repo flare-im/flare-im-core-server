@@ -10,13 +10,13 @@ pub(super) async fn list_page(
     cid: &str,
     members: bool,
 ) -> Result<(Vec<String>, i32), tonic::Status> {
-    use flare_grpc_proto::conversation::conversation_read_service_server::ConversationReadService;
+    use flare_im_core_protocol_grpc::conversation::conversation_read_service_server::ConversationReadService;
     let mut ext: std::collections::HashMap<String, String> = Default::default();
     if members {
         ext.insert("members".into(), "1".into());
     }
     let mut request = tonic::Request::new(
-        flare_grpc_proto::conversation::ListConversationParticipantsRequest {
+        flare_im_core_protocol_grpc::conversation::ListConversationParticipantsRequest {
             conversation_id: cid.into(),
             limit: 50,
             ext,
@@ -40,10 +40,10 @@ pub(super) async fn detail(
     handler: &ConversationGrpcHandler<Adapters>,
     caller: &str,
     cid: &str,
-) -> Result<flare_proto::common::ConversationDetail, tonic::Status> {
-    use flare_grpc_proto::conversation::conversation_read_service_server::ConversationReadService;
+) -> Result<flare_im_core_protocol_grpc_types::common::ConversationDetail, tonic::Status> {
+    use flare_im_core_protocol_grpc::conversation::conversation_read_service_server::ConversationReadService;
     let mut request = tonic::Request::new(
-        flare_grpc_proto::conversation::GetConversationDetailRequest {
+        flare_im_core_protocol_grpc::conversation::GetConversationDetailRequest {
             conversation_id: cid.into(),
         },
     );

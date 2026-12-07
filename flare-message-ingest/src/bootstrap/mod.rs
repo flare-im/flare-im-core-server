@@ -151,13 +151,13 @@ fn add_grpc_server(
     grpc_metrics: flare_im_core_service_kit::metrics::GrpcMetricsLayer,
     send_grpc: crate::interface::grpc::MessageSendGrpcHandler,
 ) -> ServiceRuntime {
-    use flare_grpc_proto::message::message_send_service_server::MessageSendServiceServer;
-    use flare_grpc_proto::message::notification_service_server::NotificationServiceServer;
+    use flare_im_core_protocol_grpc::message::message_send_service_server::MessageSendServiceServer;
+    use flare_im_core_protocol_grpc::message::notification_service_server::NotificationServiceServer;
     use tonic::transport::Server;
 
     let address_clone = address;
     service_runtime.add_spawn_with_shutdown("message-ingest-grpc", move |shutdown_rx| async move {
-        use flare_grpc_proto::message::{
+        use flare_im_core_protocol_grpc::message::{
             message_service_account_service_server::MessageServiceAccountServiceServer,
             message_user_service_server::MessageUserServiceServer,
         };

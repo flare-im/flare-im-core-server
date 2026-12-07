@@ -2,7 +2,7 @@
 
 use std::{collections::HashSet, time::Duration};
 
-use flare_grpc_proto::conversation::{
+use flare_im_core_protocol_grpc::conversation::{
     CheckRosterVisibilityRequest,
     conversation_roster_policy_service_client::ConversationRosterPolicyServiceClient,
 };

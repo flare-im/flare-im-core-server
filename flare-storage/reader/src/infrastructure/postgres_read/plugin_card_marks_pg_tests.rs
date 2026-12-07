@@ -4,7 +4,7 @@
 //! writes and then deletes rows of one random app only.
 use std::sync::Arc;
 
-use flare_proto::common::MessageContent;
+use flare_im_core_protocol_grpc_types::common::MessageContent;
 use prost::Message as _;
 use sqlx::PgPool;
 

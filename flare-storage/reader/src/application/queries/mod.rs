@@ -113,7 +113,7 @@ pub struct MessageWindow {
 /// 会话事件的一页（线上形状是 Core 共享内核的事件记录）。
 #[derive(Debug, Clone)]
 pub struct ConversationEventsPage {
-    pub events: Vec<flare_proto::common::Event>,
+    pub events: Vec<flare_im_core_protocol_grpc_types::common::Event>,
     pub last_seq: i64,
     pub has_more: bool,
     pub next_cursor: String,

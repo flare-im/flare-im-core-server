@@ -3,8 +3,8 @@
 use std::collections::HashMap;
 
 use chrono::{DateTime, Utc};
-use flare_grpc_proto::conversation::Conversation as ProtoConversation;
-use flare_grpc_proto::conversation::{
+use flare_im_core_protocol_grpc::conversation::Conversation as ProtoConversation;
+use flare_im_core_protocol_grpc::conversation::{
     ConversationBootstrapRequest, ConversationPolicy as ProtoConversationPolicy,
     CreateConversationRequest, DeleteConversationRequest, DevicePresence as ProtoDevicePresence,
     ForceConversationSyncRequest, GetConversationDetailRequest, ListConversationsRequest,
@@ -12,8 +12,8 @@ use flare_grpc_proto::conversation::{
     RecentUnreadConversation as ProtoRecentUnreadConversation, SearchConversationsRequest,
     UpdateConversationRequest,
 };
-use flare_proto::common::ConversationDetail as ProtoConversationDetail;
-use flare_proto::common::ConversationSummary as ProtoConversationSummary;
+use flare_im_core_protocol_grpc_types::common::ConversationDetail as ProtoConversationDetail;
+use flare_im_core_protocol_grpc_types::common::ConversationSummary as ProtoConversationSummary;
 use prost_types::Timestamp;
 
 use crate::application::commands::{
@@ -162,8 +162,8 @@ impl From<RecentUnreadConversation> for ProtoRecentUnreadConversation {
 pub(in crate::interface::grpc) fn search_pagination(
     query: &SearchConversationsQuery,
     total: usize,
-) -> flare_proto::common::Pagination {
-    flare_proto::common::Pagination {
+) -> flare_im_core_protocol_grpc_types::common::Pagination {
+    flare_im_core_protocol_grpc_types::common::Pagination {
         cursor: query.offset.saturating_add(query.limit).to_string(),
         limit: i32::try_from(query.limit).unwrap_or(i32::MAX),
         has_more: query.offset.saturating_add(query.limit) < total,
@@ -206,7 +206,7 @@ impl From<ConversationSummary> for ProtoConversationSummary {
             conversation_type: summary.conversation_type.as_str().to_string(),
             display_name,
             avatar_url: String::new(),
-            last_message: Some(flare_proto::common::MessagePreview {
+            last_message: Some(flare_im_core_protocol_grpc_types::common::MessagePreview {
                 message_id: summary.last_message_id.unwrap_or_default(),
                 sender_id: summary.last_sender_id.unwrap_or_default(),
                 r#type: summary.last_message_type.unwrap_or_default(),
@@ -266,7 +266,7 @@ impl From<ConversationPolicy> for ProtoConversationPolicy {
     }
 }
 
-impl From<ConversationPolicy> for flare_proto::common::ConversationPolicy {
+impl From<ConversationPolicy> for flare_im_core_protocol_grpc_types::common::ConversationPolicy {
     fn from(policy: ConversationPolicy) -> Self {
         Self {
             conflict_resolution: policy.conflict_resolution.code(),

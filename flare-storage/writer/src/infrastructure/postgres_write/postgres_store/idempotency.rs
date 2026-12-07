@@ -35,7 +35,8 @@ impl LedgerClaim {
 }
 
 /// 账本行写入时消息已落库：重发拿回的结果按已持久化回复。
-pub(super) const LEDGER_DURABILITY: i16 = flare_proto::common::SendAckDurability::Persisted as i16;
+pub(super) const LEDGER_DURABILITY: i16 =
+    flare_im_core_protocol_grpc_types::common::SendAckDurability::Persisted as i16;
 
 /// 在写消息的事务里认领发送幂等账本键，返回账本的结论。
 ///

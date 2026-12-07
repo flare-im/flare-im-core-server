@@ -1,6 +1,6 @@
 use std::collections::HashMap;
 
-use flare_proto::common::{
+use flare_im_core_protocol_grpc_types::common::{
     CustomEvent, Event, EventType, Message, MqEnvelope, MqPayloadKind, ReadReceiptEvent, event,
     mq_envelope,
 };
@@ -59,7 +59,7 @@ fn decode_message_event_accepts_bare_message_envelope() {
 /// view and an edit do not.
 #[test]
 fn recalls_and_deletes_for_everyone_are_decoded_as_retractions() {
-    use flare_proto::common::{
+    use flare_im_core_protocol_grpc_types::common::{
         DeleteScope, DeleteType, MessageDeleteEvent, MessageEditEvent, MessageRecallEvent,
     };
     let retraction = |payload: event::Payload, event_type: EventType| {

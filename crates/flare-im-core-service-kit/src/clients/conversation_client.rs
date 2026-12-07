@@ -2,10 +2,10 @@ use flare_im_server_runtime::error::Result;
 use tonic::transport::Channel;
 
 use crate::clients::Ctx;
-use flare_grpc_proto::conversation::conversation_manage_service_client::ConversationManageServiceClient;
-use flare_grpc_proto::conversation::conversation_read_service_client::ConversationReadServiceClient;
-use flare_grpc_proto::conversation::message_read_receipt_service_client::MessageReadReceiptServiceClient;
-use flare_grpc_proto::conversation::*;
+use flare_im_core_protocol_grpc::conversation::conversation_manage_service_client::ConversationManageServiceClient;
+use flare_im_core_protocol_grpc::conversation::conversation_read_service_client::ConversationReadServiceClient;
+use flare_im_core_protocol_grpc::conversation::message_read_receipt_service_client::MessageReadReceiptServiceClient;
+use flare_im_core_protocol_grpc::conversation::*;
 
 /// 会话与群聊已读回执客户端，共用用户态签名上下文。
 #[derive(Clone)]

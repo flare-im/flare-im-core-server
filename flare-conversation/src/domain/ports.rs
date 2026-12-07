@@ -2,8 +2,8 @@
 
 use std::collections::{HashMap, HashSet};
 
+use flare_im_core_protocol_grpc_types::common::Message;
 use flare_im_server_runtime::error::{ErrorBuilder, ErrorCode, Result};
-use flare_proto::common::Message;
 
 use crate::domain::{ConflictResolutionPolicy, DevicePresence, DeviceState, MessageSyncResult};
 

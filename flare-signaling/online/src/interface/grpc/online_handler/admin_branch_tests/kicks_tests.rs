@@ -199,7 +199,7 @@ pub(super) async fn kick_app_separates_employee_and_scheduler_requests() {
 
 #[tokio::test]
 pub(super) async fn identity_revocation_is_owner_only_and_uses_the_verified_app() {
-    use flare_grpc_proto::auth_revoke::RevokeIdentitySessionsRequest;
+    use flare_im_core_protocol_grpc::auth_revoke::RevokeIdentitySessionsRequest;
     let repo = seeded();
     let verifier = SignedContextVerifier::from_public_key(&pem(GATEWAY_KEY).1).unwrap();
     let online = handler(repo.clone(), true).with_identity_verifier(Some(verifier));
@@ -294,7 +294,7 @@ pub(super) async fn identity_revocation_is_owner_only_and_uses_the_verified_app(
 
 #[tokio::test]
 pub(super) async fn identity_revocation_projects_before_ending_sessions() {
-    use flare_grpc_proto::auth_revoke::RevokeIdentitySessionsRequest;
+    use flare_im_core_protocol_grpc::auth_revoke::RevokeIdentitySessionsRequest;
     let identity = SignedContextIdentity::new(SignedActorType::Service, INTEGRATION, "app-b", "r1")
         .with_roles(vec!["identity.revoke".into()]);
     let token = SignedContextSigner::from_private_key(&pem(GATEWAY_KEY).0)

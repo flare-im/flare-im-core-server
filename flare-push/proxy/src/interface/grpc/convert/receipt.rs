@@ -1,6 +1,6 @@
 //! 到达回执：一条一条校验，认不出的跳过，转成上报命令。
 
-use flare_grpc_proto::push::{PushReceipt, ReportPushReceiptsRequest};
+use flare_im_core_protocol_grpc::push::{PushReceipt, ReportPushReceiptsRequest};
 use flare_im_core_service_kit::metrics::sanitized_app_version;
 use tonic::Status;
 

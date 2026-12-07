@@ -3,8 +3,8 @@ use std::sync::Arc;
 
 use crate::Ctx;
 use async_trait::async_trait;
-use flare_grpc_proto::capability::hook_plugin_service_client::HookPluginServiceClient;
-use flare_grpc_proto::{
+use flare_im_core_protocol_grpc::capability::hook_plugin_service_client::HookPluginServiceClient;
+use flare_im_core_protocol_grpc::{
     GenericRequest, ProtoHookInvocationContext, ProtoHookMessageDraft, ProtoPreSendHookRequest,
     ProtoPreSendHookResponse,
 };

@@ -141,14 +141,14 @@ axum = "0.8"
 etcd-client = "0.17"
 
 # Flare Core
-flare-im-transport = { version = "3.0.0", path = "../flare-im-transport" }
+flare-im-transport = { version = "1.0.0", path = "../flare-im-transport" }
 
 # Flare Server Core (启用 proto feature 以使用错误转换函数)
-flare-im-server-runtime = { version = "1.1.1", path = "../flare-im-server-runtime", features = ["proto", "grpc", "http"] }
-flare-im-server-runtime-base = { version = "1.1.1", path = "../flare-im-server-runtime/flare-im-server-runtime-base" }
-flare-im-server-runtime-messaging = { version = "1.1.1", path = "../flare-im-server-runtime/flare-im-server-runtime-messaging" }
-flare-im-server-runtime-lifecycle = { version = "1.1.1", path = "../flare-im-server-runtime/flare-im-server-runtime-lifecycle" }
-flare-im-server-runtime-config = { version = "1.1.1", path = "../flare-im-server-runtime/flare-im-server-runtime-config" }
+flare-im-server-runtime = { version = "1.0.0", path = "../flare-im-server-runtime", features = ["proto", "grpc", "http"] }
+flare-im-server-runtime-base = { version = "1.0.0", path = "../flare-im-server-runtime/flare-im-server-runtime-base" }
+flare-im-server-runtime-messaging = { version = "1.0.0", path = "../flare-im-server-runtime/flare-im-server-runtime-messaging" }
+flare-im-server-runtime-lifecycle = { version = "1.0.0", path = "../flare-im-server-runtime/flare-im-server-runtime-lifecycle" }
+flare-im-server-runtime-config = { version = "1.0.0", path = "../flare-im-server-runtime/flare-im-server-runtime-config" }
 
 # Flare IM shared crates
 flare-im-core-contracts = { version = "1.0.3", path = "crates/flare-im-core-contracts" }
@@ -162,8 +162,8 @@ flare-im-core-usage = { version = "1.0.3", path = "crates/flare-im-core-usage" }
 
 
 # Flare Proto
-flare-proto = { version = "2.2.0", path = "../flare-im-core-protocol-grpc/crates/flare-proto" }
-flare-grpc-proto = { version = "2.4.0", path = "../flare-im-core-protocol-grpc" }
+flare-im-core-protocol-grpc-types = { version = "1.0.0", path = "../flare-im-core-protocol-grpc/crates/flare-proto" }
+flare-im-core-protocol-grpc = { version = "1.0.0", path = "../flare-im-core-protocol-grpc" }
 
 # Prometheus 指标收集
 prometheus = "0.14"

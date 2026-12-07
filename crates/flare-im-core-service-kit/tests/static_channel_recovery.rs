@@ -9,11 +9,11 @@ use std::net::SocketAddr;
 use std::sync::{Arc, Mutex};
 use std::time::{Duration, Instant};
 
-use flare_grpc_proto::capability::hook_plugin_service_client::HookPluginServiceClient;
-use flare_grpc_proto::capability::hook_plugin_service_server::{
+use flare_im_core_protocol_grpc::capability::hook_plugin_service_client::HookPluginServiceClient;
+use flare_im_core_protocol_grpc::capability::hook_plugin_service_server::{
     HookPluginService, HookPluginServiceServer,
 };
-use flare_grpc_proto::{GenericRequest, GenericResponse};
+use flare_im_core_protocol_grpc::{GenericRequest, GenericResponse};
 use flare_im_core_service_kit::discovery::{
     GrpcChannelResolver, StaticChannelPolicy, connect_static_channel_lazy_with,
     is_transport_failure,

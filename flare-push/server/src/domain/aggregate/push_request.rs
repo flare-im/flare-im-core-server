@@ -1,7 +1,7 @@
 //! 交给网关的消息推送与事件推送请求。线上形状是网关的 protobuf 请求，编解码只在
 //! `crate::infrastructure::adapters::push_payload_codec`。
 
-use flare_proto::common::{Event, Message};
+use flare_im_core_protocol_grpc_types::common::{Event, Message};
 
 use super::EventDeliveryMode;
 

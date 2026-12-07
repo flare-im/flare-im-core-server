@@ -1,8 +1,8 @@
 use super::lookup_service::*;
 use super::*;
-use flare_grpc_proto::storage::storage_message_lookup_service_server::StorageMessageLookupService;
-use flare_grpc_proto::storage::storage_reader_service_server::StorageReaderService;
-use flare_grpc_proto::storage::*;
+use flare_im_core_protocol_grpc::storage::storage_message_lookup_service_server::StorageMessageLookupService;
+use flare_im_core_protocol_grpc::storage::storage_reader_service_server::StorageReaderService;
+use flare_im_core_protocol_grpc::storage::*;
 use flare_im_server_runtime::Context;
 use flare_im_server_runtime::auth::management::permission::{MESSAGES_EXPORT, MESSAGES_READ};
 

@@ -2,8 +2,8 @@
 
 use std::collections::HashMap;
 
-use flare_grpc_proto::push::PushCapabilityRequest;
-use flare_proto::common::{DeviceHandoff, DeviceHandoffCause};
+use flare_im_core_protocol_grpc::push::PushCapabilityRequest;
+use flare_im_core_protocol_grpc_types::common::{DeviceHandoff, DeviceHandoffCause};
 use tonic::Status;
 
 use crate::application::commands::SubmitPush;

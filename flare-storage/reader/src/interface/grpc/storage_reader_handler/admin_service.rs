@@ -1,10 +1,10 @@
 //! `StorageAdminService`：管理检索与导出（员工上下文，按 RPC 族复核权限码）。
 
 use chrono::{TimeZone, Utc};
-use flare_grpc_proto::storage::storage_admin_service_server::StorageAdminService;
-use flare_grpc_proto::storage::storage_reader_service_server::StorageReaderService;
-use flare_grpc_proto::storage::*;
 use flare_im_core_contracts::message::message_to_proto;
+use flare_im_core_protocol_grpc::storage::storage_admin_service_server::StorageAdminService;
+use flare_im_core_protocol_grpc::storage::storage_reader_service_server::StorageReaderService;
+use flare_im_core_protocol_grpc::storage::*;
 use flare_im_core_service_kit::staff_context::management_app_staff;
 use flare_im_server_runtime::auth::management::permission::{MESSAGES_EXPORT, MESSAGES_READ};
 use flare_im_server_runtime_gateway::errors::GatewayError;
@@ -57,7 +57,7 @@ where
         match self.query_handler.handle_search_messages(&ctx, query).await {
             Ok(messages) => {
                 // 转换消息为 proto 类型
-                let proto_messages: Vec<flare_proto::Message> = messages
+                let proto_messages: Vec<flare_im_core_protocol_grpc_types::Message> = messages
                     .into_iter()
                     .map(|msg| message_to_proto(&msg))
                     .collect();
@@ -135,7 +135,7 @@ where
                 .iter()
                 .map(|event| event.wire_event_or_placeholder())
                 .collect(),
-            pagination: Some(flare_proto::common::Pagination {
+            pagination: Some(flare_im_core_protocol_grpc_types::common::Pagination {
                 cursor: page.next_cursor,
                 limit,
                 has_more: page.has_more,
@@ -171,7 +171,7 @@ where
                         .into_iter()
                         .map(message_write_ledger_entry_to_proto)
                         .collect(),
-                    pagination: Some(flare_proto::common::Pagination {
+                    pagination: Some(flare_im_core_protocol_grpc_types::common::Pagination {
                         cursor: next_cursor,
                         limit: query.limit as i32,
                         has_more,
@@ -194,7 +194,7 @@ impl From<AdminMessageQueryError> for Status {
     }
 }
 
-fn page_limit(pagination: Option<&flare_proto::common::Pagination>) -> i32 {
+fn page_limit(pagination: Option<&flare_im_core_protocol_grpc_types::common::Pagination>) -> i32 {
     pagination.map_or(0, |page| page.limit)
 }
 

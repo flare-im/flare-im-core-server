@@ -1,6 +1,6 @@
 //! 消息发送相关命令：`SendMessage`、批量发送、系统消息、临时消息等。
 
-use flare_proto::common::Message;
+use flare_im_core_protocol_grpc_types::common::Message;
 
 use crate::domain::aggregate::SendAckDurability;
 
@@ -64,5 +64,5 @@ pub struct SendNotificationCommand {
     pub user_ids: Vec<String>,
     /// 空表示每条消息各取一个随机 `client_msg_id`。
     pub idempotency_key: String,
-    pub notification: flare_proto::common::NotificationContent,
+    pub notification: flare_im_core_protocol_grpc_types::common::NotificationContent,
 }

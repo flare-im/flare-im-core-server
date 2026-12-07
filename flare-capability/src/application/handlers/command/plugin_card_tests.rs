@@ -127,7 +127,8 @@ impl ScriptedDelivery {
     pub(crate) fn accepting(server_msg_id: &str) -> Self {
         Self {
             route: Mutex::new(Ok(CardRoute {
-                conversation_type: flare_proto::common::ConversationType::Group as i32,
+                conversation_type:
+                    flare_im_core_protocol_grpc_types::common::ConversationType::Group as i32,
                 channel_id: "group-a".into(),
             })),
             answers: Mutex::new(vec![Ok(PostedCard {

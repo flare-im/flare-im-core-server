@@ -46,9 +46,9 @@ impl crate::domain::ports::PushDeadLetterPort for DlqPublisher {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use flare_im_core_protocol_grpc_types::common::EventBusEnvelope;
     use flare_im_server_runtime::Context;
     use flare_im_server_runtime::mq::producer::{ProducerError, ProducerMessage};
-    use flare_proto::common::EventBusEnvelope;
     use prost::Message as _;
     use std::collections::HashMap;
     use std::sync::Mutex;

@@ -8,8 +8,8 @@ use tonic::transport::{Channel, Uri};
 use tracing::warn;
 
 use crate::clients::Ctx;
-use flare_grpc_proto::media::media_service_client::MediaServiceClient;
-use flare_grpc_proto::media::*;
+use flare_im_core_protocol_grpc::media::media_service_client::MediaServiceClient;
+use flare_im_core_protocol_grpc::media::*;
 
 /// The API gateway signs a fresh user context for each media RPC.
 #[derive(Clone)]

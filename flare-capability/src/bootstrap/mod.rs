@@ -27,7 +27,7 @@ pub async fn run() -> flare_im_server_runtime::error::Result<()> {
 
 use std::sync::Arc;
 
-use flare_grpc_proto::control::{
+use flare_im_core_protocol_grpc::control::{
     application_token_material_service_server::ApplicationTokenMaterialServiceServer,
     application_token_projection_service_server::ApplicationTokenProjectionServiceServer,
     application_token_service_server::ApplicationTokenServiceServer,
@@ -234,16 +234,16 @@ impl ApplicationBootstrap {
             );
         let registry_management_service = tower::Layer::layer(
             &context.registry_management_context,
-            flare_grpc_proto::capability::plugin_registry_admin_service_server::PluginRegistryAdminServiceServer::from_arc(
+            flare_im_core_protocol_grpc::capability::plugin_registry_admin_service_server::PluginRegistryAdminServiceServer::from_arc(
                 capability_grpc.clone(),
             ).max_decoding_message_size(4 * 1024 * 1024),
         );
         let package_service =
-            flare_grpc_proto::capability::plugin_package_admin_service_server::PluginPackageAdminServiceServer::from_arc(
+            flare_im_core_protocol_grpc::capability::plugin_package_admin_service_server::PluginPackageAdminServiceServer::from_arc(
                 capability_grpc.clone(),
             );
         let plugin_invocation_admin_service =
-            flare_grpc_proto::capability::plugin_invocation_admin_service_server::PluginInvocationAdminServiceServer::from_arc(
+            flare_im_core_protocol_grpc::capability::plugin_invocation_admin_service_server::PluginInvocationAdminServiceServer::from_arc(
                 capability_grpc.clone(),
             );
         let user_context = flare_im_core_service_kit::staff_context::management_rpc_layer(
@@ -251,38 +251,38 @@ impl ApplicationBootstrap {
             capability_grpc.gateway_verifier(),
         )?;
         let user_service = tower::Layer::layer(&user_context,
-            flare_grpc_proto::capability::capability_user_service_server::CapabilityUserServiceServer::from_arc(
+            flare_im_core_protocol_grpc::capability::capability_user_service_server::CapabilityUserServiceServer::from_arc(
                 capability_grpc.clone(),
             )
         );
         let capability_service = ContextLayer::new().allow_missing().layer(
-            flare_grpc_proto::capability::capability_service_server::CapabilityServiceServer::from_arc(
+            flare_im_core_protocol_grpc::capability::capability_service_server::CapabilityServiceServer::from_arc(
                 capability_grpc,
             )
             .max_encoding_message_size(48 * 1024 * 1024),
         );
         let capability_admin_service = tower::Layer::layer(
             &context.capability_admin_context,
-            flare_grpc_proto::capability::capability_admin_service_server::CapabilityAdminServiceServer::new(
+            flare_im_core_protocol_grpc::capability::capability_admin_service_server::CapabilityAdminServiceServer::new(
                 capability_admin,
             ),
         );
         let hook_management_service = tower::Layer::layer(
             &context.hook_management_context,
-            flare_grpc_proto::capability::hook_management_service_server::HookManagementServiceServer::new(
+            flare_im_core_protocol_grpc::capability::hook_management_service_server::HookManagementServiceServer::new(
                 context.hook_management,
             ),
         );
         let app_projection_service = app_projection.map(|server| {
             ContextLayer::new().allow_missing().layer(
-                flare_grpc_proto::control::app_projection_service_server::AppProjectionServiceServer::new(
+                flare_im_core_protocol_grpc::control::app_projection_service_server::AppProjectionServiceServer::new(
                     server,
                 ),
             )
         });
         let client_build_stats_service = client_build_stats.map(|server| {
             ContextLayer::new().allow_missing().layer(
-                flare_grpc_proto::control::client_build_stats_service_server::ClientBuildStatsServiceServer::new(
+                flare_im_core_protocol_grpc::control::client_build_stats_service_server::ClientBuildStatsServiceServer::new(
                     server,
                 ),
             )
@@ -302,23 +302,23 @@ impl ApplicationBootstrap {
             .add_service(registry_management_service)
             .add_service(package_service)
             .add_service(plugin_invocation_admin_service)
-            .add_optional_service(plugin_resource_bridge.map(|bridge| flare_grpc_proto::capability::plugin_host_bridge_service_server::PluginHostBridgeServiceServer::new(bridge)
+            .add_optional_service(plugin_resource_bridge.map(|bridge| flare_im_core_protocol_grpc::capability::plugin_host_bridge_service_server::PluginHostBridgeServiceServer::new(bridge)
                 .max_decoding_message_size(16384).max_encoding_message_size(66560)))
             .add_optional_service(app_projection_service)
             .add_optional_service(exchange.map(|(rpc, layer)| tower::Layer::layer(&layer, rpc)))
             .add_optional_service(material.clone().map(ApplicationTokenMaterialServiceServer::new))
             .add_optional_service(material.map(token_projection_server))
             .add_optional_service(context.gateway_credentials.map(
-                flare_grpc_proto::control::gateway_credential_snapshot_service_server::GatewayCredentialSnapshotServiceServer::new,
+                flare_im_core_protocol_grpc::control::gateway_credential_snapshot_service_server::GatewayCredentialSnapshotServiceServer::new,
             ))
             .add_optional_service(client_build_stats_service)
             .add_service(
-                flare_grpc_proto::capability::app_notice_service_server::AppNoticeServiceServer::new(
+                flare_im_core_protocol_grpc::capability::app_notice_service_server::AppNoticeServiceServer::new(
                     app_notice,
                 ),
             )
             .add_service(
-                flare_grpc_proto::capability::realtime_service_server::RealtimeServiceServer::new(
+                flare_im_core_protocol_grpc::capability::realtime_service_server::RealtimeServiceServer::new(
                     realtime,
                 ),
             );

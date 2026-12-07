@@ -2,8 +2,8 @@
 use std::collections::HashMap;
 use std::time::SystemTime;
 
-use flare_grpc_proto::capability::*;
 use flare_im_core_hooks::hooks::HookPointDescriptor;
+use flare_im_core_protocol_grpc::capability::*;
 use flare_im_server_runtime_gateway::errors::GatewayError;
 use tonic::{Code, Status};
 

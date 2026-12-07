@@ -12,7 +12,7 @@ use redis::{AsyncCommands, RedisError, aio::ConnectionManager};
 use std::collections::HashMap;
 use std::sync::Arc;
 
-use flare_proto::common::Message;
+use flare_im_core_protocol_grpc_types::common::Message;
 
 /// Redis 错误分类（`redis_error_code`）：超时是 `OperationTimeout`；连不上、连接断开、其他 IO 失败与
 /// 需要重连的错误，以及 Redis 正在加载、集群不可用、主节点下线，是可重试的 `ServiceUnavailable`；

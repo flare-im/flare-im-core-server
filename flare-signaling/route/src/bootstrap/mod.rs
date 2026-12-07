@@ -50,7 +50,7 @@ impl ApplicationBootstrap {
         context: ApplicationContext,
         runtime_plan: ImServiceRuntimePlan,
     ) -> Result<()> {
-        use flare_grpc_proto::signaling::router::router_upstream_service_server::RouterUpstreamServiceServer;
+        use flare_im_core_protocol_grpc::signaling::router::router_upstream_service_server::RouterUpstreamServiceServer;
         use tonic::transport::Server;
 
         let address = runtime_plan.address;

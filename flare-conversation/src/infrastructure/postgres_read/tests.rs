@@ -15,7 +15,7 @@ use super::{
 #[cfg(test)]
 mod last_message_preview_tests {
     use super::last_message_preview_from_content;
-    use flare_proto::common::{
+    use flare_im_core_protocol_grpc_types::common::{
         ImageContent, MessageContent, TextContent, message_content::Content,
     };
     use prost::Message as _;

@@ -1,6 +1,6 @@
 //! 消息导出：wire 请求 + 幂等键 → [`CreateMessageExportCommand`]。
 
-use flare_grpc_proto::storage::ExportMessagesRequest;
+use flare_im_core_protocol_grpc::storage::ExportMessagesRequest;
 use tonic::Status;
 
 use crate::application::commands::CreateMessageExportCommand;

@@ -7,17 +7,17 @@
 //! 静态地址的通道取自 service-kit 的通道缓存（建连有上限、HTTP/2 探活），两个端口共用；调用遇到
 //! 传输层失败时丢弃，下一次调用重新解析、新建连接。
 
-use flare_grpc_proto::push::push_service_client::PushServiceClient;
-use flare_grpc_proto::push::{ReportDeviceHandoffRequest, RevokeDeviceBindingsRequest};
 use flare_im_core_contracts::service_names::SIGNALING_ONLINE;
+use flare_im_core_protocol_grpc::push::push_service_client::PushServiceClient;
+use flare_im_core_protocol_grpc::push::{ReportDeviceHandoffRequest, RevokeDeviceBindingsRequest};
 use std::sync::Arc;
 
+use flare_im_core_protocol_grpc_types::common::{DeviceHandoff, DeviceHandoffCause};
 use flare_im_core_service_kit::discovery::{DISCOVERY_ROUTE_PREFIX, GrpcChannelResolver};
 use flare_im_server_runtime::error::{ErrorBuilder, ErrorCode, FlareError, Result};
 use flare_im_server_runtime::{
     SignedActorType, SignedContextIdentity, SignedContextSigner, set_signed_context_token,
 };
-use flare_proto::common::{DeviceHandoff, DeviceHandoffCause};
 use tonic::transport::Channel;
 
 use crate::domain::ports::device_handoff::{DeviceHandoffReporter, GatewayLostHandoff};

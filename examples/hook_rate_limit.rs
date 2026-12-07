@@ -45,10 +45,10 @@ use std::collections::HashMap;
 use std::sync::Mutex;
 use std::time::{Duration, Instant};
 
-use flare_grpc_proto::capability::hook_plugin_service_server::{
+use flare_im_core_protocol_grpc::capability::hook_plugin_service_server::{
     HookPluginService, HookPluginServiceServer,
 };
-use flare_grpc_proto::capability::{
+use flare_im_core_protocol_grpc::capability::{
     GenericRequest, GenericResponse, PreSendHookRequest, PreSendHookResponse,
 };
 use prost::Message as _;
@@ -138,7 +138,9 @@ impl RateLimitPlugin {
 
 /// 放行：原样带回草稿。**必须回传 draft** —— 核心用回包里的草稿继续往下走，
 /// 不回传等于把消息内容清空。改写内容（脱敏、加标签）也在这里做。
-fn allow(draft: Option<flare_grpc_proto::capability::HookMessageDraft>) -> PreSendHookResponse {
+fn allow(
+    draft: Option<flare_im_core_protocol_grpc::capability::HookMessageDraft>,
+) -> PreSendHookResponse {
     PreSendHookResponse {
         allow: true,
         draft,

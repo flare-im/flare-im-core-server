@@ -351,8 +351,8 @@ fn ctx() -> Ctx {
     )
 }
 
-fn sync_event(conversation_id: &str, seq: u64) -> flare_proto::common::Event {
-    flare_proto::common::Event {
+fn sync_event(conversation_id: &str, seq: u64) -> flare_im_core_protocol_grpc_types::common::Event {
+    flare_im_core_protocol_grpc_types::common::Event {
         conversation_id: conversation_id.to_string(),
         conversation_seq: seq,
         event_id: format!("{conversation_id}:{seq}"),
@@ -1082,7 +1082,8 @@ fn snapshot_summary_single_chat_channel_uses_bootstrap_peer_hint() {
     let message = Message {
         server_id: "m1".to_string(),
         conversation_seq: 10,
-        conversation_type: flare_proto::common::ConversationType::Single as i32,
+        conversation_type: flare_im_core_protocol_grpc_types::common::ConversationType::Single
+            as i32,
         channel_id: "22".to_string(),
         ..Default::default()
     };
@@ -1094,7 +1095,8 @@ fn snapshot_summary_single_chat_channel_uses_bootstrap_peer_hint() {
     };
     let hint = ConversationSyncRoutingHint {
         channel_id: "flare1".to_string(),
-        conversation_type: flare_proto::common::ConversationType::Single as i32,
+        conversation_type: flare_im_core_protocol_grpc_types::common::ConversationType::Single
+            as i32,
         ..Default::default()
     };
 
@@ -1107,19 +1109,19 @@ fn snapshot_summary_single_chat_channel_uses_bootstrap_peer_hint() {
 fn conversation_summary_type_parser_accepts_only_canonical_names() {
     assert_eq!(
         conversation_type_from_summary("single"),
-        flare_proto::common::ConversationType::Single as i32
+        flare_im_core_protocol_grpc_types::common::ConversationType::Single as i32
     );
     assert_eq!(
         conversation_type_from_summary("channel"),
-        flare_proto::common::ConversationType::Channel as i32
+        flare_im_core_protocol_grpc_types::common::ConversationType::Channel as i32
     );
     assert_eq!(
         conversation_type_from_summary("1"),
-        flare_proto::common::ConversationType::Unspecified as i32
+        flare_im_core_protocol_grpc_types::common::ConversationType::Unspecified as i32
     );
     assert_eq!(
         conversation_type_from_summary("conversation_type_single"),
-        flare_proto::common::ConversationType::Unspecified as i32
+        flare_im_core_protocol_grpc_types::common::ConversationType::Unspecified as i32
     );
 }
 
@@ -1128,7 +1130,8 @@ fn snapshot_summary_emits_canonical_conversation_type_name() {
     let message = Message {
         server_id: "m1".to_string(),
         conversation_seq: 10,
-        conversation_type: flare_proto::common::ConversationType::Single as i32,
+        conversation_type: flare_im_core_protocol_grpc_types::common::ConversationType::Single
+            as i32,
         ..Default::default()
     };
     let item = SnapshotConversationRow {
@@ -1554,7 +1557,7 @@ async fn update_sync_cursor_keeps_high_water_for_stale_device_report() {
 
 #[test]
 fn message_preview_derives_text_from_content_when_attribute_missing() {
-    use flare_proto::common::{
+    use flare_im_core_protocol_grpc_types::common::{
         ImageContent, MessageContent, TextContent, message_content::Content,
     };
 

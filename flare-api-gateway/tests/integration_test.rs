@@ -1,6 +1,6 @@
 use axum::http::Method;
 use flare_api_gateway::bootstrap::public_routes;
-use flare_grpc_proto::flare::gateway::v1::route::{Audience, Auth, Response};
+use flare_im_core_protocol_grpc::flare::gateway::v1::route::{Audience, Auth, Response};
 
 #[test]
 fn public_descriptor_mounts_each_route_on_its_service_owner() {

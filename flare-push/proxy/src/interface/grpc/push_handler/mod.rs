@@ -2,8 +2,8 @@
 
 use std::sync::Arc;
 
-use flare_grpc_proto::push::push_service_server::PushService;
-use flare_grpc_proto::push::{
+use flare_im_core_protocol_grpc::push::push_service_server::PushService;
+use flare_im_core_protocol_grpc::push::{
     InspectDevicePushBindingRequest, InspectDevicePushBindingResponse, PushCapabilityRequest,
     PushCapabilityResponse, PushCustomRequest, PushCustomResponse, PushMessageRequest,
     PushMessageResponse, PushNotificationRequest, PushNotificationResponse, QueryPushStatusRequest,

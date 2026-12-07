@@ -6,10 +6,12 @@ use std::collections::HashMap;
 use std::sync::Arc;
 use std::time::{Duration, Instant};
 
-use flare_grpc_proto::message::message_event_service_client::MessageEventServiceClient;
-use flare_grpc_proto::message::message_send_service_client::MessageSendServiceClient;
-use flare_grpc_proto::message::{ExecuteEventRequest, SendMessageRequest, SendMessageResponse};
-use flare_proto::common::{Event as ProtoEvent, Message, MessageSource};
+use flare_im_core_protocol_grpc::message::message_event_service_client::MessageEventServiceClient;
+use flare_im_core_protocol_grpc::message::message_send_service_client::MessageSendServiceClient;
+use flare_im_core_protocol_grpc::message::{
+    ExecuteEventRequest, SendMessageRequest, SendMessageResponse,
+};
+use flare_im_core_protocol_grpc_types::common::{Event as ProtoEvent, Message, MessageSource};
 use prost::Message as ProstMessage;
 use tokio::sync::RwLock;
 use tonic::transport::Channel;
@@ -1028,10 +1030,10 @@ mod static_im_endpoint_tests {
 #[cfg(test)]
 mod business_channel_tests {
     use super::*;
-    use flare_grpc_proto::message::message_send_service_server::{
+    use flare_im_core_protocol_grpc::message::message_send_service_server::{
         MessageSendService, MessageSendServiceServer,
     };
-    use flare_grpc_proto::message::{
+    use flare_im_core_protocol_grpc::message::{
         BatchSendMessageRequest, BatchSendMessageResponse, SendAckRequest, SendAckResponse,
         SendCustomDataRequest, SendCustomDataResponse, SendSystemMessageRequest,
         SendSystemMessageResponse,

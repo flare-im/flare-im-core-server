@@ -1,7 +1,7 @@
 //! `ConversationReadService`：Bootstrap / 列表 / 详情（只读原子能力）
 
-use flare_grpc_proto::conversation::conversation_read_service_server::ConversationReadService;
-use flare_grpc_proto::conversation::{
+use flare_im_core_protocol_grpc::conversation::conversation_read_service_server::ConversationReadService;
+use flare_im_core_protocol_grpc::conversation::{
     ConversationBootstrapRequest, ConversationBootstrapResponse, GetConversationDetailRequest,
     GetConversationDetailResponse, ListConversationParticipantsRequest,
     ListConversationParticipantsResponse, ListConversationsRequest, ListConversationsResponse,

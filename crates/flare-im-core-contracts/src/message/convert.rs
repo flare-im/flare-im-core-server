@@ -4,7 +4,7 @@ use super::model::Message;
 use crate::timestamp::{millis_to_timestamp, timestamp_to_millis};
 
 /// 从 proto Message 转为领域 Message
-pub fn message_from_proto(p: &flare_proto::common::Message) -> Message {
+pub fn message_from_proto(p: &flare_im_core_protocol_grpc_types::common::Message) -> Message {
     Message {
         server_id: p.server_id.clone(),
         conversation_id: p.conversation_id.clone(),
@@ -37,8 +37,8 @@ pub fn message_from_proto(p: &flare_proto::common::Message) -> Message {
 }
 
 /// [`message_to_proto`] 的按值版：move 全部 String/bytes/map（批量端点整页转换免深拷贝）。
-pub fn message_into_proto(m: Message) -> flare_proto::common::Message {
-    flare_proto::common::Message {
+pub fn message_into_proto(m: Message) -> flare_im_core_protocol_grpc_types::common::Message {
+    flare_im_core_protocol_grpc_types::common::Message {
         created_at: m
             .timestamp
             .as_ref()
@@ -70,8 +70,8 @@ pub fn message_into_proto(m: Message) -> flare_proto::common::Message {
 }
 
 /// 从领域 Message 转为 proto Message
-pub fn message_to_proto(m: &Message) -> flare_proto::common::Message {
-    flare_proto::common::Message {
+pub fn message_to_proto(m: &Message) -> flare_im_core_protocol_grpc_types::common::Message {
+    flare_im_core_protocol_grpc_types::common::Message {
         server_id: m.server_id.clone(),
         conversation_id: m.conversation_id.clone(),
         client_msg_id: m.client_msg_id.clone(),
@@ -107,14 +107,16 @@ mod tests {
     use super::*;
     #[test]
     fn authoritative_edit_and_reaction_versions_survive_message_boundaries() {
-        let wire = flare_proto::common::Message {
+        let wire = flare_im_core_protocol_grpc_types::common::Message {
             last_edit_seq: 42,
-            reaction_states: vec![flare_proto::common::MessageReactionState {
-                user_id: "u".into(),
-                emoji: "👍".into(),
-                event_seq: 20,
-                active: false,
-            }],
+            reaction_states: vec![
+                flare_im_core_protocol_grpc_types::common::MessageReactionState {
+                    user_id: "u".into(),
+                    emoji: "👍".into(),
+                    event_seq: 20,
+                    active: false,
+                },
+            ],
             ..Default::default()
         };
         let domain = message_from_proto(&wire);

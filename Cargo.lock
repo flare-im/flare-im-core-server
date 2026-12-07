@@ -1570,12 +1570,12 @@ dependencies = [
  "axum",
  "base64",
  "ed25519-dalek",
- "flare-grpc-proto",
+ "flare-im-core-protocol-grpc",
+ "flare-im-core-protocol-grpc-types",
  "flare-im-core-service-kit",
  "flare-im-server-runtime",
  "flare-im-server-runtime-config",
  "flare-im-server-runtime-gateway",
- "flare-proto",
  "prost",
  "prost-types",
  "serde",
@@ -1593,7 +1593,7 @@ version = "1.0.3"
 dependencies = [
  "async-trait",
  "axum",
- "flare-grpc-proto",
+ "flare-im-core-protocol-grpc",
  "flare-im-core-service-kit",
  "flare-im-core-usage",
  "flare-im-server-runtime",
@@ -1620,11 +1620,12 @@ dependencies = [
  "chrono",
  "dashmap",
  "ed25519-dalek",
- "flare-grpc-proto",
  "flare-im-core-capability-core",
  "flare-im-core-contracts",
  "flare-im-core-hooks",
  "flare-im-core-message-pipeline",
+ "flare-im-core-protocol-grpc",
+ "flare-im-core-protocol-grpc-types",
  "flare-im-core-service-kit",
  "flare-im-server-runtime",
  "flare-im-server-runtime-base",
@@ -1632,7 +1633,6 @@ dependencies = [
  "flare-im-server-runtime-gateway",
  "flare-im-server-runtime-lifecycle",
  "flare-orchestrator",
- "flare-proto",
  "flare-storage-reader",
  "flare-storage-writer",
  "futures-util",
@@ -1668,15 +1668,15 @@ dependencies = [
  "async-trait",
  "chrono",
  "ed25519-dalek",
- "flare-grpc-proto",
  "flare-im-core-contracts",
+ "flare-im-core-protocol-grpc",
+ "flare-im-core-protocol-grpc-types",
  "flare-im-core-service-kit",
  "flare-im-server-runtime",
  "flare-im-server-runtime-config",
  "flare-im-server-runtime-gateway",
  "flare-im-server-runtime-lifecycle",
  "flare-im-transport",
- "flare-proto",
  "once_cell",
  "prost",
  "prost-types",
@@ -1710,8 +1710,8 @@ dependencies = [
 name = "flare-dev-app"
 version = "1.0.3"
 dependencies = [
- "flare-grpc-proto",
  "flare-im-core-contracts",
+ "flare-im-core-protocol-grpc",
  "flare-im-core-service-kit",
  "flare-im-server-runtime",
  "tokio",
@@ -1732,19 +1732,6 @@ dependencies = [
  "tokio",
  "tracing",
  "tracing-subscriber",
-]
-
-[[package]]
-name = "flare-grpc-proto"
-version = "2.4.0"
-dependencies = [
- "flare-proto",
- "prost",
- "prost-types",
- "serde",
- "tonic",
- "tonic-prost",
- "tonic-prost-build",
 ]
 
 [[package]]
@@ -1772,7 +1759,7 @@ version = "1.0.3"
 dependencies = [
  "async-trait",
  "chrono",
- "flare-im-plugin-protocol",
+ "flare-im-plugin-sdk-protocol",
  "flare-im-server-runtime-base",
  "prost-types",
  "serde",
@@ -1786,11 +1773,11 @@ version = "1.0.3"
 dependencies = [
  "async-trait",
  "chrono",
+ "flare-im-core-protocol-grpc-types",
  "flare-im-server-runtime",
  "flare-im-server-runtime-base",
  "flare-im-server-runtime-messaging",
  "flare-im-transport",
- "flare-proto",
  "prost",
  "prost-types",
  "serde",
@@ -1808,13 +1795,13 @@ dependencies = [
  "async-trait",
  "axum",
  "chrono",
- "flare-grpc-proto",
  "flare-im-core-ack",
  "flare-im-core-capability-core",
+ "flare-im-core-protocol-grpc",
+ "flare-im-core-protocol-grpc-types",
  "flare-im-server-runtime",
  "flare-im-server-runtime-base",
  "flare-im-transport",
- "flare-proto",
  "hex",
  "prometheus",
  "prost",
@@ -1838,13 +1825,13 @@ dependencies = [
  "arc-swap",
  "async-trait",
  "base64",
- "flare-grpc-proto",
  "flare-im-core-contracts",
+ "flare-im-core-protocol-grpc",
+ "flare-im-core-protocol-grpc-types",
  "flare-im-core-service-kit",
  "flare-im-server-runtime",
  "flare-im-server-runtime-base",
  "flare-im-server-runtime-config",
- "flare-proto",
  "hex",
  "hmac 0.12.1",
  "once_cell",
@@ -1870,19 +1857,42 @@ version = "1.0.3"
 dependencies = [
  "async-trait",
  "ed25519-dalek",
- "flare-grpc-proto",
  "flare-im-core-contracts",
  "flare-im-core-hooks",
+ "flare-im-core-protocol-grpc",
+ "flare-im-core-protocol-grpc-types",
  "flare-im-core-service-kit",
  "flare-im-server-runtime",
  "flare-im-server-runtime-config",
- "flare-proto",
  "prost",
  "serde_json",
  "tokio",
  "tonic",
  "tracing",
  "uuid",
+]
+
+[[package]]
+name = "flare-im-core-protocol-grpc"
+version = "1.0.0"
+dependencies = [
+ "flare-im-core-protocol-grpc-types",
+ "prost",
+ "prost-types",
+ "serde",
+ "tonic",
+ "tonic-prost",
+ "tonic-prost-build",
+]
+
+[[package]]
+name = "flare-im-core-protocol-grpc-types"
+version = "1.0.0"
+dependencies = [
+ "prost",
+ "prost-build",
+ "prost-types",
+ "protoc-bin-vendored",
 ]
 
 [[package]]
@@ -1906,17 +1916,17 @@ dependencies = [
  "dashmap",
  "ed25519-dalek",
  "etcd-client",
- "flare-grpc-proto",
  "flare-im-core-contracts",
+ "flare-im-core-protocol-grpc",
+ "flare-im-core-protocol-grpc-types",
  "flare-im-core-seq",
- "flare-im-plugin-protocol",
+ "flare-im-plugin-sdk-protocol",
  "flare-im-server-runtime",
  "flare-im-server-runtime-base",
  "flare-im-server-runtime-config",
  "flare-im-server-runtime-gateway",
  "flare-im-server-runtime-lifecycle",
  "flare-im-transport",
- "flare-proto",
  "futures",
  "hex",
  "hyper-util",
@@ -1967,11 +1977,11 @@ dependencies = [
 
 [[package]]
 name = "flare-im-notify-rules"
-version = "0.1.0"
+version = "1.0.0"
 
 [[package]]
-name = "flare-im-plugin-protocol"
-version = "0.3.0"
+name = "flare-im-plugin-sdk-protocol"
+version = "1.0.0"
 dependencies = [
  "base64",
  "ed25519-dalek",
@@ -1986,7 +1996,7 @@ dependencies = [
 
 [[package]]
 name = "flare-im-server-runtime"
-version = "1.1.1"
+version = "1.0.0"
 dependencies = [
  "flare-im-server-runtime-base",
  "flare-im-server-runtime-config",
@@ -1998,12 +2008,12 @@ dependencies = [
 
 [[package]]
 name = "flare-im-server-runtime-base"
-version = "1.1.1"
+version = "1.0.0"
 dependencies = [
  "anyhow",
  "bytes",
  "chrono",
- "flare-proto",
+ "flare-im-core-protocol-grpc-types",
  "prost",
  "redis 0.32.7",
  "serde",
@@ -2020,7 +2030,7 @@ dependencies = [
 
 [[package]]
 name = "flare-im-server-runtime-config"
-version = "1.1.1"
+version = "1.0.0"
 dependencies = [
  "figment",
  "serde",
@@ -2030,14 +2040,14 @@ dependencies = [
 
 [[package]]
 name = "flare-im-server-runtime-gateway"
-version = "1.1.1"
+version = "1.0.0"
 dependencies = [
  "anyhow",
  "async-trait",
  "axum",
  "base64",
  "bytes",
- "flare-grpc-proto",
+ "flare-im-core-protocol-grpc",
  "flare-im-server-runtime-base",
  "flare-im-server-runtime-infra",
  "flare-im-server-runtime-transport",
@@ -2065,7 +2075,7 @@ dependencies = [
 
 [[package]]
 name = "flare-im-server-runtime-infra"
-version = "1.1.1"
+version = "1.0.0"
 dependencies = [
  "anyhow",
  "async-trait",
@@ -2101,7 +2111,7 @@ dependencies = [
 
 [[package]]
 name = "flare-im-server-runtime-lifecycle"
-version = "1.1.1"
+version = "1.0.0"
 dependencies = [
  "anyhow",
  "async-trait",
@@ -2119,16 +2129,16 @@ dependencies = [
 
 [[package]]
 name = "flare-im-server-runtime-messaging"
-version = "1.1.1"
+version = "1.0.0"
 dependencies = [
  "anyhow",
  "async-broadcast",
  "async-nats",
  "async-trait",
  "chrono",
+ "flare-im-core-protocol-grpc-types",
  "flare-im-server-runtime-base",
  "flare-im-server-runtime-lifecycle",
- "flare-proto",
  "futures",
  "futures-util",
  "prometheus",
@@ -2147,7 +2157,7 @@ dependencies = [
 
 [[package]]
 name = "flare-im-server-runtime-transport"
-version = "1.1.1"
+version = "1.0.0"
 dependencies = [
  "anyhow",
  "async-trait",
@@ -2155,11 +2165,11 @@ dependencies = [
  "base64",
  "chrono",
  "etcd-client",
+ "flare-im-core-protocol-grpc-types",
  "flare-im-server-runtime-base",
  "flare-im-server-runtime-config",
  "flare-im-server-runtime-infra",
  "flare-im-server-runtime-lifecycle",
- "flare-proto",
  "futures",
  "http",
  "prost",
@@ -2178,7 +2188,7 @@ dependencies = [
 
 [[package]]
 name = "flare-im-transport"
-version = "3.0.0"
+version = "1.0.0"
 dependencies = [
  "aes-gcm",
  "anyhow",
@@ -2232,15 +2242,15 @@ dependencies = [
  "bytes",
  "chrono",
  "ed25519-dalek",
- "flare-grpc-proto",
  "flare-im-core-contracts",
+ "flare-im-core-protocol-grpc",
+ "flare-im-core-protocol-grpc-types",
  "flare-im-core-service-kit",
  "flare-im-core-usage",
  "flare-im-server-runtime",
  "flare-im-server-runtime-config",
  "flare-im-server-runtime-gateway",
  "flare-im-server-runtime-lifecycle",
- "flare-proto",
  "futures-util",
  "hex",
  "hmac 0.12.1",
@@ -2276,10 +2286,11 @@ dependencies = [
  "base64",
  "chrono",
  "ed25519-dalek",
- "flare-grpc-proto",
  "flare-im-core-contracts",
  "flare-im-core-hooks",
  "flare-im-core-message-pipeline",
+ "flare-im-core-protocol-grpc",
+ "flare-im-core-protocol-grpc-types",
  "flare-im-core-seq",
  "flare-im-core-service-kit",
  "flare-im-core-usage",
@@ -2287,7 +2298,6 @@ dependencies = [
  "flare-im-server-runtime-config",
  "flare-im-server-runtime-lifecycle",
  "flare-im-transport",
- "flare-proto",
  "flare-storage-reader",
  "futures",
  "moka",
@@ -2317,16 +2327,16 @@ dependencies = [
  "base64",
  "chrono",
  "ed25519-dalek",
- "flare-grpc-proto",
  "flare-im-core-contracts",
  "flare-im-core-message-pipeline",
+ "flare-im-core-protocol-grpc",
+ "flare-im-core-protocol-grpc-types",
  "flare-im-core-seq",
  "flare-im-core-service-kit",
  "flare-im-server-runtime",
  "flare-im-server-runtime-config",
  "flare-im-server-runtime-lifecycle",
  "flare-im-transport",
- "flare-proto",
  "futures",
  "moka",
  "prost",
@@ -2346,28 +2356,18 @@ dependencies = [
 ]
 
 [[package]]
-name = "flare-proto"
-version = "2.2.0"
-dependencies = [
- "prost",
- "prost-build",
- "prost-types",
- "protoc-bin-vendored",
-]
-
-[[package]]
 name = "flare-push-proxy"
 version = "1.0.3"
 dependencies = [
  "async-trait",
  "chrono",
- "flare-grpc-proto",
  "flare-im-core-contracts",
+ "flare-im-core-protocol-grpc",
+ "flare-im-core-protocol-grpc-types",
  "flare-im-core-service-kit",
  "flare-im-server-runtime",
  "flare-im-server-runtime-config",
  "flare-im-server-runtime-lifecycle",
- "flare-proto",
  "prost",
  "redis 0.32.7",
  "serde",
@@ -2390,15 +2390,15 @@ dependencies = [
  "async-trait",
  "chrono",
  "deadpool-redis",
- "flare-grpc-proto",
  "flare-im-core-contracts",
+ "flare-im-core-protocol-grpc",
+ "flare-im-core-protocol-grpc-types",
  "flare-im-core-service-kit",
  "flare-im-notify-rules",
  "flare-im-server-runtime",
  "flare-im-server-runtime-config",
  "flare-im-server-runtime-lifecycle",
  "flare-im-transport",
- "flare-proto",
  "flare-push-proxy",
  "futures",
  "jiff",
@@ -2430,15 +2430,15 @@ dependencies = [
  "chrono",
  "deadpool-redis",
  "ed25519-dalek",
- "flare-grpc-proto",
  "flare-im-core-contracts",
+ "flare-im-core-protocol-grpc",
+ "flare-im-core-protocol-grpc-types",
  "flare-im-core-service-kit",
  "flare-im-core-usage",
  "flare-im-notify-rules",
  "flare-im-server-runtime",
  "flare-im-server-runtime-config",
  "flare-im-server-runtime-lifecycle",
- "flare-proto",
  "futures",
  "hex",
  "jsonwebtoken",
@@ -2470,15 +2470,15 @@ dependencies = [
  "base64",
  "chrono",
  "ed25519-dalek",
- "flare-grpc-proto",
  "flare-im-core-contracts",
+ "flare-im-core-protocol-grpc",
+ "flare-im-core-protocol-grpc-types",
  "flare-im-core-service-kit",
  "flare-im-core-usage",
  "flare-im-server-runtime",
  "flare-im-server-runtime-config",
  "flare-im-server-runtime-lifecycle",
  "flare-im-transport",
- "flare-proto",
  "futures",
  "prost",
  "prost-types",
@@ -2504,14 +2504,14 @@ dependencies = [
  "async-trait",
  "chrono",
  "ed25519-dalek",
- "flare-grpc-proto",
  "flare-im-core-contracts",
+ "flare-im-core-protocol-grpc",
+ "flare-im-core-protocol-grpc-types",
  "flare-im-core-service-kit",
  "flare-im-server-runtime",
  "flare-im-server-runtime-config",
  "flare-im-server-runtime-gateway",
  "flare-im-server-runtime-lifecycle",
- "flare-proto",
  "futures-util",
  "prost",
  "prost-types",
@@ -2540,13 +2540,13 @@ dependencies = [
  "chrono",
  "dashmap",
  "ed25519-dalek",
- "flare-grpc-proto",
  "flare-im-core-contracts",
+ "flare-im-core-protocol-grpc",
+ "flare-im-core-protocol-grpc-types",
  "flare-im-core-service-kit",
  "flare-im-server-runtime",
  "flare-im-server-runtime-config",
  "flare-im-server-runtime-lifecycle",
- "flare-proto",
  "parking_lot",
  "prometheus",
  "prost",
@@ -2570,9 +2570,9 @@ version = "1.0.3"
 dependencies = [
  "base64",
  "ed25519-dalek",
- "flare-grpc-proto",
+ "flare-im-core-protocol-grpc",
+ "flare-im-core-protocol-grpc-types",
  "flare-im-server-runtime",
- "flare-proto",
  "sha2 0.10.9",
  "sqlx",
  "tokio",
@@ -2589,15 +2589,15 @@ dependencies = [
  "base64",
  "chrono",
  "ed25519-dalek",
- "flare-grpc-proto",
  "flare-im-core-capability-core",
  "flare-im-core-contracts",
+ "flare-im-core-protocol-grpc",
+ "flare-im-core-protocol-grpc-types",
  "flare-im-core-service-kit",
  "flare-im-server-runtime",
  "flare-im-server-runtime-config",
  "flare-im-server-runtime-gateway",
  "flare-im-server-runtime-lifecycle",
- "flare-proto",
  "log",
  "moka",
  "prometheus",
@@ -2629,15 +2629,15 @@ dependencies = [
  "chrono",
  "ed25519-dalek",
  "flare-core-initialize",
- "flare-grpc-proto",
  "flare-im-core-capability-core",
  "flare-im-core-contracts",
+ "flare-im-core-protocol-grpc",
+ "flare-im-core-protocol-grpc-types",
  "flare-im-core-service-kit",
  "flare-im-core-usage",
  "flare-im-server-runtime",
  "flare-im-server-runtime-config",
  "flare-im-server-runtime-lifecycle",
- "flare-proto",
  "flare-storage-reader",
  "futures",
  "prost",
@@ -2671,13 +2671,13 @@ version = "1.0.3"
 dependencies = [
  "anyhow",
  "async-trait",
- "flare-grpc-proto",
  "flare-im-core-contracts",
+ "flare-im-core-protocol-grpc",
+ "flare-im-core-protocol-grpc-types",
  "flare-im-core-service-kit",
  "flare-im-server-runtime",
  "flare-im-server-runtime-config",
  "flare-im-server-runtime-lifecycle",
- "flare-proto",
  "futures",
  "prost",
  "prost-types",

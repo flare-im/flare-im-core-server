@@ -11,25 +11,31 @@ use axum::body::{Body, to_bytes};
 use axum::http::{Request, StatusCode};
 use ed25519_dalek::SigningKey;
 use ed25519_dalek::pkcs8::{EncodePrivateKey, EncodePublicKey};
-use flare_grpc_proto::capability::capability_admin_service_server::{
+use flare_im_core_protocol_grpc::capability::capability_admin_service_server::{
     CapabilityAdminService, CapabilityAdminServiceServer,
 };
-use flare_grpc_proto::capability::*;
-use flare_grpc_proto::conversation::conversation_admin_service_server::{
+use flare_im_core_protocol_grpc::capability::*;
+use flare_im_core_protocol_grpc::conversation::conversation_admin_service_server::{
     ConversationAdminService, ConversationAdminServiceServer,
 };
-use flare_grpc_proto::conversation::{
+use flare_im_core_protocol_grpc::conversation::{
     AdminGetConversationRequest, AdminGetConversationResponse, AdminListConversationsRequest,
     AdminListConversationsResponse, AdminListParticipantsRequest, AdminListParticipantsResponse,
 };
-use flare_grpc_proto::push::push_admin_service_server::{PushAdminService, PushAdminServiceServer};
-use flare_grpc_proto::push::{
+use flare_im_core_protocol_grpc::push::push_admin_service_server::{
+    PushAdminService, PushAdminServiceServer,
+};
+use flare_im_core_protocol_grpc::push::{
     AdminQueryPushTraceRequest, AdminQueryPushTraceResponse, PushTraceEntryView, PushTraceView,
 };
-use flare_grpc_proto::signaling::online::online_admin_service_server::{
+use flare_im_core_protocol_grpc::signaling::online::online_admin_service_server::{
     OnlineAdminService, OnlineAdminServiceServer,
 };
-use flare_grpc_proto::signaling::online::*;
+use flare_im_core_protocol_grpc::signaling::online::*;
+use flare_im_core_protocol_grpc_types::common::{
+    ConversationDetail, ConversationLifecycleState, ConversationParticipant,
+    ConversationVisibility, DevicePriority,
+};
 use flare_im_core_service_kit::staff_context::{
     VerifiedStaff, require_staff_any, required_internal_context_verifier,
 };
@@ -40,10 +46,6 @@ use flare_im_server_runtime::auth::management::permission::{
 };
 use flare_im_server_runtime::{
     SignedActorType, SignedContextIdentity, SignedContextSigner, SignedContextVerifier,
-};
-use flare_proto::common::{
-    ConversationDetail, ConversationLifecycleState, ConversationParticipant,
-    ConversationVisibility, DevicePriority,
 };
 use tonic::transport::Channel;
 use tonic::{Request as GrpcRequest, Response as GrpcResponse, Status};

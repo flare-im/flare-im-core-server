@@ -13,8 +13,8 @@
 use std::sync::Arc;
 use std::time::Instant;
 
-use flare_grpc_proto::conversation::message_read_receipt_service_server::MessageReadReceiptService;
-use flare_grpc_proto::conversation::{
+use flare_im_core_protocol_grpc::conversation::message_read_receipt_service_server::MessageReadReceiptService;
+use flare_im_core_protocol_grpc::conversation::{
     GetMessageReadSummariesRequest, GetMessageReadSummariesResponse, ListMessageReadersRequest,
     ListMessageReadersResponse, MessageReadSummary, MessageReaderState,
 };
@@ -303,9 +303,9 @@ fn summary(id: &str, read: u32, unread: u32) -> MessageReadSummary {
     }
 }
 
-const SENT: i32 = flare_proto::common::MessageStatus::Sent as i32;
-const RECALLED: i32 = flare_proto::common::MessageStatus::Recalled as i32;
-const DELETED: i32 = flare_proto::common::MessageStatus::Deleted as i32;
+const SENT: i32 = flare_im_core_protocol_grpc_types::common::MessageStatus::Sent as i32;
+const RECALLED: i32 = flare_im_core_protocol_grpc_types::common::MessageStatus::Recalled as i32;
+const DELETED: i32 = flare_im_core_protocol_grpc_types::common::MessageStatus::Deleted as i32;
 
 /// The member lookup request (`member_ids`) the Orchestrator's membership check sends, as `ctx`.
 async fn lookup(
@@ -315,9 +315,9 @@ async fn lookup(
     key: &str,
     user_ids: &str,
 ) -> Result<Vec<String>, tonic::Status> {
-    use flare_grpc_proto::conversation::conversation_read_service_server::ConversationReadService;
+    use flare_im_core_protocol_grpc::conversation::conversation_read_service_server::ConversationReadService;
     let mut request = tonic::Request::new(
-        flare_grpc_proto::conversation::ListConversationParticipantsRequest {
+        flare_im_core_protocol_grpc::conversation::ListConversationParticipantsRequest {
             conversation_id: cid.into(),
             ext: [(key.to_string(), user_ids.to_string())].into(),
             ..Default::default()

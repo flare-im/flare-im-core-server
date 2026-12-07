@@ -6,8 +6,8 @@ use std::sync::Arc;
 
 use crate::domain::aggregate::ConnectionFilter;
 use flare_im_core_contracts::Ctx;
+use flare_im_core_protocol_grpc_types::common::{Event, Message};
 use flare_im_server_runtime::error::{ErrorBuilder, ErrorCode, Result};
-use flare_proto::common::{Event, Message};
 use futures::{StreamExt, stream};
 use tracing::{info, instrument};
 

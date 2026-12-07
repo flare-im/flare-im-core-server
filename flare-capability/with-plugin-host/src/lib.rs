@@ -1,4 +1,4 @@
-//! Links the plugin service router of `flare-im-plugin-host` into the Capability service.
+//! Links the plugin service router of `flare-im-plugin-runtime` into the Capability service.
 //!
 //! Core keeps admission (projection, operation switches, shared budget) and the keys; this crate
 //! only adapts them to the router's directory and maps the router's answers back to the bridge.
@@ -15,7 +15,7 @@ use flare_capability::domain::ports::service_dispatch::{
 use flare_capability::application::handlers::query::service_directory::{
     ServiceAdmissionError, ServiceDirectory,
 };
-use flare_im_plugin_host::service::PluginServiceRouter;
+use flare_im_plugin_runtime::service::PluginServiceRouter;
 use std::sync::Arc;
 use tonic::{Code, Status};
 
@@ -63,7 +63,7 @@ fn dispatch_error(status: &Status) -> ServiceDispatchError {
     match status.code() {
         Code::Unavailable | Code::DeadlineExceeded => ServiceDispatchError::OutcomeUnknown,
         Code::PermissionDenied
-            if status.message() == flare_im_plugin_host::service::FEATURE_DISABLED =>
+            if status.message() == flare_im_plugin_runtime::service::FEATURE_DISABLED =>
         {
             ServiceDispatchError::FeatureDisabled
         }
@@ -82,7 +82,7 @@ fn admission_status(error: ServiceAdmissionError) -> Status {
 }
 
 #[tonic::async_trait]
-impl flare_im_plugin_host::service::ServiceDirectory for Directory {
+impl flare_im_plugin_runtime::service::ServiceDirectory for Directory {
     async fn snapshot(&self, app: &str) -> Result<Arc<PluginRuntimeSnapshot>, Status> {
         self.0.snapshot(app).await.map_err(admission_status)
     }
@@ -130,7 +130,7 @@ mod tests {
         }
         assert_eq!(
             dispatch_error(&Status::permission_denied(
-                flare_im_plugin_host::service::FEATURE_DISABLED
+                flare_im_plugin_runtime::service::FEATURE_DISABLED
             )),
             ServiceDispatchError::FeatureDisabled
         );

@@ -719,7 +719,7 @@ mod tests {
 
     #[tokio::test]
     async fn a_sync_only_carrier_never_reaches_vendor_http() {
-        use flare_proto::common::{
+        use flare_im_core_protocol_grpc_types::common::{
             Message, MessageContent, NotificationContent, message_content::Content,
         };
         use prost::Message as _;
@@ -728,7 +728,7 @@ mod tests {
         let repo = Arc::new(Tokens::default());
         *repo.rows.lock().unwrap() = vec![token("device-a")];
         let mut task = envelope(PushDisposition::Loud);
-        task.push_payload = flare_grpc_proto::access_gateway::PushMessageRequest {
+        task.push_payload = flare_im_core_protocol_grpc::access_gateway::PushMessageRequest {
             messages: vec![Message {
                 content: Some(MessageContent {
                     content: Some(Content::Notification(NotificationContent::default())),
@@ -982,13 +982,13 @@ mod tests {
 
     #[test]
     fn quiet_notification_preserves_title_but_never_injects_default_sound() {
-        use flare_proto::common::{
+        use flare_im_core_protocol_grpc_types::common::{
             Message, MessageContent, NotificationContent, message_content::Content,
         };
         use prost::Message as _;
         // 处置是响铃，但消息自己声明不响：三家通道都不能替它补一个默认铃声。
         let mut task = envelope(PushDisposition::Loud);
-        task.push_payload = flare_grpc_proto::access_gateway::PushMessageRequest {
+        task.push_payload = flare_im_core_protocol_grpc::access_gateway::PushMessageRequest {
             messages: vec![Message {
                 content: Some(MessageContent {
                     content: Some(Content::Notification(NotificationContent {
@@ -1197,19 +1197,21 @@ mod tests {
     /// 端上替换显示名用的键随 data 下发，值都是字符串。
     #[test]
     fn data_carries_the_sender_and_conversation_kind() {
-        use flare_proto::common::{ConversationType, Message};
+        use flare_im_core_protocol_grpc_types::common::{ConversationType, Message};
         use prost::Message as _;
         let mut task = envelope(PushDisposition::Loud);
-        task.push_payload = flare_grpc_proto::access_gateway::PushMessageRequest {
+        task.push_payload = flare_im_core_protocol_grpc::access_gateway::PushMessageRequest {
             messages: vec![Message {
                 sender_id: "u-2".into(),
                 sender_name: "小明".into(),
                 conversation_type: ConversationType::Group as i32,
-                offline_push_info: Some(flare_proto::common::OfflinePushInfo {
-                    title: "项目群".into(),
-                    body: "小明: 今天几点开会".into(),
-                    ..Default::default()
-                }),
+                offline_push_info: Some(
+                    flare_im_core_protocol_grpc_types::common::OfflinePushInfo {
+                        title: "项目群".into(),
+                        body: "小明: 今天几点开会".into(),
+                        ..Default::default()
+                    },
+                ),
                 ..Default::default()
             }],
             ..Default::default()

@@ -2,7 +2,7 @@
 use super::*;
 use crate::domain::ports::MediaObjectRepository;
 use crate::domain::{MediaOwnerKind, MediaPurpose, ObjectStat, UploadContext};
-use flare_grpc_proto::media::{
+use flare_im_core_protocol_grpc::media::{
     AdminFileId, AdminImagePolicyRequest, AdminImageUploadRequest, AdminUploadId,
 };
 use flare_im_server_runtime::error::{ErrorCode, Result as DomainResult};
@@ -467,7 +467,7 @@ async fn application_validator_is_explicit_narrow_and_app_bound() {
     h.metadata.save_metadata(&app, &metadata).await.unwrap();
     let mut client = MediaServiceClient::new(h.channel.clone());
     let allowed = token(&h.signer, SignedActorType::Service, "app-a", "validator");
-    let request = || flare_grpc_proto::media::ValidateApplicationMediaRequest {
+    let request = || flare_im_core_protocol_grpc::media::ValidateApplicationMediaRequest {
         file_id: "avatar".into(),
         purpose: 1,
     };
@@ -482,7 +482,7 @@ async fn application_validator_is_explicit_narrow_and_app_bound() {
     );
     let resolved = client
         .resolve_application_avatar_media(raw(
-            flare_grpc_proto::media::ResolveApplicationAvatarMediaRequest {
+            flare_im_core_protocol_grpc::media::ResolveApplicationAvatarMediaRequest {
                 file_id: "avatar".into(),
                 expires_in: 99999,
             },

@@ -9,7 +9,7 @@ pub struct WalPendingMessage {
     pub write_proof: Option<String>,
     pub message_id: String,
     pub app_id: String,
-    pub message: flare_proto::common::Message,
+    pub message: flare_im_core_protocol_grpc_types::common::Message,
 }
 
 /// WAL 仓储接口（Rust 2024: 原生异步 trait）
@@ -25,7 +25,13 @@ pub trait WalRepository: Send + Sync {
     fn find_by_message_id<'a>(
         &'a self,
         message_id: &'a str,
-    ) -> Pin<Box<dyn Future<Output = Result<Option<flare_proto::common::Message>>> + Send + 'a>>;
+    ) -> Pin<
+        Box<
+            dyn Future<Output = Result<Option<flare_im_core_protocol_grpc_types::common::Message>>>
+                + Send
+                + 'a,
+        >,
+    >;
 
     /// 列出仍在 WAL 中等待恢复的消息。
     fn list_pending<'a>(

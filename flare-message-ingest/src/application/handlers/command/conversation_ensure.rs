@@ -294,7 +294,7 @@ impl ConversationEnsureService {
 
 /// 辅助函数：从消息构建会话确保请求
 pub fn build_conversation_ensure_request_from_message(
-    message: &flare_proto::common::Message,
+    message: &flare_im_core_protocol_grpc_types::common::Message,
     app_id: &str,
 ) -> ConversationEnsureRequest {
     let mut participants = vec![message.sender_id.clone()];

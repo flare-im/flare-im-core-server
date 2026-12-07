@@ -6,32 +6,34 @@ use std::os::unix::fs::PermissionsExt;
 use std::path::{Path, PathBuf};
 use std::sync::{Arc, Mutex};
 
-use flare_grpc_proto::conversation::conversation_read_service_server::{
+use flare_im_core_protocol_grpc::conversation::conversation_read_service_server::{
     ConversationReadService, ConversationReadServiceServer,
 };
-use flare_grpc_proto::conversation::{
+use flare_im_core_protocol_grpc::conversation::{
     ConversationBootstrapRequest, ConversationBootstrapResponse, GetConversationDetailRequest,
     GetConversationDetailResponse, ListConversationParticipantsRequest,
     ListConversationParticipantsResponse, ListConversationsRequest, ListConversationsResponse,
 };
-use flare_grpc_proto::message::message_send_service_server::{
+use flare_im_core_protocol_grpc::message::message_send_service_server::{
     MessageSendService, MessageSendServiceServer,
 };
-use flare_grpc_proto::message::{
+use flare_im_core_protocol_grpc::message::{
     BatchSendMessageRequest, BatchSendMessageResponse, SendAckRequest, SendAckResponse,
     SendCustomDataRequest, SendCustomDataResponse, SendMessageRequest, SendMessageResponse,
     SendSystemMessageRequest, SendSystemMessageResponse,
 };
-use flare_grpc_proto::storage::storage_reader_service_server::{
+use flare_im_core_protocol_grpc::storage::storage_reader_service_server::{
     StorageReaderService, StorageReaderServiceServer,
 };
-use flare_grpc_proto::storage::*;
+use flare_im_core_protocol_grpc::storage::*;
+use flare_im_core_protocol_grpc_types::common::{
+    ConversationSummary, MessageSource, SendAckDurability,
+};
 use flare_im_server_runtime::auth::SignedActorType;
 use flare_im_server_runtime::grpc::middleware::signed_context::{
     SIGNED_CONTEXT_HEADER, VerifiedContext, verify_signed_context_metadata,
 };
 use flare_im_server_runtime::{SignedContextVerifier, SignedIdentityLayer};
-use flare_proto::common::{ConversationSummary, MessageSource, SendAckDurability};
 use tonic::metadata::KeyRef;
 use tonic::transport::server::TcpIncoming;
 use tonic::{Request, Response, Status};
@@ -209,7 +211,7 @@ impl StorageReaderService for FakeReads {
         assert_eq!(request.after_seq, 6);
         assert_eq!(request.user_id, RECIPIENT);
         Ok(Response::new(QueryMessagesBySeqResponse {
-            messages: vec![flare_proto::common::Message {
+            messages: vec![flare_im_core_protocol_grpc_types::common::Message {
                 server_id: "srv-smoke-grpc-1".into(),
                 conversation_id: request.conversation_id,
                 conversation_seq: 7,

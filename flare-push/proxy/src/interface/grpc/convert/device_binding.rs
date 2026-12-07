@@ -1,11 +1,11 @@
 //! 设备推送绑定：登记、查看、吊销请求的校验与规范化，登记库结果映射回 Status。
 
-use flare_grpc_proto::push::{
-    DevicePushProvider, InspectDevicePushBindingRequest, RegisterDevicePushTokenRequest,
-    RevokeDeviceBindingsRequest,
-};
 use flare_im_core_contracts::domain::push_binding::{
     APNS_ENVIRONMENT_PRODUCTION, APNS_ENVIRONMENT_SANDBOX, PUSH_BINDING_CAPABILITIES,
+};
+use flare_im_core_protocol_grpc::push::{
+    DevicePushProvider, InspectDevicePushBindingRequest, RegisterDevicePushTokenRequest,
+    RevokeDeviceBindingsRequest,
 };
 use tonic::Status;
 
@@ -173,8 +173,9 @@ pub(in crate::interface::grpc) fn binding_attributes(
     match (provider, environment) {
         (_, "") | ("apns", APNS_ENVIRONMENT_SANDBOX | APNS_ENVIRONMENT_PRODUCTION) => {}
         ("jpush", APNS_ENVIRONMENT_SANDBOX | APNS_ENVIRONMENT_PRODUCTION)
-            if flare_proto::client_platform::normalize_device_platform(&req.platform)
-                == Some("ios") => {}
+            if flare_im_core_protocol_grpc_types::client_platform::normalize_device_platform(
+                &req.platform,
+            ) == Some("ios") => {}
         _ => {
             return Err(Status::invalid_argument(
                 "environment must be sandbox or production on an APNs delivery path",

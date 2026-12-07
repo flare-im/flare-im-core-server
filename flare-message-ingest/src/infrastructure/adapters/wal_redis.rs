@@ -170,7 +170,7 @@ impl RedisWalRepository {
     fn decode_wal_message(
         entry: &WalEntrySnapshot,
         message_id: &str,
-    ) -> Result<flare_proto::common::Message> {
+    ) -> Result<flare_im_core_protocol_grpc_types::common::Message> {
         // 解码 base64 编码的 payload
         let payload_bytes = BASE64.decode(&entry.encoded).map_err(|e| {
             flare_im_server_runtime::error::FlareError::system(format!(
@@ -179,12 +179,14 @@ impl RedisWalRepository {
             ))
         })?;
 
-        let message = flare_proto::common::Message::decode(&payload_bytes[..]).map_err(|e| {
-            flare_im_server_runtime::error::FlareError::system(format!(
-                "Failed to decode Message from WAL: {}",
-                e
-            ))
-        })?;
+        let message =
+            flare_im_core_protocol_grpc_types::common::Message::decode(&payload_bytes[..])
+                .map_err(|e| {
+                    flare_im_server_runtime::error::FlareError::system(format!(
+                        "Failed to decode Message from WAL: {}",
+                        e
+                    ))
+                })?;
         tracing::trace!(
             message_id = %message_id,
             sender_id = %message.sender_id,
@@ -196,7 +198,7 @@ impl RedisWalRepository {
     fn decode_wal_entry(
         entry_json: &str,
         message_id: &str,
-    ) -> Result<Option<flare_proto::common::Message>> {
+    ) -> Result<Option<flare_im_core_protocol_grpc_types::common::Message>> {
         let entry = Self::decode_wal_snapshot(entry_json)?;
         let message = Self::decode_wal_message(&entry, message_id)?;
         Ok(Some(message))
@@ -277,8 +279,13 @@ impl WalRepository for RedisWalRepository {
     fn find_by_message_id<'a>(
         &'a self,
         message_id: &'a str,
-    ) -> Pin<Box<dyn Future<Output = Result<Option<flare_proto::common::Message>>> + Send + 'a>>
-    {
+    ) -> Pin<
+        Box<
+            dyn Future<Output = Result<Option<flare_im_core_protocol_grpc_types::common::Message>>>
+                + Send
+                + 'a,
+        >,
+    > {
         let _self = self;
         let _message_id = message_id.to_string();
         Box::pin(async move {
@@ -519,7 +526,7 @@ impl WalRepository for RedisWalRepository {
 mod tests {
     use super::*;
     use flare_im_core_contracts::timeline::TimelineMetadata;
-    use flare_proto::common::Message as ProtoMessage;
+    use flare_im_core_protocol_grpc_types::common::Message as ProtoMessage;
 
     fn repository_with_wal_key(wal_hash_key: Option<String>) -> RedisWalRepository {
         let client = redis::Client::open("redis://127.0.0.1/").unwrap();

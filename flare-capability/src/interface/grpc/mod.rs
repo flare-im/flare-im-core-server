@@ -21,5 +21,5 @@ pub use capability::HookManagementGrpcServer;
 pub use capability_admin::CapabilityAdminGrpcServer;
 pub use client_build_stats::ClientBuildStatsGrpcServer;
 pub use extensions::ExtensionPluginRouter;
-pub use flare_grpc_proto::capability::capability_service_server::CapabilityServiceServer;
+pub use flare_im_core_protocol_grpc::capability::capability_service_server::CapabilityServiceServer;
 pub mod application_tokens;

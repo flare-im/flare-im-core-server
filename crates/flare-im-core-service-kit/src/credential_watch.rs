@@ -2,7 +2,7 @@
 
 use std::{collections::HashMap, sync::Arc, time::Duration};
 
-use flare_grpc_proto::control::{
+use flare_im_core_protocol_grpc::control::{
     CredentialKey, GatewayCredentialSnapshot, GatewayCredentialSnapshotRequest,
     GatewayCredentialVersion, GatewayCredentialWatchRequest,
 };

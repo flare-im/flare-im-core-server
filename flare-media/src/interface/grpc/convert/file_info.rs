@@ -8,7 +8,7 @@ use crate::domain::MediaReference;
 /// 将领域模型转换为 protobuf FileInfo
 pub(in crate::interface::grpc) fn to_proto_file_info(
     metadata: &MediaFileMetadata,
-) -> flare_grpc_proto::media::FileInfo {
+) -> flare_im_core_protocol_grpc::media::FileInfo {
     let bucket = metadata
         .storage_bucket()
         .map(|s| s.to_string())
@@ -18,7 +18,7 @@ pub(in crate::interface::grpc) fn to_proto_file_info(
         .map(|s| s.to_string())
         .unwrap_or_default();
 
-    flare_grpc_proto::media::FileInfo {
+    flare_im_core_protocol_grpc::media::FileInfo {
         file_id: metadata.file_id.clone(),
         file_name: metadata.file_name.clone(),
         mime_type: metadata.mime_type.clone(),
@@ -51,8 +51,8 @@ pub(in crate::interface::grpc) fn to_proto_file_info(
 /// 将领域模型转换为 protobuf MediaReferenceInfo
 pub(in crate::interface::grpc) fn to_proto_reference(
     reference: &MediaReference,
-) -> flare_grpc_proto::media::MediaReferenceInfo {
-    flare_grpc_proto::media::MediaReferenceInfo {
+) -> flare_im_core_protocol_grpc::media::MediaReferenceInfo {
+    flare_im_core_protocol_grpc::media::MediaReferenceInfo {
         reference_id: reference.reference_id.clone(),
         file_id: reference.file_id.clone(),
         namespace: reference.namespace.clone(),

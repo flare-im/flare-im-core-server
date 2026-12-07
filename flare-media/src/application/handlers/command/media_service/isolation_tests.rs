@@ -353,7 +353,7 @@ pub(crate) fn ctx(app: &str, user: &str) -> Context {
 }
 
 struct VisibleAttachmentReader {
-    message: Option<flare_proto::common::Message>,
+    message: Option<flare_im_core_protocol_grpc_types::common::Message>,
     unavailable: bool,
 }
 
@@ -396,7 +396,7 @@ impl crate::domain::ports::MessageAttachmentReader for VisibleAttachmentReader {
         &self,
         context: &Context,
         message_id: &str,
-    ) -> Result<Option<flare_proto::common::Message>> {
+    ) -> Result<Option<flare_im_core_protocol_grpc_types::common::Message>> {
         if self.unavailable {
             return Err(flare_im_server_runtime::flare_err!(
                 ErrorCode::ServiceUnavailable,
@@ -438,19 +438,21 @@ async fn attachment_fixture(f: &Fixture) {
         .expect("owned upload");
 }
 
-fn readable_attachment() -> flare_proto::common::Message {
-    flare_proto::common::Message {
+fn readable_attachment() -> flare_im_core_protocol_grpc_types::common::Message {
+    flare_im_core_protocol_grpc_types::common::Message {
         conversation_id: "chat-attachment".into(),
         conversation_seq: 7,
         sender_id: "alice".into(),
-        status: flare_proto::common::MessageStatus::Persisted as i32,
-        content: Some(flare_proto::common::MessageContent {
-            content: Some(flare_proto::common::message_content::Content::File(
-                flare_proto::common::FileContent {
-                    file_id: "attachment-file".into(),
-                    ..Default::default()
-                },
-            )),
+        status: flare_im_core_protocol_grpc_types::common::MessageStatus::Persisted as i32,
+        content: Some(flare_im_core_protocol_grpc_types::common::MessageContent {
+            content: Some(
+                flare_im_core_protocol_grpc_types::common::message_content::Content::File(
+                    flare_im_core_protocol_grpc_types::common::FileContent {
+                        file_id: "attachment-file".into(),
+                        ..Default::default()
+                    },
+                ),
+            ),
         }),
         ..Default::default()
     }

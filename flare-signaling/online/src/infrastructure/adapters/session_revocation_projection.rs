@@ -2,8 +2,8 @@
 
 use std::time::Duration;
 
-use flare_grpc_proto::auth_revoke::RevokeIdentitySessionsRequest;
-use flare_grpc_proto::control::application_token_projection_service_client::ApplicationTokenProjectionServiceClient;
+use flare_im_core_protocol_grpc::auth_revoke::RevokeIdentitySessionsRequest;
+use flare_im_core_protocol_grpc::control::application_token_projection_service_client::ApplicationTokenProjectionServiceClient;
 use flare_im_server_runtime::error::{ErrorCode, FlareError, Result};
 use flare_im_server_runtime::grpc::middleware::signed_context::SIGNED_CONTEXT_HEADER;
 use tonic::{Request, Status, transport::Channel};

@@ -1,5 +1,5 @@
-use flare_grpc_proto::capability::*;
-use flare_grpc_proto::flare::gateway::v1::JsonValue;
+use flare_im_core_protocol_grpc::capability::*;
+use flare_im_core_protocol_grpc::flare::gateway::v1::JsonValue;
 
 use crate::domain::aggregate::JsonDocument;
 use crate::domain::aggregate::plugin::{

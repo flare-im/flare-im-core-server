@@ -1,7 +1,7 @@
 use std::collections::HashSet;
 
 use flare_im_core_contracts::Ctx;
-use flare_proto::common::Message;
+use flare_im_core_protocol_grpc_types::common::Message;
 
 /// 扩展路由规则：按应用、消息类型控制 Hook 是否执行。
 #[derive(Clone, Debug, Default)]
@@ -45,8 +45,8 @@ mod tests {
 
     use super::ExtensionRouting;
     use flare_im_core_contracts::Ctx;
+    use flare_im_core_protocol_grpc_types::common::Message;
     use flare_im_server_runtime::Context;
-    use flare_proto::common::Message;
 
     fn test_ctx(app_id: &str) -> Ctx {
         Arc::new(

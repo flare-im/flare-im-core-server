@@ -6,11 +6,11 @@
 use std::sync::Arc;
 use std::time::Instant;
 
+use flare_im_core_protocol_grpc_types::common::Event;
+use flare_im_core_protocol_grpc_types::common::event::Payload as EventPayload;
 use flare_im_server_runtime::context::{ActorType, Context, ContextExt};
 use flare_im_server_runtime::error::{ErrorCode, Result, map_infra_error};
 use flare_im_server_runtime::flare_err;
-use flare_proto::common::Event;
-use flare_proto::common::event::Payload as EventPayload;
 use tracing::instrument;
 
 use crate::application::commands::{EventRouteResult, build_route_metadata};

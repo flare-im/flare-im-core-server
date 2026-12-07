@@ -1225,7 +1225,7 @@ impl crate::domain::ports::presence::PresencePublisher for RedisPresencePublishe
         });
         let user_id = event.user_id.clone();
         let payload = prost::Message::encode_to_vec(
-            &flare_grpc_proto::signaling::online::PresenceEvent::from(event),
+            &flare_im_core_protocol_grpc::signaling::online::PresenceEvent::from(event),
         );
         let _: () = conn
             .publish(format!("presence_events:{app_id}"), payload)
@@ -1257,7 +1257,7 @@ impl crate::domain::ports::presence::PresencePublisher for RedisPresencePublishe
     ) -> Result<()> {
         let mut conn = self.connection().await?;
         let payload = prost::Message::encode_to_vec(
-            &flare_grpc_proto::signaling::online::UserPresenceEvent::from(event),
+            &flare_im_core_protocol_grpc::signaling::online::UserPresenceEvent::from(event),
         );
         let _: () = conn
             .publish(format!("user_presence_events:{app_id}"), payload)

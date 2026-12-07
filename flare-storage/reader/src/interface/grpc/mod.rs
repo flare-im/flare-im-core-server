@@ -5,8 +5,8 @@ mod storage_reader_handler;
 
 pub use storage_reader_handler::StorageReaderGrpcHandler;
 
-use flare_grpc_proto::storage::storage_message_lookup_service_server::StorageMessageLookupServiceServer;
-use flare_grpc_proto::storage::storage_reader_service_server::StorageReaderServiceServer;
+use flare_im_core_protocol_grpc::storage::storage_message_lookup_service_server::StorageMessageLookupServiceServer;
+use flare_im_core_protocol_grpc::storage::storage_reader_service_server::StorageReaderServiceServer;
 use flare_im_server_runtime::{SignedIdentityLayer, SignedIdentityService};
 use tonic::server::NamedService;
 

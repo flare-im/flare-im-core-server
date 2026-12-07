@@ -1,11 +1,11 @@
 use base64::Engine;
 use flare_im_core_contracts::Ctx;
 use flare_im_core_contracts::app::normalize_app_id;
-use flare_im_server_runtime::error::Result;
-use flare_proto::common::{
+use flare_im_core_protocol_grpc_types::common::{
     ContentVisibility, MessageContent, MessageRetentionLifecycle, MessageRetentionPolicy,
     MessageRetentionState, RetentionMode,
 };
+use flare_im_server_runtime::error::Result;
 use prost::Message as ProstMessage;
 use serde_json::to_value;
 use sqlx::{Pool, Postgres, Row};
@@ -271,8 +271,8 @@ impl PostgresMessageStore {
 
 fn offline_push_info_from_json(
     v: &serde_json::Value,
-) -> Option<flare_proto::common::OfflinePushInfo> {
-    use flare_proto::common::OfflinePushInfo;
+) -> Option<flare_im_core_protocol_grpc_types::common::OfflinePushInfo> {
+    use flare_im_core_protocol_grpc_types::common::OfflinePushInfo;
     let o = v.as_object()?;
     Some(OfflinePushInfo {
         title: o

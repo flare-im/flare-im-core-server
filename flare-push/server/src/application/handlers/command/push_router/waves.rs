@@ -16,7 +16,7 @@
 use flare_im_core_contracts::domain::push_task::{AlertClass, PushTaskPayloadKind};
 use std::time::Duration;
 
-use flare_proto::common::Message;
+use flare_im_core_protocol_grpc_types::common::Message;
 
 use super::alerting::GatedRecipient;
 use super::trace::{PATH_SUBSCRIBER, PATH_WAVE, RouteTrace, TaskTrace};
@@ -111,7 +111,9 @@ fn alerting_message(request: &EventPushRequest) -> Option<&Message> {
         .iter()
         .filter(|event| class_alerts(event_alert_class(event)))
         .find_map(|event| match &event.payload {
-            Some(flare_proto::common::event::Payload::Message(message)) => Some(message),
+            Some(flare_im_core_protocol_grpc_types::common::event::Payload::Message(message)) => {
+                Some(message)
+            }
             _ => None,
         })
 }

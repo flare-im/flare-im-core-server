@@ -408,10 +408,10 @@ fn load_rpc_verifiers(
     Ok((control_verifier, identity_verifier))
 }
 
-use flare_grpc_proto::signaling::online::online_admin_service_server::OnlineAdminService;
-use flare_grpc_proto::signaling::online::online_service_server::OnlineService;
-use flare_grpc_proto::signaling::online::*;
-use flare_grpc_proto::signaling::online::online_user_service_server::OnlineUserService;
+use flare_im_core_protocol_grpc::signaling::online::online_admin_service_server::OnlineAdminService;
+use flare_im_core_protocol_grpc::signaling::online::online_service_server::OnlineService;
+use flare_im_core_protocol_grpc::signaling::online::online_user_service_server::OnlineUserService;
+use flare_im_core_protocol_grpc::signaling::online::*;
 use tokio_stream::wrappers::ReceiverStream;
 use tonic::{Request, Response, Status};
 
@@ -553,13 +553,16 @@ impl OnlineAdminService for WiredOnlineHandler {
 }
 
 #[tonic::async_trait]
-impl flare_grpc_proto::auth_revoke::auth_revocation_service_server::AuthRevocationService
+impl flare_im_core_protocol_grpc::auth_revoke::auth_revocation_service_server::AuthRevocationService
     for WiredOnlineHandler
 {
     async fn revoke_identity_sessions(
         &self,
-        request: Request<flare_grpc_proto::auth_revoke::RevokeIdentitySessionsRequest>,
-    ) -> std::result::Result<Response<flare_grpc_proto::auth_revoke::RevokeIdentitySessionsResponse>, Status> {
+        request: Request<flare_im_core_protocol_grpc::auth_revoke::RevokeIdentitySessionsRequest>,
+    ) -> std::result::Result<
+        Response<flare_im_core_protocol_grpc::auth_revoke::RevokeIdentitySessionsResponse>,
+        Status,
+    > {
         self.handle_revoke_identity_sessions(request).await
     }
 }

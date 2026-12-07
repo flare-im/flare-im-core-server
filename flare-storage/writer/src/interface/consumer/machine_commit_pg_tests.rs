@@ -6,6 +6,9 @@ use ed25519_dalek::{
     SigningKey,
     pkcs8::{EncodePrivateKey, EncodePublicKey},
 };
+use flare_im_core_protocol_grpc_types::common::{
+    MessageContent, SystemContent, message_content::Content,
+};
 use flare_im_core_service_kit::audit_effects::write_proof::{HEADER, ProofSigner, ProofVerifier};
 use flare_im_core_service_kit::platform_send::{PLATFORM_API_KID, SYSTEM_MESSAGE_SCOPE};
 use flare_im_server_runtime::context::Context;
@@ -13,7 +16,6 @@ use flare_im_server_runtime::mq::consumer::{ContentType, MessageContext};
 use flare_im_server_runtime::{
     SignedActorType, SignedContextIdentity, SignedContextSigner, SignedContextVerifier,
 };
-use flare_proto::common::{MessageContent, SystemContent, message_content::Content};
 use prost::Message as _;
 use sqlx::{PgPool, postgres::PgConnectOptions};
 use std::str::FromStr;
@@ -71,8 +73,8 @@ fn keys() -> (ProofSigner, ProofVerifier, Ctx) {
         ctx,
     )
 }
-fn message(id: &str) -> flare_proto::common::Message {
-    flare_proto::common::Message {
+fn message(id: &str) -> flare_im_core_protocol_grpc_types::common::Message {
+    flare_im_core_protocol_grpc_types::common::Message {
         server_id: id.into(),
         conversation_id: "group:group-a".into(),
         client_msg_id: format!("cli-{id}"),
@@ -92,7 +94,7 @@ fn message(id: &str) -> flare_proto::common::Message {
         ..Default::default()
     }
 }
-fn queued(message: &flare_proto::common::Message, token: &str) -> Message {
+fn queued(message: &flare_im_core_protocol_grpc_types::common::Message, token: &str) -> Message {
     let headers = std::collections::HashMap::from([
         ("x-app-id".into(), "app-a".into()),
         (HEADER.into(), token.into()),

@@ -3,10 +3,10 @@
 //! 规则 crate 不依赖协议（要单独编进 wasm），两边的对应关系只在这里写一次。
 
 use flare_im_core_contracts::domain::push_task::{AlertClass, NotificationPreview};
+use flare_im_core_protocol_grpc_types::common::ConversationType;
 use flare_im_notify_rules::{
     AlertClass as RulesAlertClass, ConversationKind, Decision, MinuteOfWeek, PreviewMode,
 };
-use flare_proto::common::ConversationType;
 use jiff::{Timestamp, tz::TimeZoneDatabase};
 
 /// 协议的提示等级换成规则的等级。未指定按不提示处理：路由在这之前已经挡掉了不提示的载荷。

@@ -1,5 +1,6 @@
 [package]
 name = "flare-storage-writer"
+publish = false
 license.workspace = true
 version.workspace = true
 edition.workspace = true
@@ -17,8 +18,8 @@ anyhow = { workspace = true }
 async-trait = { workspace = true }
 flare-im-server-runtime = { workspace = true, features = ["nats", "kafka"] }
 flare-im-server-runtime-lifecycle = { workspace = true }
-flare-proto = { workspace = true }
-flare-grpc-proto = { workspace = true }
+flare-im-core-protocol-grpc-types = { workspace = true }
+flare-im-core-protocol-grpc = { workspace = true }
 flare-im-core-contracts = { workspace = true }
 flare-im-core-service-kit = { workspace = true }
 flare-im-core-usage = { workspace = true }

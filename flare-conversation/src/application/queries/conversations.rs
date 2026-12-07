@@ -71,7 +71,7 @@ pub const MAX_RECENT_UNREAD_CONVERSATIONS: usize = 20;
 /// 会话引导的结果：摘要、按需的最近消息、游标、本人在线设备与会话策略。
 pub struct ConversationBootstrapOutput {
     pub summaries: Vec<crate::domain::ConversationSummary>,
-    pub recent_messages: Vec<flare_proto::common::Message>,
+    pub recent_messages: Vec<flare_im_core_protocol_grpc_types::common::Message>,
     pub cursor_map: std::collections::HashMap<String, i64>,
     pub devices: Vec<crate::domain::DevicePresence>,
     pub policy: crate::domain::ConversationPolicy,

@@ -18,11 +18,11 @@ use std::collections::BTreeSet;
 use flare_im_core_contracts::domain::push_policy::{
     conversation_collapse_key, device_digest_collapse_key,
 };
+use flare_im_core_protocol_grpc_types::common::{Message, event};
 use flare_im_notify_rules::{
     ConversationPrefs, DecideInput, Decision, DigestAlert, DueAction, SlotAction, Tier, UserPrefs,
     decide,
 };
-use flare_proto::common::{Message, event};
 
 use super::trace::{TaskTrace, alert_trace_key};
 use super::*;

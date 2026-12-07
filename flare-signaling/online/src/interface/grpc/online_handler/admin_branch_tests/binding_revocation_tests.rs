@@ -204,7 +204,7 @@ pub(super) async fn kick_rpcs_revoke_the_bindings_of_a_named_device_that_is_not_
 /// 签名应用下的全部设备。应用取自已验证的上下文，登记时刻的上限是请求的截止时刻。
 #[tokio::test]
 pub(super) async fn identity_revocation_rpc_revokes_push_bindings_within_the_signed_app() {
-    use flare_grpc_proto::auth_revoke::RevokeIdentitySessionsRequest;
+    use flare_im_core_protocol_grpc::auth_revoke::RevokeIdentitySessionsRequest;
 
     let revocations = Arc::new(RecordedRevocations::default());
     let online = revoking_handler(seeded(), &revocations);

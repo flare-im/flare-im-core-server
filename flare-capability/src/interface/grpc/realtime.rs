@@ -8,11 +8,11 @@
 
 use std::sync::Arc;
 
-use flare_grpc_proto::capability::realtime_service_server::RealtimeService;
-use flare_grpc_proto::capability::{
+use flare_im_core_contracts::app::normalize_app_id;
+use flare_im_core_protocol_grpc::capability::realtime_service_server::RealtimeService;
+use flare_im_core_protocol_grpc::capability::{
     DeliverRealtimeRequest, DeliverRealtimeResponse, deliver_realtime_request::Audience,
 };
-use flare_im_core_contracts::app::normalize_app_id;
 use flare_im_core_service_kit::trusted_integration::TrustedIntegrationPrincipals;
 use flare_im_server_runtime::auth::{SignedActorType, SignedContextVerifier};
 use flare_im_server_runtime::grpc::middleware::signed_context::{
@@ -186,7 +186,7 @@ mod tests {
     };
     use ed25519_dalek::SigningKey;
     use ed25519_dalek::pkcs8::{EncodePrivateKey, EncodePublicKey};
-    use flare_grpc_proto::capability::RealtimeUsers;
+    use flare_im_core_protocol_grpc::capability::RealtimeUsers;
     use flare_im_server_runtime::{SignedContextIdentity, SignedContextSigner};
     use std::sync::Mutex;
 

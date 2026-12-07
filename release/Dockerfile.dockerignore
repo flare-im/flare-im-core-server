@@ -74,8 +74,8 @@ certs
 **/.cursor
 
 # ── 本镜像用不到的仓（整仓排除）──
-# 服务端只需要 flare-proto / flare-grpc-proto / flare-im-transport / flare-im-server-runtime、
-# flare-plugin 里的 flare-im-plugin-host（发布版 flare-capability 由
+# 服务端只需要 flare-im-core-protocol-grpc-types / flare-im-core-protocol-grpc / flare-im-transport / flare-im-server-runtime、
+# flare-plugin 里的 flare-im-plugin-runtime（发布版 flare-capability 由
 # flare-capability/with-plugin-host 链接它）与本仓自身。
 # 下面这些是客户端 SDK、UI kit、官网、IM 业务——一个字节都用不上，合计约 10GB。
 flare-im-website

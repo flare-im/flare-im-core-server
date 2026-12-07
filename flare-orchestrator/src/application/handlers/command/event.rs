@@ -16,8 +16,8 @@ use std::sync::Arc;
 use flare_im_core_contracts::Ctx;
 use flare_im_core_contracts::app::normalize_optional_app_id;
 use flare_im_core_message_pipeline::{MqPushRepository, PushRepository};
+use flare_im_core_protocol_grpc_types::common::Event;
 use flare_im_core_seq::SequenceAllocator;
-use flare_proto::common::Event;
 use tracing::instrument;
 
 use crate::application::handlers::command::{EventAdmission, EventDomainService};
@@ -283,8 +283,10 @@ mod read_ack_admission_tests {
     use flare_im_core_contracts::Ctx;
     use flare_im_core_message_pipeline::ConversationType;
     use flare_im_core_message_pipeline::RecipientRepository;
+    use flare_im_core_protocol_grpc_types::common::{
+        Event, EventType, Message, ReadReceiptEvent, event::Payload,
+    };
     use flare_im_server_runtime::error::{FlareError, Result};
-    use flare_proto::common::{Event, EventType, Message, ReadReceiptEvent, event::Payload};
     use std::collections::HashMap;
     use std::future::Future;
     use std::pin::Pin;
@@ -730,11 +732,13 @@ mod read_ack_admission_tests {
         }
         let mut custom = read_ack_event("reader", 3420);
         custom.r#type = EventType::EventCustom as i32;
-        custom.payload = Some(Payload::Custom(flare_proto::common::CustomEvent {
-            namespace: "biz".into(),
-            name: "nudge".into(),
-            ..Default::default()
-        }));
+        custom.payload = Some(Payload::Custom(
+            flare_im_core_protocol_grpc_types::common::CustomEvent {
+                namespace: "biz".into(),
+                name: "nudge".into(),
+                ..Default::default()
+            },
+        ));
 
         for event in [per_message.clone(), per_message, custom.clone(), custom] {
             let event = Event {
@@ -761,13 +765,15 @@ mod read_ack_admission_tests {
             conversation_id: SINGLE_CHAT.into(),
             sender_id: "reader".into(),
             created_at: chrono::Utc::now().timestamp_millis() - 1_000,
-            content: Some(flare_proto::common::MessageContent {
-                content: Some(flare_proto::common::message_content::Content::Text(
-                    flare_proto::common::TextContent {
-                        text: "hi".into(),
-                        mentions: vec![],
-                    },
-                )),
+            content: Some(flare_im_core_protocol_grpc_types::common::MessageContent {
+                content: Some(
+                    flare_im_core_protocol_grpc_types::common::message_content::Content::Text(
+                        flare_im_core_protocol_grpc_types::common::TextContent {
+                            text: "hi".into(),
+                            mentions: vec![],
+                        },
+                    ),
+                ),
             }),
             ..Default::default()
         };
@@ -776,23 +782,25 @@ mod read_ack_admission_tests {
             conversation_id: SINGLE_CHAT.to_string(),
             r#type: EventType::EventMessageRecall as i32,
             event_id: uuid::Uuid::new_v4().to_string(),
-            payload: Some(Payload::Recall(flare_proto::common::MessageRecallEvent {
-                server_msg_id: "m-reader".into(),
-                time_limit_seconds: Some(i32::MAX),
-                allow_admin_recall: Some(true),
-                ..Default::default()
-            })),
+            payload: Some(Payload::Recall(
+                flare_im_core_protocol_grpc_types::common::MessageRecallEvent {
+                    server_msg_id: "m-reader".into(),
+                    time_limit_seconds: Some(i32::MAX),
+                    allow_admin_recall: Some(true),
+                    ..Default::default()
+                },
+            )),
             ..Default::default()
         };
         let edit = Event {
             conversation_id: SINGLE_CHAT.to_string(),
             r#type: EventType::EventMessageEdit as i32,
             event_id: uuid::Uuid::new_v4().to_string(),
-            payload: Some(Payload::Edit(flare_proto::common::MessageEditEvent {
+            payload: Some(Payload::Edit(flare_im_core_protocol_grpc_types::common::MessageEditEvent {
                 server_msg_id: "m-reader".into(),
-                new_content: Some(flare_proto::common::MessageContent {
-                    content: Some(flare_proto::common::message_content::Content::Text(
-                        flare_proto::common::TextContent {
+                new_content: Some(flare_im_core_protocol_grpc_types::common::MessageContent {
+                    content: Some(flare_im_core_protocol_grpc_types::common::message_content::Content::Text(
+                        flare_im_core_protocol_grpc_types::common::TextContent {
                             text: "forged".into(),
                             mentions: vec![],
                         },
@@ -850,20 +858,24 @@ mod read_ack_admission_tests {
             conversation_id: SINGLE_CHAT.to_string(),
             r#type: EventType::EventReaction as i32,
             event_id: uuid::Uuid::new_v4().to_string(),
-            payload: Some(Payload::Reaction(flare_proto::common::ReactionEvent {
-                server_msg_id: "m-here".into(),
-                emoji: "+1".into(),
-                ..Default::default()
-            })),
+            payload: Some(Payload::Reaction(
+                flare_im_core_protocol_grpc_types::common::ReactionEvent {
+                    server_msg_id: "m-here".into(),
+                    emoji: "+1".into(),
+                    ..Default::default()
+                },
+            )),
             ..Default::default()
         };
         let pin = Event {
             r#type: EventType::EventPin as i32,
             event_id: uuid::Uuid::new_v4().to_string(),
-            payload: Some(Payload::Pin(flare_proto::common::PinEvent {
-                server_msg_id: "m-here".into(),
-                ..Default::default()
-            })),
+            payload: Some(Payload::Pin(
+                flare_im_core_protocol_grpc_types::common::PinEvent {
+                    server_msg_id: "m-here".into(),
+                    ..Default::default()
+                },
+            )),
             ..reaction.clone()
         };
         for forged in [reaction.clone(), pin, read_ack_event("", 3420)] {
@@ -938,11 +950,13 @@ mod read_ack_admission_tests {
             conversation_id: SINGLE_CHAT.to_string(),
             r#type: EventType::EventReaction as i32,
             event_id: uuid::Uuid::new_v4().to_string(),
-            payload: Some(Payload::Reaction(flare_proto::common::ReactionEvent {
-                server_msg_id: "m-here".into(),
-                emoji: "+1".into(),
-                ..Default::default()
-            })),
+            payload: Some(Payload::Reaction(
+                flare_im_core_protocol_grpc_types::common::ReactionEvent {
+                    server_msg_id: "m-here".into(),
+                    emoji: "+1".into(),
+                    ..Default::default()
+                },
+            )),
             ..Default::default()
         };
         for event in [read_ack_event("hider", 3420), reaction()] {
@@ -970,7 +984,7 @@ mod read_ack_admission_tests {
             created_at: 1,
             event_id: uuid::Uuid::new_v4().to_string(),
             payload: Some(Payload::PluginState(
-                flare_proto::common::PluginStateEvent {
+                flare_im_core_protocol_grpc_types::common::PluginStateEvent {
                     server_msg_id: "m-1".into(),
                     plugin_id: "example.poll".into(),
                     entity: "poll-1".into(),
@@ -1056,14 +1070,16 @@ mod read_ack_admission_tests {
             MessageOperationCommand, app_from_ctx, operator_id_from_ctx,
         };
         use crate::application::handlers::command::MessageActionHandler;
-        use flare_proto::message_content_ext::MessageContentExt;
-        let text = |text: &str| flare_proto::common::MessageContent {
-            content: Some(flare_proto::common::message_content::Content::Text(
-                flare_proto::common::TextContent {
-                    text: text.into(),
-                    mentions: vec![],
-                },
-            )),
+        use flare_im_core_protocol_grpc_types::message_content_ext::MessageContentExt;
+        let text = |text: &str| flare_im_core_protocol_grpc_types::common::MessageContent {
+            content: Some(
+                flare_im_core_protocol_grpc_types::common::message_content::Content::Text(
+                    flare_im_core_protocol_grpc_types::common::TextContent {
+                        text: text.into(),
+                        mentions: vec![],
+                    },
+                ),
+            ),
         };
         let sent = Message {
             server_id: "m-reader".into(),

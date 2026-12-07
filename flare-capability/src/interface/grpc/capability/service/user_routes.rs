@@ -1,6 +1,6 @@
 use super::*;
 
-use flare_grpc_proto::{
+use flare_im_core_protocol_grpc::{
     capability::{
         CapabilityDescriptor, DispatchUserCapabilityRequest, DispatchUserCapabilityResponse,
         ListCapabilitiesRequest, ListCapabilitiesResponse,

@@ -12,8 +12,8 @@ use std::collections::HashMap;
 use std::sync::Mutex;
 use std::time::{SystemTime, UNIX_EPOCH};
 
+use flare_im_core_protocol_grpc_types::common::Message;
 use flare_im_server_runtime::error::{ErrorBuilder, ErrorCode, Result};
-use flare_proto::common::Message;
 
 const DEFAULT_WINDOW_MS: u64 = 1000;
 const DEFAULT_MAX_TRACKED_KEYS: usize = 200_000;

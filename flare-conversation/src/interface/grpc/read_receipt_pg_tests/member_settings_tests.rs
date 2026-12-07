@@ -156,8 +156,8 @@ pub(super) async fn lifecycle_archive_converges_through_incremental_bootstrap_an
 #[tokio::test]
 #[ignore = "requires FLARE_CORE_CONVERSATION_TEST_DATABASE_URL pointing at a disposable PostgreSQL"]
 pub(super) async fn member_rows_carry_personal_settings_only_for_their_owner() {
-    use flare_grpc_proto::conversation::conversation_manage_service_server::ConversationManageService;
-    use flare_grpc_proto::conversation::conversation_read_service_server::ConversationReadService;
+    use flare_im_core_protocol_grpc::conversation::conversation_manage_service_server::ConversationManageService;
+    use flare_im_core_protocol_grpc::conversation::conversation_read_service_server::ConversationReadService;
     let url = std::env::var(ENV_DATABASE_URL)
         .unwrap_or_else(|_| panic!("set {ENV_DATABASE_URL} to a disposable PostgreSQL instance"));
     let (admin, pool, schema) = isolated_schema(&url).await;
@@ -191,7 +191,10 @@ pub(super) async fn member_rows_carry_personal_settings_only_for_their_owner() {
         .unwrap();
     let handler = handler(repo.clone());
     type Row = (String, bool, bool, bool);
-    let rows = |participants: Vec<flare_proto::common::ConversationParticipant>| -> Vec<Row> {
+    let rows = |participants: Vec<
+        flare_im_core_protocol_grpc_types::common::ConversationParticipant,
+    >|
+     -> Vec<Row> {
         let mut rows: Vec<Row> = participants
             .into_iter()
             .map(|p| (p.user_id, p.muted, p.pinned, p.mention_only))
@@ -211,7 +214,7 @@ pub(super) async fn member_rows_carry_personal_settings_only_for_their_owner() {
                 ext.insert("members".into(), "1".into());
             }
             let mut request = tonic::Request::new(
-                flare_grpc_proto::conversation::ListConversationParticipantsRequest {
+                flare_im_core_protocol_grpc::conversation::ListConversationParticipantsRequest {
                     conversation_id: group,
                     limit: 50,
                     ext,
@@ -267,7 +270,7 @@ pub(super) async fn member_rows_carry_personal_settings_only_for_their_owner() {
         let group = group.clone();
         async move {
             let mut request = tonic::Request::new(
-                flare_grpc_proto::conversation::ListConversationParticipantsRequest {
+                flare_im_core_protocol_grpc::conversation::ListConversationParticipantsRequest {
                     conversation_id: group,
                     ext: [("member_ids".to_string(), "alice,bob".to_string())].into(),
                     ..Default::default()
@@ -367,15 +370,18 @@ pub(super) async fn member_rows_carry_personal_settings_only_for_their_owner() {
     );
 
     // The member management answer, to the member who added Dave.
-    let mut request =
-        tonic::Request::new(flare_grpc_proto::conversation::ManageParticipantsRequest {
+    let mut request = tonic::Request::new(
+        flare_im_core_protocol_grpc::conversation::ManageParticipantsRequest {
             conversation_id: group.clone(),
-            to_add: vec![flare_proto::common::ConversationParticipant {
-                user_id: "dave".into(),
-                ..Default::default()
-            }],
+            to_add: vec![
+                flare_im_core_protocol_grpc_types::common::ConversationParticipant {
+                    user_id: "dave".into(),
+                    ..Default::default()
+                },
+            ],
             ..Default::default()
-        });
+        },
+    );
     flare_im_server_runtime::client::set_context_metadata(&mut request, &user("carol"));
     let answer = handler
         .manage_participants(request)

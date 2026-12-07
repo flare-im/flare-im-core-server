@@ -490,14 +490,18 @@ mod static_route_tests {
     struct Echo;
 
     #[tonic::async_trait]
-    impl flare_grpc_proto::capability::hook_plugin_service_server::HookPluginService for Echo {
+    impl flare_im_core_protocol_grpc::capability::hook_plugin_service_server::HookPluginService
+        for Echo
+    {
         async fn call(
             &self,
-            request: tonic::Request<flare_grpc_proto::capability::GenericRequest>,
-        ) -> Result<tonic::Response<flare_grpc_proto::capability::GenericResponse>, tonic::Status>
-        {
+            request: tonic::Request<flare_im_core_protocol_grpc::capability::GenericRequest>,
+        ) -> Result<
+            tonic::Response<flare_im_core_protocol_grpc::capability::GenericResponse>,
+            tonic::Status,
+        > {
             Ok(tonic::Response::new(
-                flare_grpc_proto::capability::GenericResponse {
+                flare_im_core_protocol_grpc::capability::GenericResponse {
                     ok: true,
                     request_id: request.into_inner().request_id,
                     ..Default::default()
@@ -518,9 +522,9 @@ mod static_route_tests {
     /// 经那条通道的调用都在发出前失败（`Service was not ready`，不带传输层 source，从来不被丢弃）。
     #[test]
     fn a_channel_cached_on_a_finished_runtime_is_rebuilt() {
-        use flare_grpc_proto::capability::GenericRequest;
-        use flare_grpc_proto::capability::hook_plugin_service_client::HookPluginServiceClient;
-        use flare_grpc_proto::capability::hook_plugin_service_server::HookPluginServiceServer;
+        use flare_im_core_protocol_grpc::capability::GenericRequest;
+        use flare_im_core_protocol_grpc::capability::hook_plugin_service_client::HookPluginServiceClient;
+        use flare_im_core_protocol_grpc::capability::hook_plugin_service_server::HookPluginServiceServer;
 
         let listener = std::net::TcpListener::bind("127.0.0.1:0").unwrap();
         let authority = format!("http://{}", listener.local_addr().unwrap());
@@ -562,9 +566,9 @@ mod static_route_tests {
     /// second failure within the interval does not rebuild again.
     #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
     async fn a_dead_channel_is_replaced_after_a_cancelled_call() {
-        use flare_grpc_proto::capability::GenericRequest;
-        use flare_grpc_proto::capability::hook_plugin_service_client::HookPluginServiceClient;
-        use flare_grpc_proto::capability::hook_plugin_service_server::HookPluginServiceServer;
+        use flare_im_core_protocol_grpc::capability::GenericRequest;
+        use flare_im_core_protocol_grpc::capability::hook_plugin_service_client::HookPluginServiceClient;
+        use flare_im_core_protocol_grpc::capability::hook_plugin_service_server::HookPluginServiceServer;
 
         let dead = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
         let address = dead.local_addr().unwrap();

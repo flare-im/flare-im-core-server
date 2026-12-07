@@ -253,8 +253,8 @@ impl DownstreamGrpcResolver {
 #[cfg(test)]
 mod static_policy_tests {
     use super::*;
-    use flare_grpc_proto::conversation::ListConversationsRequest;
-    use flare_grpc_proto::conversation::conversation_read_service_client::ConversationReadServiceClient;
+    use flare_im_core_protocol_grpc::conversation::ListConversationsRequest;
+    use flare_im_core_protocol_grpc::conversation::conversation_read_service_client::ConversationReadServiceClient;
     use std::net::SocketAddr;
     use std::time::{Duration, Instant};
     use tokio::net::{TcpSocket, TcpStream};

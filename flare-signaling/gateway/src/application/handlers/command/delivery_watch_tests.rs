@@ -2,8 +2,8 @@ use super::testing::{WatchFixture, detached, device, fixture};
 use super::*;
 use crate::domain::aggregate::Attention;
 use flare_im_core_contracts::domain::device_handoff::{DeviceHandoff, DeviceHandoffCause};
-use flare_proto::common::message_content::Content;
-use flare_proto::common::{EventType, MessageContent, NotificationContent};
+use flare_im_core_protocol_grpc_types::common::message_content::Content;
+use flare_im_core_protocol_grpc_types::common::{EventType, MessageContent, NotificationContent};
 
 const PARKING: DeviceLinkState = DeviceLinkState {
     app_state: AppState::Parking,

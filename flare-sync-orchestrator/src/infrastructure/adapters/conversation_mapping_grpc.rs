@@ -1,6 +1,6 @@
 //! 会话服务 wire 记录 → 同步编排的会话视图（出站调用的回包在这里转换，coding §1.1 M1）。
 
-use flare_proto::common::{
+use flare_im_core_protocol_grpc_types::common::{
     ConversationParticipant, ConversationSummary, ConversationUserSettings as WireUserSettings,
 };
 
