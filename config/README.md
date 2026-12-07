@@ -1,7 +1,7 @@
 # Flare IM Core Configuration
 
 This directory is the one typed configuration tree every Core service binary loads
-(design: `docs/design/server-config-loading.md` in the workspace). The services still run as
+(design: `flare-im-engineering/designs/server-configuration.md` in the workspace). The services still run as
 separate processes; each one reads the whole tree, checks it, and deserializes its own section.
 
 ## Shape

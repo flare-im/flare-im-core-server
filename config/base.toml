@@ -1,4 +1,4 @@
-# Flare IM Core 基础配置（六段形状，设计 docs/design/server-config-loading.md）
+# Flare IM Core 基础配置（六段形状，设计 flare-im-engineering/designs/server-configuration.md）
 #
 # 读取顺序：本文件 → services/*.toml → environments/<env>.toml → overrides/*.toml（不提交）
 # → 环境变量 FLARE_CORE__<PATH> → 命令行 --set。表深合并，数组整体替换。

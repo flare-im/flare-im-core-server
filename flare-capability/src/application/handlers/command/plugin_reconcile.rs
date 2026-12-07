@@ -1,4 +1,4 @@
-//! Runtime convergence (`docs/design/plugin-lifecycle-and-feature-publishing.md` 6.5): compares the
+//! Runtime convergence (`flare-im-engineering/designs/plugin-platform.md`): compares the
 //! desired and the acknowledged state of every binding and delivers the difference to its plugin
 //! process, under Core's own ticket.
 //!

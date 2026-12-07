@@ -1,4 +1,4 @@
-//! `services.conversation`：会话服务的私有段与加载（设计 `docs/design/server-config-loading.md` §3.3）。
+//! `services.conversation`：会话服务的私有段与加载（设计 `flare-im-engineering/designs/server-configuration.md`）。
 
 use std::collections::HashMap;
 use std::net::SocketAddr;

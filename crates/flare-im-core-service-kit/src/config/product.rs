@@ -1,4 +1,4 @@
-//! Core 的服务目录与 `product` 段（设计 `docs/design/server-config-loading.md` §2.1、§3.3）。
+//! Core 的服务目录与 `product` 段（设计 `flare-im-engineering/designs/server-configuration.md`）。
 //!
 //! 运行时段与资源类型在 `flare-im-server-runtime-config`；这里只放 Core 产品自己的东西：
 //! 服务目录 [`PRODUCT`]、`product.mq`（JetStream / Kafka 拓扑）以及把资源规格解析成连接参数的小工具。

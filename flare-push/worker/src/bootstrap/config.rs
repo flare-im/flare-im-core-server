@@ -1,4 +1,4 @@
-//! Push Worker 配置：私有段 `services.push_worker`（设计 docs/design/server-config-loading.md §2–§3）。
+//! Push Worker 配置：私有段 `services.push_worker`（设计 flare-im-engineering/designs/server-configuration.md）。
 
 use std::collections::HashMap;
 use std::path::PathBuf;

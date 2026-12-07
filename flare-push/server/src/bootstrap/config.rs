@@ -1,4 +1,4 @@
-//! Push Server 配置：私有段 `services.push_server`（设计 docs/design/server-config-loading.md §2–§3）。
+//! Push Server 配置：私有段 `services.push_server`（设计 flare-im-engineering/designs/server-configuration.md）。
 //!
 //! 防打扰闸门的配置在 `[services.push_server.notify]`，按应用的覆盖在它下面：
 //!

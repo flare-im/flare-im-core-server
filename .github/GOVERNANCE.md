@@ -34,15 +34,13 @@ Flare IM 目前由核心团队维护，**尚未形成多方治理结构**。这�
 
 ### 版本对齐（目标，尚未达成）
 
-契约层（`flare-proto` / `flare-grpc-proto`）独立演进；实现层
+契约层（`flare-im-core-protocol` / `flare-im-core-protocol-grpc`）独立演进；实现层
 （`flare-im-transport` / `flare-im-server-runtime` / `flare-im-core-server` / `flare-im-core-engine` /
 `flare-im-core-sdk` / `flare-im-design`）**同一发布批次使用同一版本号**，
 每次发布附兼容矩阵。
 
-> 注意：**当前尚未对齐**：实现层实际是 1.0.3 与 1.0.4 混用（契约层已到 2.0.0）。
-> 首次公开发布时统一，见
-> [`docs/roadmap/product-and-business-design.md`](https://github.com/flare-im/flare-workspace/blob/main/docs/roadmap/product-and-business-design.md) §1.3。
-> 在对齐完成前，请以各仓库自身的 `Cargo.toml` 为准。
+> 注意：**当前尚未对齐**，各仓版本号还不一致。在对齐完成前，请以各仓库自身的 `Cargo.toml`
+> 和包清单为准。
 
 ## 开源与商业的边界
 

@@ -2,7 +2,7 @@
 # one-process-per-container Compose mode. DEP-08 supplies the matching Cell env.
 #
 # Every child loads the typed config tree from the image (`--config /etc/flare/config`;
-# docs/design/server-config-loading.md). FLARE_CORE_ENV picks environments/<env>.toml,
+# flare-im-engineering/designs/server-configuration.md). FLARE_CORE_ENV picks environments/<env>.toml,
 # FLARE_CORE__<PATH> overrides one value (type-checked by every child), and secrets are the
 # env: references in config/ (base.toml resources, service defaults). A child refuses to start
 # when a referenced secret is missing, so the lists below only scope who may hold each secret.

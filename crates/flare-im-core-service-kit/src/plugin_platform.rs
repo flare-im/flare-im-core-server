@@ -1,5 +1,5 @@
 //! Plugin platform identities and error codes shared by Capability, Ingest and the API gateway
-//! (plugin platform v2, `docs/design/plugin-platform-v2-trust-lifecycle-admin.md` §1 and §4).
+//! (plugin platform v2, `flare-im-engineering/designs/plugin-platform.md`).
 //!
 //! **Platform card path.** A plugin card is a top-level APP_CARD [`PLUGIN_CARD_TYPE`]. Only Core
 //! Capability posts one, after an operation the ticket's user invoked returned it: Capability
