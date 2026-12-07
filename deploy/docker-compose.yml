@@ -103,6 +103,8 @@ services:
       RUSTFS_ACCESS_KEY: ${RUSTFS_ACCESS_KEY:-rustfsadmin}
       RUSTFS_SECRET_KEY: ${RUSTFS_SECRET_KEY:-rustfsadmin}
       RUSTFS_CONSOLE_ENABLE: "true"
+      # Browsers PUT to presigned URLs from another origin (local web apps); without CORS the preflight fails.
+      RUSTFS_CORS_ALLOWED_ORIGINS: ${RUSTFS_CORS_ALLOWED_ORIGINS:-*}
     volumes:
       # 用命名卷而不是 bind mount：容器内以 rustfs 用户运行，宿主机新建的目录
       # 属于另一个 UID，Linux 上的 Docker 会直接
