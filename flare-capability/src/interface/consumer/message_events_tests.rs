@@ -234,7 +234,7 @@ async fn delivery_test(jetstream: bool, system_policy: bool, unavailable_binding
       "permissions":[{"id":"observe","description":"Messages","dataScopes":[MESSAGE_EVENTS_SCOPE,MESSAGE_BODY_SCOPE],"riskLevel":"high"}],
       "eventSubscriptions":[{"eventType":MESSAGE_CREATED,"schemaVersion":1,"operation":"observer.receive","permissionIds":["observe"],"includeBody":true}],
       "features":[{"id":"observe","label":{"en-US":"Observe"},"gates":{"operations":["observer.receive"]}}],
-      "artifact":{"digest":format!("sha256:{}","a".repeat(64)),"signatureRef":"test"}})).unwrap();
+      "artifact":{"digest":format!("sha256:{}","a".repeat(64))}})).unwrap();
     let digest = digest_bytes(&raw);
     let plugin = ResolvedPlugin::new(
         AppPluginGrant {

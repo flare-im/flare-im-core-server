@@ -63,7 +63,7 @@ async fn event_activation_secret_record_delivery_keeps_the_accepted_backlog() {
         "capabilities":[{"id":"observer","operations":[{"id":"run","inputSchema":{"type":"object"},"outputSchema":{"type":"object"},"permissionIds":["observe"],"idempotent":true,"timeoutMs":1000}]}],
         "permissions":[{"id":"observe","description":"Observe","riskLevel":"high","dataScopes":["messages.body.read","messages.events.read"]}],"eventSubscriptions":[{"eventType":"im.message.created","schemaVersion":1,"operation":"observer.run","permissionIds":["observe"],"includeBody":true}],"features":[{"id":"run","label":{"en-US":"Run"},"gates":{"operations":["observer.run"]}}],
         "configurationSchema":{"type":"object","properties":{"apiKey":{"type":"string","writeOnly":true}}},
-        "artifact":{"digest":format!("sha256:{}","a".repeat(64)),"signatureRef":"test"}})).unwrap();
+        "artifact":{"digest":format!("sha256:{}","a".repeat(64))}})).unwrap();
     let manifest = PluginManifest::from_json(raw.as_bytes()).unwrap();
     assert_eq!(
         manifest.secret_configuration_paths(),
