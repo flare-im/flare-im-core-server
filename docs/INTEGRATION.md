@@ -58,18 +58,18 @@ apis.message_api.send_no_oss(msg).await?;
 ### TypeScript / Web
 
 ```bash
-npm install @flare-im/core-sdk
+npm install @flareim/core-sdk
 ```
 
 ```ts
-import { WebFlareImClient } from "@flare-im/core-sdk/web";
+import { WebFlareImClient } from "@flareim/core-sdk/web";
 
 // the bridge loads the WASM runtime and local storage
 const client = new WebFlareImClient(wrapWebHostBridge(bridge));
 await client.login({ userId, token });   // token again comes from your login API
 ```
 
-If that assembly looks tedious, `@flare-im/design-vue` ships `createProductionAppClient()`
+If that assembly looks tedious, `@flareim/design-vue` ships `createProductionAppClient()`
 with the bridge, WASM and storage already wired — copy it first, then swap in your own
 runtime.
 
@@ -80,7 +80,7 @@ Dart (Flutter), ArkTS/Cangjie (HarmonyOS). Same contract, naming idiomatic per l
 ### Ready-made UI
 
 ```bash
-npm install @flare-im/design-vue     # 111 components, Vue 3
+npm install @flareim/design-vue     # 111 components, Vue 3
 ```
 
 The four native platforms (Flutter / SwiftUI / Compose) implement the same component

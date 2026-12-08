@@ -53,18 +53,18 @@ apis.message_api.send_no_oss(msg).await?;
 ### TypeScript / Web
 
 ```bash
-npm install @flare-im/core-sdk
+npm install @flareim/core-sdk
 ```
 
 ```ts
-import { WebFlareImClient } from "@flare-im/core-sdk/web";
+import { WebFlareImClient } from "@flareim/core-sdk/web";
 
 // bridge 负责加载 WASM 运行时与本地存储
 const client = new WebFlareImClient(wrapWebHostBridge(bridge));
 await client.login({ userId, token });   // token 同样来自你的登录接口
 ```
 
-嫌装配繁琐的话，`@flare-im/design-vue` 里有现成的 `createProductionAppClient()`
+嫌装配繁琐的话，`@flareim/design-vue` 里有现成的 `createProductionAppClient()`
 把 bridge / WASM / 存储都装好了，直接拿到可用的 client —— 可以先照着它抄，
 再按自己的运行时替换。
 
@@ -75,7 +75,7 @@ iOS(Swift) / Android(Kotlin) / Flutter(Dart) / 鸿蒙(ArkTS)。
 ### 现成的 UI
 
 ```bash
-npm install @flare-im/design-vue     # 111 个组件，Vue 3
+npm install @flareim/design-vue     # 111 个组件，Vue 3
 ```
 
 原生四端（Flutter / SwiftUI / Compose）同一套组件契约，见
