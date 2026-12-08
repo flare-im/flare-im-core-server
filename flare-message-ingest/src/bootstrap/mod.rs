@@ -4,7 +4,7 @@ use std::sync::Arc;
 use std::time::Duration;
 
 use flare_im_server_runtime::error::{AnyhowContext, Result};
-use flare_im_server_runtime_lifecycle::ServiceRuntime;
+use flare_im_server_runtime::lifecycle::ServiceRuntime;
 use tracing::info;
 
 use crate::application::handlers::command::WalReplayHandler;

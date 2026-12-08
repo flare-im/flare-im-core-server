@@ -13,8 +13,8 @@ use flare_im_core_service_kit::{
     service_names::API_GATEWAY,
 };
 use flare_im_server_runtime::error::{FlareError, Result};
-use flare_im_server_runtime_config::ConfigTree;
-use flare_im_server_runtime_lifecycle::ServiceRuntime;
+use flare_im_server_runtime::config::ConfigTree;
+use flare_im_server_runtime::lifecycle::ServiceRuntime;
 use tokio::net::TcpListener;
 use tower_http::{cors::CorsLayer, trace::TraceLayer};
 use tracing::info;
@@ -111,7 +111,7 @@ fn build_runtime(
     let address = plan.address;
     plan.service_runtime()
         .with_config(
-            flare_im_server_runtime_lifecycle::RuntimeConfig::default()
+            flare_im_server_runtime::lifecycle::RuntimeConfig::default()
                 .with_shutdown_timeout(SHUTDOWN_TIMEOUT),
         )
         .add_spawn_with_shutdown("gateway-http", move |shutdown| async move {

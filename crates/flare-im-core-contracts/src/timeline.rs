@@ -106,7 +106,7 @@ pub fn embed_timeline_in_extra_map(
 ///
 /// Timeline 元数据改由 MqEnvelope headers / 写侧 `PreparedMessage.timeline` 承载，不再写入 Message。
 pub fn embed_timeline_in_extra(
-    _message: &mut flare_im_core_protocol_grpc_types::common::Message,
+    _message: &mut flare_im_core_protocol::common::Message,
     _timeline: &TimelineMetadata,
 ) {
 }

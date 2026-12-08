@@ -20,9 +20,9 @@ use flare_im_core_protocol_grpc::access_gateway::{
     PushCustomRequest, PushEventRequest, PushMessageRequest, PushNotificationRequest,
     PushNotificationResponse, PushResponse, PushResult, RelayRealtimeControlRequest,
 };
-use flare_im_core_protocol_grpc_types::common::DataPacket;
-use flare_im_core_protocol_grpc_types::common::data_packet::Payload as DataPayload;
-use flare_im_core_protocol_grpc_types::common::realtime_control_packet::Payload as RealtimePayload;
+use flare_im_core_protocol::common::DataPacket;
+use flare_im_core_protocol::common::data_packet::Payload as DataPayload;
+use flare_im_core_protocol::common::realtime_control_packet::Payload as RealtimePayload;
 use flare_im_server_runtime::auth::{SignedActorType, SignedContextClaims, SignedContextVerifier};
 use flare_im_server_runtime::grpc::middleware::signed_context::{
     VerifiedContext, verify_signed_context_metadata,
@@ -100,7 +100,7 @@ const MAX_CAPABILITY_PUSH_USERS: usize = 32;
 
 fn validate_capability_push(
     body: &PushCapabilityRequest,
-) -> Result<flare_im_core_protocol_grpc_types::common::CapabilityPacket, Status> {
+) -> Result<flare_im_core_protocol::common::CapabilityPacket, Status> {
     let packet = body
         .packet
         .clone()
@@ -521,7 +521,7 @@ impl AccessGatewayService for AccessGatewayHandler {
 #[cfg(test)]
 mod realtime_relay_tests {
     use super::*;
-    use flare_im_core_protocol_grpc_types::common::RealtimeControlPacket;
+    use flare_im_core_protocol::common::RealtimeControlPacket;
 
     fn claims() -> SignedContextClaims {
         SignedContextClaims {
@@ -651,7 +651,7 @@ mod realtime_relay_tests {
         use flare_im_core_protocol_grpc::access_gateway::{
             ConversationMessagesDelivery, deliver_to_conversation_request::Payload,
         };
-        let message = flare_im_core_protocol_grpc_types::common::Message {
+        let message = flare_im_core_protocol::common::Message {
             conversation_id: "other".into(),
             ..Default::default()
         };

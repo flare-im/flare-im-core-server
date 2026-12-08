@@ -11,8 +11,8 @@ use crate::domain::{
 /// 不计入未读的消息状态：已撤回、已删除。取 proto `MessageStatus` 的枚举值绑定进 SQL，不在 SQL
 /// 里写数字：`messages.status` 存的就是 proto 编码（撤回 5、删除 6）。
 pub(crate) const UNREAD_EXCLUDED_STATUSES: [i32; 2] = [
-    flare_im_core_protocol_grpc_types::common::MessageStatus::Recalled as i32,
-    flare_im_core_protocol_grpc_types::common::MessageStatus::Deleted as i32,
+    flare_im_core_protocol::common::MessageStatus::Recalled as i32,
+    flare_im_core_protocol::common::MessageStatus::Deleted as i32,
 ];
 
 /// 本仓储读写所用的应用：只取上下文。读接口经签名优先层（签名必带应用），会话管理接口按调用方

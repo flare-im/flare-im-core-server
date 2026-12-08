@@ -147,7 +147,7 @@ impl StorageReaderClient {
     }
 
     fn last_timestamp(
-        messages: &[flare_im_core_protocol_grpc_types::common::Message],
+        messages: &[flare_im_core_protocol::common::Message],
     ) -> Option<i64> {
         messages
             .last()
@@ -173,7 +173,7 @@ impl StorageReaderClient {
         }
     }
 
-    fn last_seq(messages: &[flare_im_core_protocol_grpc_types::common::Message]) -> Option<i64> {
+    fn last_seq(messages: &[flare_im_core_protocol::common::Message]) -> Option<i64> {
         messages
             .last()
             .and_then(flare_im_core_contracts::seq::extract_seq_from_message)
@@ -227,7 +227,7 @@ impl StorageReaderClient {
         conversation_id: &str,
         after_seq: i64,
         limit: i32,
-    ) -> Result<Vec<flare_im_core_protocol_grpc_types::common::Message>> {
+    ) -> Result<Vec<flare_im_core_protocol::common::Message>> {
         let mut client = StorageReaderServiceClient::new(channel);
         if after_seq > 0 {
             let mut request = Request::new(
@@ -302,7 +302,7 @@ impl MessageProvider for StorageReaderClient {
         conversation_ids: &[String],
         limit_per_session: i32,
         client_cursor: &HashMap<String, i64>,
-    ) -> Result<Vec<flare_im_core_protocol_grpc_types::common::Message>> {
+    ) -> Result<Vec<flare_im_core_protocol::common::Message>> {
         use tokio::task::JoinSet;
 
         // 扇出前取一次通道：下游不可用时整批直接失败，而不是逐个会话各失败一次。

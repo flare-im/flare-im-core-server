@@ -6,14 +6,13 @@ version.workspace = true
 edition.workspace = true
 
 [dependencies]
-flare-im-server-runtime-config = { workspace = true }
+flare-im-server-runtime = { workspace = true, features = ["proto", "nats", "kafka", "grpc"] }
 async-trait = { workspace = true }
 flare-im-core-protocol-grpc = { workspace = true }
 flare-im-core-contracts = { workspace = true }
 flare-im-core-hooks = { workspace = true }
 flare-im-core-service-kit = { workspace = true }
-flare-im-core-protocol-grpc-types = { workspace = true }
-flare-im-server-runtime = { workspace = true, features = ["proto", "nats", "kafka", "grpc"] }
+flare-im-core-protocol = { workspace = true }
 prost = { workspace = true }
 serde_json = { workspace = true }
 tokio = { workspace = true }

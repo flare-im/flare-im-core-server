@@ -7,7 +7,7 @@ use flare_im_core_service_kit::{
     config::{ServiceMetrics, nats_url},
     gateway::{GatewayGrpcSettings, RateLimitConfig, validate_max_body_size},
 };
-use flare_im_server_runtime_config::{
+use flare_im_server_runtime::config::{
     ConfigError, ConfigTree, Nats, Problems, ResourceRef, RuntimeSections, Secret, ServiceSection,
     Validate, ValidateContext, collect,
 };

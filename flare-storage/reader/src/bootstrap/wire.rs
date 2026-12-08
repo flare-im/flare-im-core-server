@@ -15,7 +15,7 @@ use crate::infrastructure::postgres_read::base::PostgresBaseStorage;
 use crate::interface::grpc::StorageReaderGrpcHandler;
 use flare_im_core_service_kit::redis_connection::SharedRedisConnection;
 use flare_im_core_service_kit::staff_context::{management_rpc_layer, management_rpc_verifier};
-use flare_im_server_runtime_gateway::context::RpcContextLayer;
+use flare_im_server_runtime::gateway::context::RpcContextLayer;
 
 // 类型别名，简化泛型参数
 pub type MessageStorageType = PgMessageStorage;

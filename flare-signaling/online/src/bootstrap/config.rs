@@ -4,7 +4,7 @@ use std::net::SocketAddr;
 
 use flare_im_core_service_kit::app_runtime::AppAccessPolicy;
 use flare_im_core_service_kit::config::ServiceMetrics;
-use flare_im_server_runtime_config::{
+use flare_im_server_runtime::config::{
     ConfigError, ConfigTree, Nats, Postgres, Problems, Redis, Registry, ResourceRef, Secret,
     ServiceSection, Validate, ValidateContext, collect,
 };

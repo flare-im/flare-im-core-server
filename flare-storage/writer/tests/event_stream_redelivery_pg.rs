@@ -9,7 +9,7 @@
 use std::sync::Arc;
 
 use flare_im_core_contracts::Ctx;
-use flare_im_core_protocol_grpc_types::common;
+use flare_im_core_protocol::common;
 use flare_im_server_runtime::context::Context;
 use flare_storage_writer::domain::EventStreamRepository;
 use flare_storage_writer::domain::aggregate::{

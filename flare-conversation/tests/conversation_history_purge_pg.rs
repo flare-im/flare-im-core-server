@@ -531,7 +531,7 @@ async fn purge_recomputes_unread_and_invalidates_reader_cache() {
     let (conversation, other_conversation) = ("single-ab", "single-ac");
     // 旧关系：alice 两条、bob 一条；新关系：alice 三条，其中一条已撤回（proto
     // MessageStatus::Recalled，库里存 5）。
-    let recalled = flare_im_core_protocol_grpc_types::common::MessageStatus::Recalled as i32;
+    let recalled = flare_im_core_protocol::common::MessageStatus::Recalled as i32;
     for (id, seq, offset_ms, sender, status) in [
         ("old-1", 1, -9_000, "alice", 1),
         ("old-2", 2, -8_000, "alice", 1),

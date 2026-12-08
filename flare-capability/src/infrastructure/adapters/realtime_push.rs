@@ -7,7 +7,7 @@ use crate::domain::ports::realtime_delivery::{RealtimePacket, RealtimePacketDeli
 use crate::infrastructure::adapters::resource_access::CAPABILITY_SERVICE_ACTOR;
 use flare_im_core_protocol_grpc::push::PushCapabilityRequest;
 use flare_im_core_protocol_grpc::push::push_service_client::PushServiceClient;
-use flare_im_core_protocol_grpc_types::common::CapabilityPacket;
+use flare_im_core_protocol::common::CapabilityPacket;
 use flare_im_core_service_kit::discovery::GrpcChannelResolver;
 use flare_im_server_runtime::{SignedActorType, SignedContextIdentity, SignedContextSigner};
 use std::collections::HashMap;

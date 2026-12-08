@@ -6,7 +6,7 @@ use std::sync::Arc;
 
 use flare_im_core_contracts::request_context::require_user_id_from_context;
 use flare_im_core_protocol_grpc::sync::sync_service_server::SyncService;
-use flare_im_core_protocol_grpc_types::common::{Sync as WireSync, SyncRes};
+use flare_im_core_protocol::common::{Sync as WireSync, SyncRes};
 use flare_im_server_runtime::error::grpc::IntoGrpc;
 use flare_im_server_runtime::extract_ctx_from_request_opt;
 use tonic::{Request, Response, Status};

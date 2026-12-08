@@ -67,7 +67,7 @@ pub trait MessageAttachmentReader: Send + Sync {
         &self,
         ctx: &Context,
         message_id: &str,
-    ) -> Result<Option<flare_im_core_protocol_grpc_types::common::Message>>;
+    ) -> Result<Option<flare_im_core_protocol::common::Message>>;
 }
 
 /// 对象存储仓储接口

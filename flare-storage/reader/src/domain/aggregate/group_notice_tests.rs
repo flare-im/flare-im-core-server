@@ -2,10 +2,10 @@ use super::*;
 
 #[test]
 fn historical_group_notice_never_exposes_another_recipient() {
-    use flare_im_core_protocol_grpc_types::common::{
+    use flare_im_core_protocol::common::{
         ConversationType, MessageContent, SystemContent, message_content::Content,
     };
-    let message = flare_im_core_protocol_grpc_types::Message {
+    let message = flare_im_core_protocol::Message {
         sender_id: "member-b".into(),
         server_id: "m42".into(),
         conversation_type: ConversationType::Group as i32,
@@ -50,11 +50,11 @@ fn historical_group_notice_never_exposes_another_recipient() {
 /// A notification is a group notice by its audience, whatever its business type.
 #[test]
 fn a_notification_with_an_audience_in_a_group_is_a_group_notice() {
-    use flare_im_core_protocol_grpc_types::common::{
+    use flare_im_core_protocol::common::{
         ConversationType, MessageContent, NotificationContent, message_content::Content,
     };
     let notification = |conversation_type: ConversationType, attributes: &[(&str, &str)]| {
-        flare_im_core_protocol_grpc_types::Message {
+        flare_im_core_protocol::Message {
             conversation_type: conversation_type as i32,
             channel_id: "c1".into(),
             content: Some(MessageContent {

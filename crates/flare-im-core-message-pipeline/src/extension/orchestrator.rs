@@ -2,7 +2,7 @@ use std::sync::Arc;
 use std::time::Instant;
 
 use flare_im_core_contracts::Ctx;
-use flare_im_core_protocol_grpc_types::common::Message;
+use flare_im_core_protocol::common::Message;
 
 use super::ExtensionRouting;
 use crate::{HookExecutionContext, HookExecutionService};

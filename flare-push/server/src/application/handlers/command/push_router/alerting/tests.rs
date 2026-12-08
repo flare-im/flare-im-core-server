@@ -1,7 +1,7 @@
 use flare_im_core_contracts::domain::push_task::{NotificationPreview, PushDisposition, PushTask};
 use std::sync::atomic::AtomicUsize;
 
-use flare_im_core_protocol_grpc_types::common::{
+use flare_im_core_protocol::common::{
     ConversationType, Event, MessageRecallEvent, ReadReceiptEvent,
 };
 use flare_im_notify_rules::{
@@ -157,7 +157,7 @@ fn rig(desktop: bool, prefs: UserPrefs, app: AppNotifyPolicy) -> Rig {
     }
 }
 
-fn group_message(server_id: &str, seq: u64) -> flare_im_core_protocol_grpc_types::common::Message {
+fn group_message(server_id: &str, seq: u64) -> flare_im_core_protocol::common::Message {
     let mut message = text_message("g-1", server_id, seq, "bob");
     message.conversation_type = ConversationType::Group as i32;
     message

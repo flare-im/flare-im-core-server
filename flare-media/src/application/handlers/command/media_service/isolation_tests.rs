@@ -353,7 +353,7 @@ pub(crate) fn ctx(app: &str, user: &str) -> Context {
 }
 
 struct VisibleAttachmentReader {
-    message: Option<flare_im_core_protocol_grpc_types::common::Message>,
+    message: Option<flare_im_core_protocol::common::Message>,
     unavailable: bool,
 }
 
@@ -396,7 +396,7 @@ impl crate::domain::ports::MessageAttachmentReader for VisibleAttachmentReader {
         &self,
         context: &Context,
         message_id: &str,
-    ) -> Result<Option<flare_im_core_protocol_grpc_types::common::Message>> {
+    ) -> Result<Option<flare_im_core_protocol::common::Message>> {
         if self.unavailable {
             return Err(flare_im_server_runtime::flare_err!(
                 ErrorCode::ServiceUnavailable,
@@ -438,16 +438,16 @@ async fn attachment_fixture(f: &Fixture) {
         .expect("owned upload");
 }
 
-fn readable_attachment() -> flare_im_core_protocol_grpc_types::common::Message {
-    flare_im_core_protocol_grpc_types::common::Message {
+fn readable_attachment() -> flare_im_core_protocol::common::Message {
+    flare_im_core_protocol::common::Message {
         conversation_id: "chat-attachment".into(),
         conversation_seq: 7,
         sender_id: "alice".into(),
-        status: flare_im_core_protocol_grpc_types::common::MessageStatus::Persisted as i32,
-        content: Some(flare_im_core_protocol_grpc_types::common::MessageContent {
+        status: flare_im_core_protocol::common::MessageStatus::Persisted as i32,
+        content: Some(flare_im_core_protocol::common::MessageContent {
             content: Some(
-                flare_im_core_protocol_grpc_types::common::message_content::Content::File(
-                    flare_im_core_protocol_grpc_types::common::FileContent {
+                flare_im_core_protocol::common::message_content::Content::File(
+                    flare_im_core_protocol::common::FileContent {
                         file_id: "attachment-file".into(),
                         ..Default::default()
                     },

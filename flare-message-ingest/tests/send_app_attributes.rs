@@ -22,8 +22,8 @@ use flare_im_core_message_pipeline::HookExecutionService;
 use flare_im_core_message_pipeline::MqPushRepository;
 use flare_im_core_message_pipeline::RecipientRepository;
 use flare_im_core_message_pipeline::{ExtensionOrchestrator, ExtensionRouting};
-use flare_im_core_protocol_grpc_types::common::message_content::Content;
-use flare_im_core_protocol_grpc_types::common::{MessageContent, TextContent};
+use flare_im_core_protocol::common::message_content::Content;
+use flare_im_core_protocol::common::{MessageContent, TextContent};
 use flare_im_core_seq::SequenceAllocator;
 use flare_im_core_service_kit::metrics::MessageOrchestratorMetrics;
 use flare_im_server_runtime::Context;
@@ -88,7 +88,7 @@ impl RecipientRepository for NoRecipients {
         _ctx: &'a Ctx,
         _message_id: &'a str,
         _conversation_id: &'a str,
-        _event_type: flare_im_core_protocol_grpc_types::common::EventType,
+        _event_type: flare_im_core_protocol::common::EventType,
     ) -> Recipients<'a, Vec<String>> {
         Box::pin(async { Ok(Vec::new()) })
     }
@@ -223,9 +223,9 @@ async fn handler(hook: Option<AppRewritingHook>) -> MessageIngestHandler {
 }
 
 fn command() -> SendMessageCommand {
-    let message = flare_im_core_protocol_grpc_types::common::Message {
+    let message = flare_im_core_protocol::common::Message {
         conversation_id: "group-1".to_string(),
-        conversation_type: flare_im_core_protocol_grpc_types::common::ConversationType::Group
+        conversation_type: flare_im_core_protocol::common::ConversationType::Group
             as i32,
         sender_id: "alice".to_string(),
         client_msg_id: "client-1".to_string(),

@@ -262,7 +262,7 @@ copy_release_config "$package_dir/config"
 # 唯一初始模型：管理员按 roles.sql + database.sql 建角色和空库、装 TimescaleDB，再由 bin/flare-core-initialize 建 schema。
 cp "$PROJECT_ROOT/initial/roles.sql" "$PROJECT_ROOT/initial/database.sql" "$package_dir/sql/"
 cp -R "$WORKSPACE_ROOT/flare-im-core-protocol-grpc/proto" "$package_dir/proto/flare-grpc-proto/proto"
-cp -R "$WORKSPACE_ROOT/flare-im-core-protocol-grpc/crates/flare-proto/generated/proto" "$package_dir/proto/flare-proto/proto"
+cp -R "$WORKSPACE_ROOT/flare-im-core-protocol/proto" "$package_dir/proto/flare-proto/proto"
 
 while IFS= read -r bin; do
     src="$target_profile_dir/$bin"

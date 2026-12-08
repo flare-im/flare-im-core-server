@@ -1,14 +1,14 @@
 //! 领域模型 → proto 的出站映射：事件流落库与 Redis 热缓存用（入站 MQ 解码在 `interface/consumer/convert.rs`）。
 
 use crate::domain::aggregate::{Event, EventPayload, EventType};
-use flare_im_core_protocol_grpc_types::common;
+use flare_im_core_protocol::common;
 
 pub use flare_im_core_contracts::message::message_to_proto;
 
 /// 从领域 Event 转为 proto Event（用于持久化；common::Event 无 app_id/operator_id，operator 由 metadata 注入）
-pub fn event_to_proto(e: &Event) -> flare_im_core_protocol_grpc_types::common::Event {
+pub fn event_to_proto(e: &Event) -> flare_im_core_protocol::common::Event {
     let payload = e.payload.as_ref().and_then(event_payload_to_proto);
-    flare_im_core_protocol_grpc_types::common::Event {
+    flare_im_core_protocol::common::Event {
         conversation_id: e.conversation_id.clone(),
         conversation_seq: e.seq,
         r#type: event_type_to_proto_i32(e.r#type),
@@ -52,8 +52,8 @@ fn event_type_to_proto_i32(t: EventType) -> i32 {
 
 fn event_payload_to_proto(
     p: &EventPayload,
-) -> Option<flare_im_core_protocol_grpc_types::common::event::Payload> {
-    use flare_im_core_protocol_grpc_types::common::event::Payload as P;
+) -> Option<flare_im_core_protocol::common::event::Payload> {
+    use flare_im_core_protocol::common::event::Payload as P;
     Some(match p {
         EventPayload::Recall(r) => P::Recall(common::MessageRecallEvent {
             server_msg_id: r.server_msg_id.clone(),
@@ -63,7 +63,7 @@ fn event_payload_to_proto(
         }),
         EventPayload::Edit(e) => P::Edit(common::MessageEditEvent {
             server_msg_id: e.server_msg_id.clone(),
-            new_content: flare_im_core_protocol_grpc_types::decode_message_content(&e.new_content)
+            new_content: flare_im_core_protocol::decode_message_content(&e.new_content)
                 .ok(),
             reason: e.reason.clone(),
             show_edited_mark: e.show_edited_mark,

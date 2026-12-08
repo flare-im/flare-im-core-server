@@ -20,7 +20,7 @@ use flare_im_core_service_kit::discovery::{ConsulAgent, GrpcChannelResolver};
 use flare_im_server_runtime::{
     SignedActorType, SignedContextIdentity, SignedContextSigner, SignedContextVerifier, auth::kid,
 };
-use flare_im_server_runtime_config::{ConfigArgs, ConfigTree};
+use flare_im_server_runtime::config::{ConfigArgs, ConfigTree};
 use tokio::{net::TcpListener, sync::Mutex};
 use tower::ServiceExt;
 

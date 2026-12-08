@@ -5,7 +5,7 @@ use flare_im_core_protocol_grpc::storage::{
     QueryMessageEventsResponse, QueryMessageWriteLedgerRequest, QueryMessageWriteLedgerResponse,
     SearchMessagesRequest, SearchMessagesResponse,
 };
-use flare_im_core_protocol_grpc_types::common::{
+use flare_im_core_protocol::common::{
     Event, EventType as ProtoEventType, FilterExpression, FilterOperator, Message, Pagination,
     TimeRange, message_content,
 };
@@ -498,7 +498,7 @@ fn event_type_kind(event_type: i32) -> String {
 }
 
 fn content_kind(
-    content: Option<&flare_im_core_protocol_grpc_types::common::MessageContent>,
+    content: Option<&flare_im_core_protocol::common::MessageContent>,
 ) -> String {
     match content.and_then(|value| value.content.as_ref()) {
         Some(message_content::Content::Text(_)) => "text",
@@ -533,7 +533,7 @@ mod tests {
         GetMessageResponse, MessageWriteLedgerEntry, QueryMessageEventsResponse,
         QueryMessageWriteLedgerResponse,
     };
-    use flare_im_core_protocol_grpc_types::common::{Event, Pagination};
+    use flare_im_core_protocol::common::{Event, Pagination};
     use std::collections::HashMap;
 
     #[test]

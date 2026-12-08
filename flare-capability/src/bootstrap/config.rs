@@ -9,7 +9,7 @@ use std::path::PathBuf;
 use flare_im_core_service_kit::config::{
     CoreProduct, JetStreamTopologySpec, PostgresInstanceConfig, ServiceMetrics,
 };
-use flare_im_server_runtime_config::{
+use flare_im_server_runtime::config::{
     ConfigError, ConfigTree, Nats, ObjectStorage, ObjectStorageResource, Postgres, Problems, Redis,
     Registry, ResourceRef, Secret, ServiceSection, Tier, Validate, ValidateContext, collect,
 };
@@ -361,7 +361,7 @@ pub mod hook_retention {
 
     use std::time::Duration;
 
-    use flare_im_server_runtime_config::{Problems, Validate, ValidateContext};
+    use flare_im_server_runtime::config::{Problems, Validate, ValidateContext};
     use serde::Deserialize;
 
     use crate::application::handlers::command::hook_retention::HookRetentionTask;
@@ -542,7 +542,7 @@ postgres = "capability"
             ),
         )
         .unwrap();
-        let args = flare_im_server_runtime_config::ConfigArgs {
+        let args = flare_im_server_runtime::config::ConfigArgs {
             config: vec![file],
             ..Default::default()
         };

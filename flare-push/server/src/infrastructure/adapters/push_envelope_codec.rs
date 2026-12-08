@@ -4,7 +4,7 @@ use std::collections::HashMap;
 
 use flare_im_core_contracts::domain::push_task::PushTaskPayloadKind;
 use flare_im_core_protocol_grpc::access_gateway;
-use flare_im_core_protocol_grpc_types::common::{
+use flare_im_core_protocol::common::{
     Ack, AckPayload, CustomData, CustomPayload, NotificationKind, NotificationMessage,
     NotificationPayload, NotificationPriority, PushAck, PushOptions, SystemPayload, ack,
     notification_message, push_envelope,
@@ -13,8 +13,8 @@ use prost::Message as _;
 
 use crate::domain::aggregate::{PushEnvelope, PushEnvelopeContent, PushTargetType};
 
-impl From<flare_im_core_protocol_grpc_types::PushEnvelope> for PushEnvelope {
-    fn from(envelope: flare_im_core_protocol_grpc_types::PushEnvelope) -> Self {
+impl From<flare_im_core_protocol::PushEnvelope> for PushEnvelope {
+    fn from(envelope: flare_im_core_protocol::PushEnvelope) -> Self {
         let options = gateway_options(&envelope.options, &envelope.target_device_ids);
         let content = envelope.payload.map(|payload| {
             gateway_request(
@@ -224,7 +224,7 @@ mod tests {
     /// 能力包编成网关的能力请求：包、过期时间原样带上，消息 ID 取关联 ID。
     #[test]
     fn capability_envelope_becomes_a_capability_request() {
-        let packet = flare_im_core_protocol_grpc_types::common::CapabilityPacket {
+        let packet = flare_im_core_protocol::common::CapabilityPacket {
             capability_id: "plugin.call".into(),
             packet_type: "call.snapshot".into(),
             version: "1".into(),
@@ -232,12 +232,12 @@ mod tests {
             correlation_id: Some("d-1".into()),
             ..Default::default()
         };
-        let envelope = PushEnvelope::from(flare_im_core_protocol_grpc_types::PushEnvelope {
+        let envelope = PushEnvelope::from(flare_im_core_protocol::PushEnvelope {
             envelope_id: "env-1".into(),
             app_id: "t1".into(),
-            target_type: flare_im_core_protocol_grpc_types::PushTargetType::Users as i32,
+            target_type: flare_im_core_protocol::PushTargetType::Users as i32,
             target_user_ids: vec!["u1".into(), "u2".into()],
-            payload_kind: flare_im_core_protocol_grpc_types::PushPayloadKind::Capability as i32,
+            payload_kind: flare_im_core_protocol::PushPayloadKind::Capability as i32,
             options: Some(PushOptions {
                 priority: 9,
                 expire_at: Some(1_730_000_060_000),
@@ -267,7 +267,7 @@ mod tests {
     /// 不认识的目标按未指定处理；没有载荷时没有内容。
     #[test]
     fn unknown_target_and_missing_payload() {
-        let envelope = PushEnvelope::from(flare_im_core_protocol_grpc_types::PushEnvelope {
+        let envelope = PushEnvelope::from(flare_im_core_protocol::PushEnvelope {
             target_type: 99,
             ..Default::default()
         });

@@ -364,9 +364,9 @@ mod tests {
     async fn a_removed_member_cannot_edit_recall_or_pin_from_a_cached_answer() {
         use crate::application::policy::{MessageOperationPolicy, reason};
         use crate::domain::ports::MessageTargetRepository;
-        use flare_im_core_protocol_grpc_types::common::event::Payload;
-        use flare_im_core_protocol_grpc_types::common::message_content::Content;
-        use flare_im_core_protocol_grpc_types::common::{
+        use flare_im_core_protocol::common::event::Payload;
+        use flare_im_core_protocol::common::message_content::Content;
+        use flare_im_core_protocol::common::{
             Event, EventType, Message, MessageContent, TextContent,
         };
 
@@ -448,7 +448,7 @@ mod tests {
         let reaction = || {
             event(
                 EventType::EventReaction,
-                Payload::Reaction(flare_im_core_protocol_grpc_types::common::ReactionEvent {
+                Payload::Reaction(flare_im_core_protocol::common::ReactionEvent {
                     server_msg_id: "m1".into(),
                     emoji: "+1".into(),
                     ..Default::default()
@@ -458,7 +458,7 @@ mod tests {
         let receipt = event(
             EventType::EventReadReceipt,
             Payload::Read(
-                flare_im_core_protocol_grpc_types::common::ReadReceiptEvent {
+                flare_im_core_protocol::common::ReadReceiptEvent {
                     read_seq: 3,
                     ..Default::default()
                 },
@@ -468,7 +468,7 @@ mod tests {
             event(
                 EventType::EventMessageEdit,
                 Payload::Edit(
-                    flare_im_core_protocol_grpc_types::common::MessageEditEvent {
+                    flare_im_core_protocol::common::MessageEditEvent {
                         server_msg_id: "m1".into(),
                         new_content: Some(MessageContent {
                             content: Some(Content::Text(TextContent {
@@ -483,7 +483,7 @@ mod tests {
             event(
                 EventType::EventMessageRecall,
                 Payload::Recall(
-                    flare_im_core_protocol_grpc_types::common::MessageRecallEvent {
+                    flare_im_core_protocol::common::MessageRecallEvent {
                         server_msg_id: "m1".into(),
                         ..Default::default()
                     },
@@ -491,7 +491,7 @@ mod tests {
             ),
             event(
                 EventType::EventPin,
-                Payload::Pin(flare_im_core_protocol_grpc_types::common::PinEvent {
+                Payload::Pin(flare_im_core_protocol::common::PinEvent {
                     server_msg_id: "m1".into(),
                     ..Default::default()
                 }),
@@ -569,7 +569,7 @@ mod tests {
                 "alice" => Ok(tonic::Response::new(
                     flare_im_core_protocol_grpc::conversation::ListConversationParticipantsResponse {
                         conversation_id: req.conversation_id,
-                        participants: vec![flare_im_core_protocol_grpc_types::common::ConversationParticipant {
+                        participants: vec![flare_im_core_protocol::common::ConversationParticipant {
                             user_id: "alice".into(),
                             ..Default::default()
                         }],

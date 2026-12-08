@@ -232,7 +232,7 @@ fn build_user_sync(
 
 /// 启动期 lazy：不等待对端在注册中心出现，首包 RPC 再建连；静态模式用地址簿。
 fn connect_channel(
-    registry: &flare_im_server_runtime_config::Registry,
+    registry: &flare_im_server_runtime::config::Registry,
     dependency: &str,
 ) -> Result<tonic::transport::Channel> {
     flare_im_core_service_kit::discovery::connect_grpc_channel_lazy(

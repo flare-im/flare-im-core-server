@@ -1,4 +1,4 @@
-use flare_im_core_protocol_grpc_types::common::SendAckDurability;
+use flare_im_core_protocol::common::SendAckDurability;
 
 #[derive(Debug, Clone)]
 pub struct MessageSendOutcome {

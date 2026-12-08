@@ -1,6 +1,6 @@
 //! DEVICE_STATE 上报 → 领域 [`DeviceStateUpdate`]。
 
-use flare_im_core_protocol_grpc_types::common::{
+use flare_im_core_protocol::common::{
     DeviceAppState, DeviceAttention, DeviceStateReport,
 };
 

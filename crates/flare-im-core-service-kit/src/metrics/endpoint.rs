@@ -3,7 +3,7 @@
 use super::*;
 use axum::serve::Listener;
 use flare_im_server_runtime::error::{ErrorCode, FlareError, Result};
-use flare_im_server_runtime_gateway::metrics::{ExporterConfig, PrivateMetricsListener};
+use flare_im_server_runtime::gateway::metrics::{ExporterConfig, PrivateMetricsListener};
 
 /// Prometheus 指标 HTTP 出口配置。
 #[derive(Debug, Clone, PartialEq, Eq)]

@@ -1,6 +1,6 @@
 //! 下行载荷编码端口：领域决定发什么，编成客户端协议的字节由适配器做。
 
-use flare_im_core_protocol_grpc_types::common::Message;
+use flare_im_core_protocol::common::Message;
 
 use crate::domain::aggregate::EventBatch;
 

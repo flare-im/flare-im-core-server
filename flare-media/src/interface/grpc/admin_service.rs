@@ -11,7 +11,7 @@ use flare_im_server_runtime::auth::management::permission::{
     MEDIAS_READ, MEDIAS_WRITE, MESSAGES_READ,
 };
 use flare_im_server_runtime::error::grpc::IntoGrpc;
-use flare_im_server_runtime_gateway::errors::GatewayError;
+use flare_im_server_runtime::gateway::errors::GatewayError;
 use prost::Message;
 use sha2::{Digest, Sha256};
 use tonic::{Request, Response, Status};
@@ -415,7 +415,7 @@ pub(crate) fn authenticated_inventory_service(
     handler: MediaGrpcHandler,
     verifier: flare_im_server_runtime::SignedContextVerifier,
 ) -> flare_im_server_runtime::error::Result<
-    flare_im_server_runtime_gateway::context::RpcContextService<
+    flare_im_server_runtime::gateway::context::RpcContextService<
         media_inventory_admin_service_server::MediaInventoryAdminServiceServer<MediaGrpcHandler>,
     >,
 > {

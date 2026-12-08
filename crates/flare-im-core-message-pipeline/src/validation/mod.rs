@@ -13,7 +13,7 @@ use std::pin::Pin;
 use std::sync::Arc;
 
 use flare_im_core_contracts::Ctx;
-use flare_im_core_protocol_grpc_types::common::{Event, Message};
+use flare_im_core_protocol::common::{Event, Message};
 
 use flare_im_server_runtime::error::Result;
 
@@ -156,7 +156,7 @@ impl MessageValidationStrategy for MessageRequiredFieldsValidationStrategy {
 
             // 校验单聊时的 channel_id
             if message.conversation_type
-                == flare_im_core_protocol_grpc_types::common::ConversationType::Single as i32
+                == flare_im_core_protocol::common::ConversationType::Single as i32
                 && message.channel_id.is_empty()
             {
                 result = result.merge(ValidationResult::invalid(
@@ -171,16 +171,16 @@ impl MessageValidationStrategy for MessageRequiredFieldsValidationStrategy {
 
 /// 事件类型校验策略
 pub struct EventTypeValidationStrategy {
-    allowed_types: Vec<flare_im_core_protocol_grpc_types::common::EventType>,
+    allowed_types: Vec<flare_im_core_protocol::common::EventType>,
 }
 
 impl EventTypeValidationStrategy {
-    pub fn new(allowed_types: Vec<flare_im_core_protocol_grpc_types::common::EventType>) -> Self {
+    pub fn new(allowed_types: Vec<flare_im_core_protocol::common::EventType>) -> Self {
         Self { allowed_types }
     }
 
     pub fn all_supported() -> Self {
-        use flare_im_core_protocol_grpc_types::common::EventType;
+        use flare_im_core_protocol::common::EventType;
         Self::new(vec![
             EventType::EventMessage,
             EventType::EventMessageRecall,
@@ -211,7 +211,7 @@ impl EventValidationStrategy for EventTypeValidationStrategy {
     ) -> Pin<Box<dyn Future<Output = Result<ValidationResult>> + Send + 'a>> {
         Box::pin(async move {
             let event_type =
-                flare_im_core_protocol_grpc_types::common::EventType::try_from(event.r#type);
+                flare_im_core_protocol::common::EventType::try_from(event.r#type);
 
             match event_type {
                 Ok(et) if self.allowed_types.contains(&et) => Ok(ValidationResult::valid()),
@@ -280,7 +280,7 @@ impl EventValidationStrategy for PluginStateEventValidationStrategy {
         context: &'a ValidationContext<'a>,
         event: &'a Event,
     ) -> Pin<Box<dyn Future<Output = Result<ValidationResult>> + Send + 'a>> {
-        use flare_im_core_protocol_grpc_types::common::{EventType, event::Payload};
+        use flare_im_core_protocol::common::{EventType, event::Payload};
         use flare_im_server_runtime::grpc::middleware::signed_context::VerifiedContext;
         Box::pin(async move {
             let is_plugin_state = event.r#type == EventType::EventMessagePluginState as i32;
@@ -416,7 +416,7 @@ impl EventValidationStrategy for CompositeEventValidationStrategy {
 #[cfg(test)]
 mod plugin_state_tests {
     use super::*;
-    use flare_im_core_protocol_grpc_types::common::{EventType, PluginStateEvent, event::Payload};
+    use flare_im_core_protocol::common::{EventType, PluginStateEvent, event::Payload};
 
     fn state_event(state: PluginStateEvent) -> Event {
         Event {

@@ -173,7 +173,7 @@ pub(in crate::interface::grpc) fn binding_attributes(
     match (provider, environment) {
         (_, "") | ("apns", APNS_ENVIRONMENT_SANDBOX | APNS_ENVIRONMENT_PRODUCTION) => {}
         ("jpush", APNS_ENVIRONMENT_SANDBOX | APNS_ENVIRONMENT_PRODUCTION)
-            if flare_im_core_protocol_grpc_types::client_platform::normalize_device_platform(
+            if flare_im_core_protocol::client_platform::normalize_device_platform(
                 &req.platform,
             ) == Some("ios") => {}
         _ => {

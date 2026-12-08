@@ -14,7 +14,7 @@ use std::sync::Arc;
 
 use async_trait::async_trait;
 use flare_im_core_contracts::context_from_mq_metadata;
-use flare_im_core_protocol_grpc_types::common::{MqEnvelope, MqPayloadKind, mq_envelope};
+use flare_im_core_protocol::common::{MqEnvelope, MqPayloadKind, mq_envelope};
 use flare_im_server_runtime::error::FlareError;
 use flare_im_server_runtime::mq::consumer::{
     ConsumerError, Message, MessageHandler, MessageResult,

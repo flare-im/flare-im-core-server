@@ -1,6 +1,6 @@
 //! 协议工具：解码 `PayloadCommand` 载荷、构造下行 Frame（SendAck / EventAck / DATA / DEVICE_STATE_ACK）。
 
-use flare_im_core_protocol_grpc_types::common::{
+use flare_im_core_protocol::common::{
     Ack, CustomData, DataPacket, DeviceStateAck, DeviceStateReport, ErrorDetail, Event, Message,
     SendAccepted, SendAck, ack, data_packet, send_ack,
 };
@@ -135,7 +135,7 @@ pub fn build_message_ack_frame(
 
 /// 领域事件成功 → `Ack(EventAck)`（`PayloadCommand.type=ACK`）
 pub fn build_event_ack_operation_frame(message_id: &str, event_id: &str) -> CoreResult<Frame> {
-    use flare_im_core_protocol_grpc_types::common::EventAck;
+    use flare_im_core_protocol::common::EventAck;
 
     let event_ack = EventAck {
         event_id: event_id.to_string(),
@@ -167,10 +167,10 @@ pub fn build_data_error_frame(message_id: String, _kind: &str, err: &TransportEr
     let code = match err {
         TransportError::Localized { code, .. } => proto_data_error_code(*code),
         TransportError::System(_) => {
-            flare_im_core_protocol_grpc_types::common::ErrorCode::Internal as i32
+            flare_im_core_protocol::common::ErrorCode::Internal as i32
         }
         TransportError::Io(_) => {
-            flare_im_core_protocol_grpc_types::common::ErrorCode::Unavailable as i32
+            flare_im_core_protocol::common::ErrorCode::Unavailable as i32
         }
     };
     let inner = CustomData {
@@ -195,7 +195,7 @@ pub fn build_data_error_frame(message_id: String, _kind: &str, err: &TransportEr
 }
 
 fn proto_data_error_code(code: flare_im_transport::error::ErrorCode) -> i32 {
-    use flare_im_core_protocol_grpc_types::common::ErrorCode as ProtoCode;
+    use flare_im_core_protocol::common::ErrorCode as ProtoCode;
     use flare_im_transport::error::ErrorCode as CoreCode;
     match code {
         CoreCode::PermissionDenied => ProtoCode::PermissionDenied as i32,
@@ -249,7 +249,7 @@ pub fn build_data_frame_with_payload(message_id: String, payload: Vec<u8>) -> Fr
 #[cfg(test)]
 mod tests {
     use super::*;
-    use flare_im_core_protocol_grpc_types::common::{
+    use flare_im_core_protocol::common::{
         DeviceAppState, DeviceAttention, SendAckDurability, ack::Payload as AckPayload,
         send_ack::Result as SendAckResult,
     };

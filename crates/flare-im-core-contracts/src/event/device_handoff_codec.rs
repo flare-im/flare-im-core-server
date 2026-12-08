@@ -1,7 +1,7 @@
 //! 设备交接的线上编解码：领域 [`DeviceHandoff`] 与 protobuf `DeviceHandoff` 互转。
 
-use flare_im_core_protocol_grpc_types::common as wire;
-use flare_im_server_runtime_base::error::FlareError;
+use flare_im_core_protocol::common as wire;
+use flare_im_server_runtime::base::error::FlareError;
 use prost::Message as _;
 
 use crate::domain::device_handoff::{DeviceHandoff, DeviceHandoffCause, DeviceHandoffItem};

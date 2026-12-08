@@ -29,7 +29,7 @@ pub struct ApplicationBootstrap;
 impl ApplicationBootstrap {
     /// 运行应用的主入口点
     pub async fn run(
-        tree: &flare_im_server_runtime_config::ConfigTree,
+        tree: &flare_im_server_runtime::config::ConfigTree,
         config: MediaConfig,
     ) -> Result<()> {
         let verifier = media_identity_verifier(&config.service)?;
@@ -51,7 +51,7 @@ impl ApplicationBootstrap {
     /// 运行服务（带应用上下文）
     async fn run_with_context(
         consul: flare_im_core_service_kit::discovery::ConsulAgent,
-        registry: flare_im_server_runtime_config::Registry,
+        registry: flare_im_server_runtime::config::Registry,
         context: wire::ApplicationContext,
         runtime_plan: flare_im_core_service_kit::ImServiceRuntimePlan,
         verifier: SignedContextVerifier,

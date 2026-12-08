@@ -11,8 +11,8 @@ use flare_im_core_contracts::constants::headers::{
 };
 use flare_im_core_contracts::constants::topics::{TOPIC_MESSAGE_CREATED, TOPIC_PUSH_EVENTS};
 use flare_im_core_message_pipeline::MqPushRepository;
-use flare_im_core_protocol_grpc_types::common::Message;
-use flare_im_core_protocol_grpc_types::common::{
+use flare_im_core_protocol::common::Message;
+use flare_im_core_protocol::common::{
     ConversationType as ProtoConversationType, EventType, MqEnvelope, MqPayloadKind, TextContent,
     message_content, mq_envelope,
 };
@@ -298,7 +298,7 @@ async fn persistent_message_fanout_writes_storage_before_push() {
     };
     assert_eq!(push_event.event_id, "message-inline:message-a");
     assert_eq!(push_event.r#type, EventType::EventMessage as i32);
-    let Some(flare_im_core_protocol_grpc_types::common::event::Payload::Message(push_message)) =
+    let Some(flare_im_core_protocol::common::event::Payload::Message(push_message)) =
         push_event.payload
     else {
         panic!("inline event must carry message payload");
@@ -331,7 +331,7 @@ async fn large_conversation_fanout_uses_inline_event() {
         sender_id: "sender-a".to_string(),
         conversation_seq: 777,
         created_at: 1_700_000_000_777,
-        content: Some(flare_im_core_protocol_grpc_types::common::MessageContent {
+        content: Some(flare_im_core_protocol::common::MessageContent {
             content: Some(message_content::Content::Text(TextContent {
                 text: "large room payload should stay off push ping".to_string(),
                 mentions: vec![],
@@ -441,7 +441,7 @@ async fn large_conversation_inline_event_drops_materialized_recipients() {
         sender_id: "sender-a".to_string(),
         conversation_seq: 888,
         created_at: 1_700_000_000_888,
-        content: Some(flare_im_core_protocol_grpc_types::common::MessageContent {
+        content: Some(flare_im_core_protocol::common::MessageContent {
             content: Some(message_content::Content::Text(TextContent {
                 text: "roster must not ride along".to_string(),
                 mentions: vec![],

@@ -246,13 +246,13 @@ pub trait MessageCommandHandler: Send + Sync {
         &self,
         ctx: &Ctx,
         cmd: &SendMessageCommand,
-    ) -> flare_im_server_runtime_base::error::Result<SendAckResult>;
+    ) -> flare_im_server_runtime::base::error::Result<SendAckResult>;
 
     async fn handle_message_operation(
         &self,
         ctx: &Ctx,
         cmd: &MessageCommand,
-    ) -> flare_im_server_runtime_base::error::Result<Option<OperationResult>>;
+    ) -> flare_im_server_runtime::base::error::Result<Option<OperationResult>>;
 }
 
 /// 同步查询结果
@@ -293,7 +293,7 @@ pub trait SyncQueryHandler: Send + Sync {
         cursor: Option<&str>,
         limit: i32,
         device_id: Option<&DeviceId>,
-    ) -> flare_im_server_runtime_base::error::Result<SyncResult>;
+    ) -> flare_im_server_runtime::base::error::Result<SyncResult>;
 
     async fn handle_multi_device_sync(
         &self,
@@ -303,5 +303,5 @@ pub trait SyncQueryHandler: Send + Sync {
         conversation_ids: &[ConversationId],
         last_seq_per_conversation: &HashMap<String, u64>,
         limit: i32,
-    ) -> flare_im_server_runtime_base::error::Result<MultiDeviceSyncResult>;
+    ) -> flare_im_server_runtime::base::error::Result<MultiDeviceSyncResult>;
 }

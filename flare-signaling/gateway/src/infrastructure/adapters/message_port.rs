@@ -1,6 +1,6 @@
 //! [`IMessageCommandPort`]：经 Signaling **Router** `RouteMessage` 转发（与 `domain/ports/message_port.rs` 对应）
 //!
-//! 请求体为 [`flare_im_core_protocol_grpc_types::common::Message`]；响应解码为 [`flare_im_core_protocol_grpc::message::SendMessageResponse`] 并映射为 [`flare_im_core_protocol_grpc_types::common::SendAck`]。
+//! 请求体为 [`flare_im_core_protocol::common::Message`]；响应解码为 [`flare_im_core_protocol_grpc::message::SendMessageResponse`] 并映射为 [`flare_im_core_protocol::common::SendAck`]。
 //! 路由层错误仅通过 gRPC `Status` 表达；`RouteMessageResponse` / `SendMessageResponse` 不再携带 `RpcStatus`。
 
 use std::sync::Arc;
@@ -9,7 +9,7 @@ use async_trait::async_trait;
 use flare_im_core_contracts::Ctx;
 use flare_im_core_protocol_grpc::message::SendMessageResponse;
 use flare_im_core_protocol_grpc::signaling::router::{RouteMessageRequest, RouteOptions};
-use flare_im_core_protocol_grpc_types::common::{
+use flare_im_core_protocol::common::{
     ErrorCode, Message, MessageSource, SendAccepted, SendAck, SendAckDurability, send_ack,
 };
 use flare_im_server_runtime::client::request_with_context;
@@ -200,7 +200,7 @@ fn send_ack_from_failure(message: &Message, code: i32, msg: String) -> SendAck {
         conversation_id: message.conversation_id.clone(),
         ack_id: None,
         result: Some(send_ack::Result::Error(
-            flare_im_core_protocol_grpc_types::common::ErrorDetail {
+            flare_im_core_protocol::common::ErrorDetail {
                 code,
                 reason: "MESSAGE_SEND_FAILED".to_string(),
                 message: msg,

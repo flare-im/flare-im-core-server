@@ -1,6 +1,6 @@
 use base64::Engine;
 use chrono::Utc;
-use flare_im_core_protocol_grpc_types::common::{Event, EventType, MessageStatus};
+use flare_im_core_protocol::common::{Event, EventType, MessageStatus};
 use flare_im_server_runtime::error::Result;
 use prost::Message as ProstMessage;
 use serde_json::{Value, json};
@@ -395,7 +395,7 @@ impl OperationStore {
         }
         states.retain(|state| state.user_id != user_id || state.emoji != emoji);
         states.push(
-            flare_im_core_protocol_grpc_types::common::MessageReactionState {
+            flare_im_core_protocol::common::MessageReactionState {
                 user_id: user_id.into(),
                 emoji: emoji.into(),
                 event_seq,

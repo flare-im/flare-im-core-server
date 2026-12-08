@@ -3,7 +3,7 @@
 use std::collections::BTreeMap;
 use std::path::{Path, PathBuf};
 
-use flare_im_server_runtime_config::{ConfigArgs, ConfigError, ConfigTree};
+use flare_im_server_runtime::config::{ConfigArgs, ConfigError, ConfigTree};
 
 use super::product::PRODUCT;
 

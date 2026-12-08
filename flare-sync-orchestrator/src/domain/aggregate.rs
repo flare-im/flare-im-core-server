@@ -1,7 +1,7 @@
 //! 同步编排的无 IO 规则：关键事件分级、批大小与分页上限、游标单调性、序号水位、快照分页游标。
 
-use flare_im_core_protocol_grpc_types::Message;
-use flare_im_core_protocol_grpc_types::common::{Event, EventType};
+use flare_im_core_protocol::Message;
+use flare_im_core_protocol::common::{Event, EventType};
 use flare_im_server_runtime::error::FlareError;
 
 use crate::error::cursor_regression;

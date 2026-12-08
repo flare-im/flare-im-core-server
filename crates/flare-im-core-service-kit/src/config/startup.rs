@@ -1,7 +1,7 @@
 //! 服务进程的配置入口：取参数 → 加载配置树 → `<Svc>Config::load` → 处理 `--check-config` /
 //! `--print-config` → 按 `observability` 初始化日志。
 
-use flare_im_server_runtime_config::{
+use flare_im_server_runtime::config::{
     ConfigArgs, ConfigError, ConfigTree, Flow, handle_config_flags,
 };
 

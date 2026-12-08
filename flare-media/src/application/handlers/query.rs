@@ -26,7 +26,7 @@ pub struct FileUrlQuery {
     pub response_headers: std::collections::HashMap<String, String>,
     pub retention_protected: bool,
     /// 消息内容可见性；`None` 表示认不出的值。
-    pub content_visibility: Option<flare_im_core_protocol_grpc_types::common::ContentVisibility>,
+    pub content_visibility: Option<flare_im_core_protocol::common::ContentVisibility>,
     pub conversation_id: String,
     pub message_seq: i64,
 }
@@ -122,9 +122,9 @@ impl MediaQueryHandler {
         if request.retention_protected
             && matches!(
                 request.content_visibility,
-                Some(flare_im_core_protocol_grpc_types::common::ContentVisibility::Hidden)
-                    | Some(flare_im_core_protocol_grpc_types::common::ContentVisibility::Redacted)
-                    | Some(flare_im_core_protocol_grpc_types::common::ContentVisibility::Purged)
+                Some(flare_im_core_protocol::common::ContentVisibility::Hidden)
+                    | Some(flare_im_core_protocol::common::ContentVisibility::Redacted)
+                    | Some(flare_im_core_protocol::common::ContentVisibility::Purged)
             )
         {
             return Err(flare_im_server_runtime::flare_err!(

@@ -4,7 +4,7 @@ use crate::application::commands::BurnDueMessagesCommand;
 use crate::application::handlers::command::build_burned_event;
 use flare_im_core_contracts::Ctx;
 use flare_im_core_contracts::app::normalize_optional_app_id;
-use flare_im_core_protocol_grpc_types::common::Event;
+use flare_im_core_protocol::common::Event;
 use flare_im_server_runtime::error::Result;
 use std::sync::Arc;
 use tracing::{debug, error, info, warn};
@@ -198,7 +198,7 @@ mod tests {
         async fn publish_burn_event(&self, _ctx: &Ctx, event: Event) -> Result<()> {
             let message_id = match event.payload.as_ref() {
                 Some(
-                    flare_im_core_protocol_grpc_types::common::event::Payload::RetentionExpired(b),
+                    flare_im_core_protocol::common::event::Payload::RetentionExpired(b),
                 ) => b.server_msg_id.clone(),
                 _ => String::new(),
             };
@@ -265,7 +265,7 @@ mod tests {
         async fn publish_burn_event(&self, ctx: &Ctx, event: Event) -> Result<()> {
             let message_id = match event.payload.as_ref() {
                 Some(
-                    flare_im_core_protocol_grpc_types::common::event::Payload::RetentionExpired(b),
+                    flare_im_core_protocol::common::event::Payload::RetentionExpired(b),
                 ) => b.server_msg_id.clone(),
                 _ => String::new(),
             };

@@ -13,7 +13,7 @@ use flare_im_core_contracts::domain::push_task::NotificationPreview;
 use flare_im_core_contracts::service_names::CONVERSATION;
 use flare_im_core_protocol_grpc::conversation::BatchGetUserNotificationSettingsRequest;
 use flare_im_core_protocol_grpc::conversation::conversation_internal_read_service_client::ConversationInternalReadServiceClient;
-use flare_im_core_protocol_grpc_types::common::{MultiDeviceAlertPolicy, UserNotificationSettings};
+use flare_im_core_protocol::common::{MultiDeviceAlertPolicy, UserNotificationSettings};
 use flare_im_notify_rules::{MultiDevicePolicy, PreviewMode, QuietHours, UserPrefs};
 use flare_im_server_runtime::error::{ErrorCode, FlareError};
 use tokio::sync::Mutex;
@@ -209,7 +209,7 @@ impl UserNotifySettingsRepository for CachedUserNotifySettings {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use flare_im_core_protocol_grpc_types::common::QuietHours as ProtoQuietHours;
+    use flare_im_core_protocol::common::QuietHours as ProtoQuietHours;
     use std::sync::Mutex as StdMutex;
 
     #[derive(Default)]

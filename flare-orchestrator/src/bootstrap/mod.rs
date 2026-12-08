@@ -23,7 +23,7 @@ pub struct ApplicationBootstrap;
 impl ApplicationBootstrap {
     /// 运行应用的主入口点
     pub async fn run(
-        tree: &flare_im_server_runtime_config::ConfigTree,
+        tree: &flare_im_server_runtime::config::ConfigTree,
         config: OrchestratorConfig,
     ) -> Result<()> {
         let runtime_plan = flare_im_core_service_kit::ImServiceRuntimePlan::for_service::<

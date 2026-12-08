@@ -20,7 +20,7 @@ use flare_im_core_capability_core::plugin::manifest::{UiContribution, UiContribu
 use flare_im_core_capability_core::plugin::runtime::{ManifestCache, PluginProjection};
 use flare_im_core_capability_core::plugin::ui::PluginMessage;
 use flare_im_core_contracts::Ctx;
-use flare_im_core_protocol_grpc_types::common::message_content::Content;
+use flare_im_core_protocol::common::message_content::Content;
 use flare_im_server_runtime::error::{ErrorCode, Result, map_infra_error};
 use sqlx::{Pool, Postgres};
 use tracing::warn;
@@ -323,7 +323,7 @@ mod tests {
     use flare_im_core_capability_core::plugin::runtime::{
         ProjectedLifecycle, ProjectedPlugin, digest_bytes,
     };
-    use flare_im_core_protocol_grpc_types::common::{AppCardContent, MessageContent};
+    use flare_im_core_protocol::common::{AppCardContent, MessageContent};
 
     /// The protocol's v2 example poll: `example.poll.card` binds `/pollId`.
     pub(crate) const POLL_MANIFEST: &str = include_str!(concat!(

@@ -13,7 +13,7 @@ use flare_im_core_protocol_grpc::message::{
     SendAckResponse, SendCustomDataRequest, SendCustomDataResponse, SendMessageRequest,
     SendMessageResponse, SendSystemMessageRequest, SendSystemMessageResponse,
 };
-use flare_im_core_protocol_grpc_types::common::{Message, MessageSource, MessageType};
+use flare_im_core_protocol::common::{Message, MessageSource, MessageType};
 use flare_im_core_service_kit::metrics::MessageOrchestratorMetrics;
 use flare_im_core_service_kit::plugin_platform;
 use flare_im_core_service_kit::trusted_integration::TrustedIntegrationPrincipals;
@@ -174,7 +174,7 @@ fn authorize_message_claims(
         SignedActorType::Service
             if flare_im_core_service_kit::platform_send::is_platform_system_sender(claims) =>
         {
-            let content_ok = matches!(&message.content,Some(flare_im_core_protocol_grpc_types::common::MessageContent{content:Some(flare_im_core_protocol_grpc_types::common::message_content::Content::System(content))})
+            let content_ok = matches!(&message.content,Some(flare_im_core_protocol::common::MessageContent{content:Some(flare_im_core_protocol::common::message_content::Content::System(content))})
                 if content.event_kind.strip_prefix("platform.").is_some_and(|kind|!kind.is_empty()&&kind.len()<=64&&kind.bytes().all(|b|b.is_ascii_alphanumeric()||matches!(b,b'_'|b'-')))
                 && !content.body.trim().is_empty()&&content.body.len()<=8192&&content.attributes.is_empty()&&content.payload.is_empty());
             if !system_only
@@ -541,7 +541,7 @@ fn send_response_from_outcome(outcome: SendMessageOutcome) -> SendMessageRespons
             seconds: now.timestamp(),
             nanos: now.timestamp_subsec_nanos() as i32,
         }),
-        timeline: Some(flare_im_core_protocol_grpc_types::common::MessageTimeline {
+        timeline: Some(flare_im_core_protocol::common::MessageTimeline {
             created_at: now.timestamp_millis(),
             persisted_at: None,
             delivered_at: None,
@@ -880,10 +880,10 @@ mod tests {
         caller.credential_id = Some("AAAAAAAAAAAA".into());
         let mut msg = message("sa-platform", MessageSource::System, MessageType::System);
         msg.attributes.clear();
-        msg.content = Some(flare_im_core_protocol_grpc_types::common::MessageContent {
+        msg.content = Some(flare_im_core_protocol::common::MessageContent {
             content: Some(
-                flare_im_core_protocol_grpc_types::common::message_content::Content::System(
-                    flare_im_core_protocol_grpc_types::common::SystemContent {
+                flare_im_core_protocol::common::message_content::Content::System(
+                    flare_im_core_protocol::common::SystemContent {
                         event_kind: "platform.maintenance".into(),
                         body: "Notice".into(),
                         ..Default::default()
@@ -907,9 +907,9 @@ mod tests {
         let mut forged = msg.clone();
         forged.sender_id = "end-user".into();
         assert!(authorize_message_claims(&caller, &forged, true).is_err());
-        if let Some(flare_im_core_protocol_grpc_types::common::MessageContent {
+        if let Some(flare_im_core_protocol::common::MessageContent {
             content:
-                Some(flare_im_core_protocol_grpc_types::common::message_content::Content::System(s)),
+                Some(flare_im_core_protocol::common::message_content::Content::System(s)),
         }) = &mut forged.content
         {
             s.event_kind = "im.group.member_muted".into();
@@ -922,10 +922,10 @@ mod tests {
         let mut msg = message(sender, MessageSource::User, MessageType::AppCard);
         msg.conversation_id = "2-group-a".into();
         msg.client_msg_id = "pcard-1".into();
-        msg.content = Some(flare_im_core_protocol_grpc_types::common::MessageContent {
+        msg.content = Some(flare_im_core_protocol::common::MessageContent {
             content: Some(
-                flare_im_core_protocol_grpc_types::common::message_content::Content::AppCard(
-                    flare_im_core_protocol_grpc_types::common::AppCardContent {
+                flare_im_core_protocol::common::message_content::Content::AppCard(
+                    flare_im_core_protocol::common::AppCardContent {
                         app_id: "example.poll".into(),
                         card_type: plugin_platform::PLUGIN_CARD_TYPE.into(),
                         payload_schema: plugin_platform::PLUGIN_CARD_PAYLOAD_SCHEMA.into(),
@@ -964,11 +964,11 @@ mod tests {
         assert!(authorize_message_claims(&bridge, &notice, false).is_err());
         // Forwarding a card puts it among the items: not a top-level card.
         let mut forward = message("alice", MessageSource::User, MessageType::Forward);
-        forward.content = Some(flare_im_core_protocol_grpc_types::common::MessageContent {
+        forward.content = Some(flare_im_core_protocol::common::MessageContent {
             content: Some(
-                flare_im_core_protocol_grpc_types::common::message_content::Content::Forward(
-                    flare_im_core_protocol_grpc_types::common::ForwardContent {
-                        items: vec![flare_im_core_protocol_grpc_types::common::ForwardItem {
+                flare_im_core_protocol::common::message_content::Content::Forward(
+                    flare_im_core_protocol::common::ForwardContent {
+                        items: vec![flare_im_core_protocol::common::ForwardItem {
                             content: plugin_card_message("bob").content,
                             ..Default::default()
                         }],
@@ -988,10 +988,10 @@ mod tests {
         let custom = |kind: &str| {
             let mut msg = message("alice", MessageSource::User, MessageType::Custom);
             msg.client_msg_id = "cm-1".into();
-            msg.content = Some(flare_im_core_protocol_grpc_types::common::MessageContent {
+            msg.content = Some(flare_im_core_protocol::common::MessageContent {
                 content: Some(
-                    flare_im_core_protocol_grpc_types::common::message_content::Content::Custom(
-                        flare_im_core_protocol_grpc_types::common::CustomContent {
+                    flare_im_core_protocol::common::message_content::Content::Custom(
+                        flare_im_core_protocol::common::CustomContent {
                             r#type: kind.into(),
                             payload: br#"{"pluginId":"example.poll","contributionId":"x"}"#
                                 .to_vec(),
@@ -1015,9 +1015,9 @@ mod tests {
             assert_eq!(detail.reason, plugin_platform::PLUGIN_CARD_PLATFORM_ONLY);
             let mut app_card = plugin_card_message("alice");
             app_card.client_msg_id = "cm-1".into();
-            if let Some(flare_im_core_protocol_grpc_types::common::MessageContent {
+            if let Some(flare_im_core_protocol::common::MessageContent {
                 content:
-                    Some(flare_im_core_protocol_grpc_types::common::message_content::Content::AppCard(
+                    Some(flare_im_core_protocol::common::message_content::Content::AppCard(
                         card,
                     )),
             }) = app_card.content.as_mut()

@@ -14,15 +14,13 @@ path = "src/main.rs"
 
 [dependencies]
 tower = { workspace = true }
-flare-im-server-runtime-config = { workspace = true }
+flare-im-server-runtime = { workspace = true, features = ["proto", "nats", "kafka", "grpc", "discovery"] }
 anyhow = { workspace = true }
 async-trait = { workspace = true }
 base64 = { workspace = true }
 chrono = { workspace = true }
 flare-im-transport = { workspace = true }
-flare-im-server-runtime = { workspace = true, features = ["proto", "nats", "kafka", "grpc", "discovery"] }
-flare-im-server-runtime-lifecycle = { workspace = true }
-flare-im-core-protocol-grpc-types = { workspace = true }
+flare-im-core-protocol = { workspace = true }
 flare-im-core-protocol-grpc = { workspace = true }
 futures = { workspace = true }
 moka = { workspace = true }

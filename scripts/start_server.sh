@@ -359,7 +359,7 @@ load_capability_env() {
     done
 }
 
-# Config tree (flare-im-server-runtime-config): every process gets --config "$CONFIG_DIR".
+# Config tree (flare_im_server_runtime::config): every process gets --config "$CONFIG_DIR".
 # Secrets are env: references in config/; logs/dev.env (git-ignored, 0600) holds every value the
 # local stack needs, so `set -a; . logs/dev.env; set +a; <bin> --config config --check-config`
 # reproduces a process's startup check. The infrastructure part is exported to every process;

@@ -47,7 +47,7 @@ where
             messages: result.messages.iter().map(message_to_proto).collect(),
             next_cursor: result.next_cursor,
             has_more: result.has_more,
-            pagination: Some(flare_im_core_protocol_grpc_types::common::Pagination {
+            pagination: Some(flare_im_core_protocol::common::Pagination {
                 cursor: req.cursor,
                 limit: req.limit,
                 has_more: result.has_more,

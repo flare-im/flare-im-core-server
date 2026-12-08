@@ -5,7 +5,7 @@
 //! 静态注册模式与发现失败时的回退地址都取 `registry.static.core.<段键>` 地址簿，不再按网关 × 下游
 //! 两两写覆盖。
 
-use flare_im_server_runtime_config::{Problems, Validate, ValidateContext};
+use flare_im_server_runtime::config::{Problems, Validate, ValidateContext};
 use serde::Deserialize;
 
 use crate::clients::CapabilityDownstreamConfig;
@@ -153,7 +153,7 @@ mod tests {
     use super::*;
     use crate::config::PRODUCT;
     use crate::discovery::StaticChannelPolicy;
-    use flare_im_server_runtime_config::{ConfigArgs, ConfigError, ConfigTree, ServiceSection};
+    use flare_im_server_runtime::config::{ConfigArgs, ConfigError, ConfigTree, ServiceSection};
     use std::time::Duration;
 
     /// 测试用的私有段：只嵌入网关共用的设置。

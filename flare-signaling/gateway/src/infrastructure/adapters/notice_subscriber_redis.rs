@@ -196,7 +196,7 @@ impl NoticeForwarder {
 mod tests {
     use super::*;
     use flare_im_core_contracts::Ctx;
-    use flare_im_core_protocol_grpc_types::common::{DataPacket, data_packet};
+    use flare_im_core_protocol::common::{DataPacket, data_packet};
     use flare_im_transport::transport::connection::Connection;
     use std::collections::HashMap;
     use std::sync::Mutex;
@@ -365,7 +365,7 @@ mod tests {
         }
     }
 
-    fn sent_notice(payload: &[u8]) -> flare_im_core_protocol_grpc_types::common::AppNotice {
+    fn sent_notice(payload: &[u8]) -> flare_im_core_protocol::common::AppNotice {
         match DataPacket::decode(payload).unwrap().payload {
             Some(data_packet::Payload::AppNotice(notice)) => notice,
             other => panic!("expected an app notice, got {other:?}"),

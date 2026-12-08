@@ -26,7 +26,7 @@ use flare_im_core_protocol_grpc::storage::storage_reader_service_server::{
     StorageReaderService, StorageReaderServiceServer,
 };
 use flare_im_core_protocol_grpc::storage::*;
-use flare_im_core_protocol_grpc_types::common::{
+use flare_im_core_protocol::common::{
     ConversationSummary, MessageSource, SendAckDurability,
 };
 use flare_im_server_runtime::auth::SignedActorType;
@@ -211,7 +211,7 @@ impl StorageReaderService for FakeReads {
         assert_eq!(request.after_seq, 6);
         assert_eq!(request.user_id, RECIPIENT);
         Ok(Response::new(QueryMessagesBySeqResponse {
-            messages: vec![flare_im_core_protocol_grpc_types::common::Message {
+            messages: vec![flare_im_core_protocol::common::Message {
                 server_id: "srv-smoke-grpc-1".into(),
                 conversation_id: request.conversation_id,
                 conversation_seq: 7,

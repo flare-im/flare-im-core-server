@@ -38,8 +38,8 @@ use std::time::{Duration, Instant};
 use flare_im_core_contracts::domain::push_policy::{
     alert_class_needs_delivery_watch, event_alert_class, message_alert_class,
 };
-use flare_im_core_protocol_grpc_types::common::event::Payload as EventPayload;
-use flare_im_core_protocol_grpc_types::common::{Event, Message};
+use flare_im_core_protocol::common::event::Payload as EventPayload;
+use flare_im_core_protocol::common::{Event, Message};
 use flare_im_core_service_kit::metrics::AccessGatewayMetrics;
 use tracing::{debug, info};
 

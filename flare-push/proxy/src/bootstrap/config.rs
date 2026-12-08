@@ -8,7 +8,7 @@ use flare_im_core_service_kit::config::{CoreProduct, ServiceMetrics};
 use flare_im_core_service_kit::push_trace::PushTraceConfig;
 use flare_im_server_runtime::mq::kafka::KafkaProducerConfig;
 use flare_im_server_runtime::mq::nats::{NatsProducerConfig, NatsStreamSpec, default_stream_specs};
-use flare_im_server_runtime_config::{
+use flare_im_server_runtime::config::{
     ConfigError, ConfigTree, Problems, Redis, RedisResource, ResourceRef, Secret, ServiceSection,
     Validate, ValidateContext, collect,
 };
@@ -101,7 +101,7 @@ impl Validate for PushProxySection {
 pub struct PushProxyConfig {
     pub listen: Option<SocketAddr>,
     pub metrics: Option<ServiceMetrics>,
-    pub registry: flare_im_server_runtime_config::Registry,
+    pub registry: flare_im_server_runtime::config::Registry,
     pub mq_backend: String,
     pub jetstream_url: String,
     pub push_request_topic: String,

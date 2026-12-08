@@ -259,4 +259,4 @@ Consul endpoint；正式模板仍须提供完整静态地址并跑真实消息 s
 
 ## 相关文档
 
-- [flare-im-server-runtime 服务发现文档](https://github.com/flare-im/flare-im-server-runtime/blob/main/flare-im-server-runtime-transport/src/discovery/README.md)
+- [flare-im-server-runtime 服务发现文档](https://github.com/flare-im/flare-im-server-runtime/blob/main/src/transport/discovery/README.md)

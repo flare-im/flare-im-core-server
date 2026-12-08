@@ -303,9 +303,9 @@ fn summary(id: &str, read: u32, unread: u32) -> MessageReadSummary {
     }
 }
 
-const SENT: i32 = flare_im_core_protocol_grpc_types::common::MessageStatus::Sent as i32;
-const RECALLED: i32 = flare_im_core_protocol_grpc_types::common::MessageStatus::Recalled as i32;
-const DELETED: i32 = flare_im_core_protocol_grpc_types::common::MessageStatus::Deleted as i32;
+const SENT: i32 = flare_im_core_protocol::common::MessageStatus::Sent as i32;
+const RECALLED: i32 = flare_im_core_protocol::common::MessageStatus::Recalled as i32;
+const DELETED: i32 = flare_im_core_protocol::common::MessageStatus::Deleted as i32;
 
 /// The member lookup request (`member_ids`) the Orchestrator's membership check sends, as `ctx`.
 async fn lookup(

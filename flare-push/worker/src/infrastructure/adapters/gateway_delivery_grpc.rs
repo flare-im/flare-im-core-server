@@ -10,7 +10,7 @@ use flare_im_core_protocol_grpc::access_gateway::{
     PushNotificationRequest, PushOptions,
     deliver_to_conversation_request::Payload as DeliverPayload,
 };
-use flare_im_core_protocol_grpc_types::common::EventEnvelopeDeliveryMode;
+use flare_im_core_protocol::common::EventEnvelopeDeliveryMode;
 use flare_im_core_service_kit::gateway::{GatewayRouter, GatewayRouterTrait};
 use flare_im_server_runtime::error::Result;
 use flare_im_server_runtime::{ErrorCode, flare_err};

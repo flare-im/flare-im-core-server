@@ -27,7 +27,7 @@ pub struct ApplicationBootstrap;
 impl ApplicationBootstrap {
     async fn run_with_runtime(
         context: ApplicationContext,
-        mut runtime: flare_im_server_runtime_lifecycle::ServiceRuntime,
+        mut runtime: flare_im_server_runtime::lifecycle::ServiceRuntime,
     ) -> Result<()> {
         info!(backend = %context.config.mq_backend, "Starting Storage Writer (MQ consumer via ServiceRuntime)");
 

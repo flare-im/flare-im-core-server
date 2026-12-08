@@ -43,7 +43,7 @@ impl AlertFacts {
     /// 请求给出的 seq，为 0 时取消息自己的。
     pub(super) fn of_message(
         class: AlertClass,
-        message: &flare_im_core_protocol_grpc_types::common::Message,
+        message: &flare_im_core_protocol::common::Message,
         conversation_seq: u64,
     ) -> Self {
         Self {
@@ -107,7 +107,7 @@ pub(super) fn alert_facts(
                 .iter()
                 .filter(|event| class_alerts(event_alert_class(event)))
                 .find_map(|event| match &event.payload {
-                    Some(flare_im_core_protocol_grpc_types::common::event::Payload::Message(
+                    Some(flare_im_core_protocol::common::event::Payload::Message(
                         message,
                     )) => Some((event, message)),
                     _ => None,
@@ -131,7 +131,7 @@ pub(super) fn alert_facts(
 #[cfg(test)]
 pub(super) fn mobile_message_payload_fixture() -> Vec<u8> {
     crate::infrastructure::adapters::GatewayPushPayloadCodec.encode_message(&MessagePushRequest {
-        messages: vec![flare_im_core_protocol_grpc_types::common::Message::default()],
+        messages: vec![flare_im_core_protocol::common::Message::default()],
         ..Default::default()
     })
 }

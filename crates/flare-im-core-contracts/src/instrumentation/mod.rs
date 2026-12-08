@@ -11,7 +11,7 @@ use serde::{Deserialize, Serialize};
 use serde_json::Value;
 
 use crate::Ctx;
-use flare_im_server_runtime_base::error::Result;
+use flare_im_server_runtime::base::error::Result;
 
 /// Core 对外承诺的业务埋点命名空间。
 pub mod probe_name {

@@ -4,7 +4,7 @@ use std::time::SystemTime;
 
 use flare_im_core_hooks::hooks::HookPointDescriptor;
 use flare_im_core_protocol_grpc::capability::*;
-use flare_im_server_runtime_gateway::errors::GatewayError;
+use flare_im_server_runtime::gateway::errors::GatewayError;
 use tonic::{Code, Status};
 
 use crate::application::commands::hook_config::HookCommandOutcome;

@@ -311,7 +311,7 @@ fn build_conversation_client(
 }
 
 async fn build_sequence_allocator(
-    registry: &flare_im_server_runtime_config::Registry,
+    registry: &flare_im_server_runtime::config::Registry,
     redis_client: Arc<redis::Client>,
     service_signer: flare_im_server_runtime::SignedContextSigner,
 ) -> Result<SequenceAllocator> {

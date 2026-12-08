@@ -1,6 +1,6 @@
 //! Capability contract errors.
 
-use flare_im_server_runtime_base::error::{ErrorBuilder, ErrorCode, FlareError};
+use flare_im_server_runtime::base::error::{ErrorBuilder, ErrorCode, FlareError};
 use std::fmt;
 
 #[derive(Debug)]

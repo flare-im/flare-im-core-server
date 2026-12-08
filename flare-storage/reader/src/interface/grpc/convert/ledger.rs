@@ -10,7 +10,7 @@ use crate::domain::aggregate::{
 };
 
 fn message_write_ledger_limit(
-    pagination: Option<&flare_im_core_protocol_grpc_types::common::Pagination>,
+    pagination: Option<&flare_im_core_protocol::common::Pagination>,
 ) -> i64 {
     pagination
         .map(|pagination| pagination.limit)
@@ -20,7 +20,7 @@ fn message_write_ledger_limit(
 }
 
 pub(crate) fn message_write_ledger_offset(
-    pagination: Option<&flare_im_core_protocol_grpc_types::common::Pagination>,
+    pagination: Option<&flare_im_core_protocol::common::Pagination>,
 ) -> i64 {
     pagination
         .and_then(|pagination| pagination.cursor.trim().parse::<i64>().ok())
@@ -151,7 +151,7 @@ mod tests {
         let request = QueryMessageWriteLedgerRequest {
             conversation_id: " conv-a ".to_string(),
             updated_after: 1_700_000_000,
-            pagination: Some(flare_im_core_protocol_grpc_types::common::Pagination {
+            pagination: Some(flare_im_core_protocol::common::Pagination {
                 cursor: "40".to_string(),
                 limit: 5_000,
                 has_more: false,

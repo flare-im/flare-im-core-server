@@ -27,7 +27,7 @@ use flare_im_core_contracts::request_context::context_to_mq_metadata;
 use flare_im_core_contracts::timeline::TimelineMetadata;
 use flare_im_core_contracts::timeline::embed_timeline_in_extra_map;
 use flare_im_core_contracts::timestamp::current_millis;
-use flare_im_core_protocol_grpc_types::common::{
+use flare_im_core_protocol::common::{
     Event, EventType, Message, MqEnvelope, PushEnvelope,
 };
 use flare_im_server_runtime::mq::producer::{Producer, ProducerError};
@@ -211,7 +211,7 @@ impl MqPushRepository {
             },
             request_id: None,
             payload: include_payload.then(|| {
-                flare_im_core_protocol_grpc_types::common::event::Payload::Message(message.clone())
+                flare_im_core_protocol::common::event::Payload::Message(message.clone())
             }),
         }
     }
@@ -785,7 +785,7 @@ impl PushRepository for MqPushRepository {
 mod tests {
     use super::*;
     use flare_im_core_contracts::constants::topics::TOPIC_MESSAGE_MAIN;
-    use flare_im_core_protocol_grpc_types::common::MqEnvelope;
+    use flare_im_core_protocol::common::MqEnvelope;
     use flare_im_server_runtime::Context;
     use flare_im_server_runtime::mq::producer::ProducerMessage;
     use std::sync::Mutex;
@@ -1010,7 +1010,7 @@ mod tests {
             Some("true")
         );
         match envelope.payload.expect("event payload should exist") {
-            flare_im_core_protocol_grpc_types::common::mq_envelope::Payload::Event(event) => {
+            flare_im_core_protocol::common::mq_envelope::Payload::Event(event) => {
                 assert_eq!(event.conversation_id, "conversation-large");
                 assert_eq!(event.conversation_seq, 99);
                 assert_eq!(event.r#type, EventType::EventMessage as i32);
@@ -1075,10 +1075,10 @@ mod tests {
             Some("false")
         );
         match envelope.payload.expect("event payload should exist") {
-            flare_im_core_protocol_grpc_types::common::mq_envelope::Payload::Event(event) => {
+            flare_im_core_protocol::common::mq_envelope::Payload::Event(event) => {
                 assert_eq!(event.event_id, "message-inline:message-small");
                 match event.payload.expect("inline message should exist") {
-                    flare_im_core_protocol_grpc_types::common::event::Payload::Message(inline) => {
+                    flare_im_core_protocol::common::event::Payload::Message(inline) => {
                         assert_eq!(inline.server_id, "message-small");
                         assert_eq!(inline.conversation_id, "conversation-small");
                         assert_eq!(inline.conversation_seq, 7);

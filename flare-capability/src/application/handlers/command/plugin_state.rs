@@ -27,7 +27,7 @@ use flare_im_core_capability_core::plugin::state::{
     SharedState, SharedStateOrder, valid_entity_id,
 };
 use flare_im_core_capability_core::plugin::ui::{UiActionTarget, UiDocument};
-use flare_im_core_protocol_grpc_types::common::PluginStateEvent;
+use flare_im_core_protocol::common::PluginStateEvent;
 use flare_im_core_service_kit::metrics::REGISTRY;
 use flare_im_core_service_kit::plugin_platform::{PLUGIN_CARD_UNBOUND, PLUGIN_MESSAGE_RECALLED};
 use once_cell::sync::Lazy;

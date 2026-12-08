@@ -192,7 +192,7 @@ pub(super) async fn member_rows_carry_personal_settings_only_for_their_owner() {
     let handler = handler(repo.clone());
     type Row = (String, bool, bool, bool);
     let rows = |participants: Vec<
-        flare_im_core_protocol_grpc_types::common::ConversationParticipant,
+        flare_im_core_protocol::common::ConversationParticipant,
     >|
      -> Vec<Row> {
         let mut rows: Vec<Row> = participants
@@ -374,7 +374,7 @@ pub(super) async fn member_rows_carry_personal_settings_only_for_their_owner() {
         flare_im_core_protocol_grpc::conversation::ManageParticipantsRequest {
             conversation_id: group.clone(),
             to_add: vec![
-                flare_im_core_protocol_grpc_types::common::ConversationParticipant {
+                flare_im_core_protocol::common::ConversationParticipant {
                     user_id: "dave".into(),
                     ..Default::default()
                 },

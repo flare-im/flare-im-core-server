@@ -17,8 +17,8 @@ pub mod timeline;
 pub mod timestamp;
 pub mod wal;
 
-pub use flare_im_server_runtime_base::context::Ctx;
-pub use flare_im_server_runtime_messaging::eventbus::{EventEnvelope, TopicEventBus};
+pub use flare_im_server_runtime::base::context::Ctx;
+pub use flare_im_server_runtime::messaging::eventbus::{EventEnvelope, TopicEventBus};
 
 pub use abstractions::storage_payload::{EXTRA_KEY_SYNC, EXTRA_KEY_TAGS, StorageMessagePayload};
 pub use domain::{

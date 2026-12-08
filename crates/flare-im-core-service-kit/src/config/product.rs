@@ -8,7 +8,7 @@ use std::collections::HashMap;
 use std::net::SocketAddr;
 use std::time::Duration;
 
-use flare_im_server_runtime_config::{
+use flare_im_server_runtime::config::{
     ConfigError, ConfigTree, Kafka, Nats, Postgres, Problems, Product, Redis, ResourceRef,
     ServiceEntry, Validate, ValidateContext, collect,
 };
@@ -377,7 +377,7 @@ impl CoreProduct {
 /// 单条配置问题。
 pub fn problem(path: impl Into<String>, message: impl Into<String>) -> ConfigError {
     ConfigError {
-        problems: vec![flare_im_server_runtime_config::Problem {
+        problems: vec![flare_im_server_runtime::config::Problem {
             path: path.into(),
             message: message.into(),
             origin: None,

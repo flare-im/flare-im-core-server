@@ -701,7 +701,7 @@ impl From<OnlineLogin> for LoginRequest {
 
 /// 心跳里上报给 Online 的服务端测量。
 impl From<crate::domain::aggregate::QualitySample>
-    for flare_im_core_protocol_grpc_types::common::ConnectionQuality
+    for flare_im_core_protocol::common::ConnectionQuality
 {
     fn from(sample: crate::domain::aggregate::QualitySample) -> Self {
         Self {

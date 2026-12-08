@@ -6,7 +6,7 @@ use flare_im_core_service_kit::control_auth::{CORE_PROJECTION_AUDIENCE, require_
 use flare_im_server_runtime::{
     grpc::middleware::signed_context::verify_signed_context_metadata, require_staff_permission,
 };
-use flare_im_server_runtime_gateway::errors::GatewayError;
+use flare_im_server_runtime::gateway::errors::GatewayError;
 use tonic::{Code, Request, Response, Status};
 
 use super::CapabilityGrpcServer;

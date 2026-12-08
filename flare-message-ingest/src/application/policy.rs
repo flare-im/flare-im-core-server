@@ -12,7 +12,7 @@ use std::collections::HashMap;
 use std::sync::Mutex;
 use std::time::{SystemTime, UNIX_EPOCH};
 
-use flare_im_core_protocol_grpc_types::common::Message;
+use flare_im_core_protocol::common::Message;
 use flare_im_server_runtime::error::{ErrorBuilder, ErrorCode, Result};
 
 const DEFAULT_WINDOW_MS: u64 = 1000;

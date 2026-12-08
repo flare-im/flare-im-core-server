@@ -11,7 +11,7 @@ use std::sync::Arc;
 use async_trait::async_trait;
 use flare_im_core_contracts::Ctx;
 use flare_im_core_protocol_grpc::signaling::router::{RouteEventRequest, RouteOptions};
-use flare_im_core_protocol_grpc_types::common::Event;
+use flare_im_core_protocol::common::Event;
 use flare_im_server_runtime::client::request_with_context;
 use flare_im_server_runtime::error::{ErrorBuilder, ErrorCode as ServerErrorCode, Result};
 use flare_im_server_runtime::{

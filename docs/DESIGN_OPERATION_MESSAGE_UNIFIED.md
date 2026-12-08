@@ -109,7 +109,7 @@ impl OperationMessageBuilder {
     pub fn build_recall_message(
         req: &RecallMessageRequest,
         conversation_id: &str,
-    ) -> Result<flare_im_core_protocol_grpc_types::Message> {
+    ) -> Result<flare_im_core_protocol::Message> {
         // 构建 MessageOperation（直接使用，不需要 base64 编码）
         let operation = MessageOperation {
             operation_type: OperationType::Recall as i32,
@@ -132,11 +132,11 @@ impl OperationMessageBuilder {
         };
         
         // 构建 Message（直接使用 MessageOperation）
-        let mut message = flare_im_core_protocol_grpc_types::Message {
+        let mut message = flare_im_core_protocol::Message {
             server_id: format!("op_{}", uuid::Uuid::new_v4()),
             conversation_id: conversation_id.to_string(),
             sender_id: req.operator_id.clone(),
-            message_type: flare_im_core_protocol_grpc_types::MessageType::Operation as i32,
+            message_type: flare_im_core_protocol::MessageType::Operation as i32,
             content: Some(MessageContent {
                 content: Some(Content::Operation(operation)), // 直接使用 MessageOperation
             }),
@@ -209,11 +209,11 @@ pub async fn handle_send_message(
 /// 注意：operation 参数直接是 MessageOperation，不需要从 NotificationContent 中提取
 async fn execute_operation(
     &self,
-    operation: &flare_im_core_protocol_grpc_types::common::MessageOperation,
-    message: &flare_im_core_protocol_grpc_types::Message,
+    operation: &flare_im_core_protocol::common::MessageOperation,
+    message: &flare_im_core_protocol::Message,
     cmd: &SendMessageCommand,
 ) -> Result<()> {
-    use flare_im_core_protocol_grpc_types::common::{OperationType, message_operation::OperationData};
+    use flare_im_core_protocol::common::{OperationType, message_operation::OperationData};
     
     let app_id = cmd.app.as_ref()
         .map(|t| t.app_id.as_str())

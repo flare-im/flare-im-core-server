@@ -289,7 +289,7 @@ mod static_policy_tests {
     }
 
     /// 非静态注册、解析器没有发现客户端：路由按 URI 回退（与旧的「未配注册中心」同语义）。
-    fn app_config_without_registry() -> flare_im_server_runtime_config::Registry {
+    fn app_config_without_registry() -> flare_im_server_runtime::config::Registry {
         let value: toml::Value =
             toml::from_str("mode = \"consul\"\nendpoints = [\"http://127.0.0.1:1\"]\n").unwrap();
         value.try_into().unwrap()

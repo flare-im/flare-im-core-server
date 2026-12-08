@@ -1,6 +1,6 @@
 //! 下行事件批（领域形状）：网关校验并补齐会话、水位与投递方式，编码在 infrastructure。
 
-use flare_im_core_protocol_grpc_types::common::Event;
+use flare_im_core_protocol::common::Event;
 
 /// 事件批的投递方式。取值与客户端协议的编码一致。
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]

@@ -193,7 +193,7 @@ impl MessageIngestHandler {
     /// 开头，任何会话 ID、客户端 ID 都拼不出这个前缀，用户先占同一组 ID 也碰不到代发卡。
     fn card_post_idempotency_key(
         app_id: &str,
-        message: &flare_im_core_protocol_grpc_types::common::Message,
+        message: &flare_im_core_protocol::common::Message,
     ) -> Option<String> {
         let client_msg_id = message.client_msg_id.trim();
         if client_msg_id.is_empty() {
@@ -226,7 +226,7 @@ impl MessageIngestHandler {
     fn idempotency_key(
         app_id: &str,
         device_id: Option<&str>,
-        message: &flare_im_core_protocol_grpc_types::common::Message,
+        message: &flare_im_core_protocol::common::Message,
     ) -> Option<String> {
         let client_msg_id = message.client_msg_id.trim();
         if client_msg_id.is_empty() {
@@ -538,7 +538,7 @@ impl MessageIngestHandler {
     async fn replay_from_ledger(
         &self,
         app_id: &str,
-        message: &flare_im_core_protocol_grpc_types::common::Message,
+        message: &flare_im_core_protocol::common::Message,
     ) -> Result<Option<SendMessageOutcome>> {
         let Some((ledger, policy)) = self.idempotency_ledger.as_ref() else {
             return Ok(None);
@@ -793,7 +793,7 @@ const MESSAGE_APP_ATTRIBUTES: [&str; 2] = ["app_id", "x-app-id"];
 /// attributes 里的应用声明必须与发送上下文的应用一致：Storage Writer 曾按 `app_id`
 /// 选择落库应用，PreSend Hook 又能整体改写 attributes（W11-T）。
 fn ensure_app_attributes_match(
-    message: &flare_im_core_protocol_grpc_types::common::Message,
+    message: &flare_im_core_protocol::common::Message,
     app_id: &str,
 ) -> Result<()> {
     for key in MESSAGE_APP_ATTRIBUTES {
@@ -991,10 +991,10 @@ impl Drop for IdempotencyReservation {
 ///
 /// [`PLUGIN_CARD_PLATFORM_ONLY`]: flare_im_core_service_kit::plugin_platform::PLUGIN_CARD_PLATFORM_ONLY
 fn after_pre_send(
-    hooked: flare_im_core_protocol_grpc_types::common::Message,
-    card_post: Option<flare_im_core_protocol_grpc_types::common::Message>,
+    hooked: flare_im_core_protocol::common::Message,
+    card_post: Option<flare_im_core_protocol::common::Message>,
     conversation_id: &str,
-) -> Result<flare_im_core_protocol_grpc_types::common::Message> {
+) -> Result<flare_im_core_protocol::common::Message> {
     use flare_im_core_service_kit::plugin_platform;
     if let Some(signed) = card_post {
         return Ok(signed);
@@ -1115,7 +1115,7 @@ mod tests {
 
     #[test]
     fn idempotency_key_is_scoped_by_conversation() {
-        let mut first = flare_im_core_protocol_grpc_types::common::Message {
+        let mut first = flare_im_core_protocol::common::Message {
             conversation_id: "conv-a".to_string(),
             sender_id: "sender-1".to_string(),
             client_msg_id: "client-1".to_string(),
@@ -1142,7 +1142,7 @@ mod tests {
 
     #[test]
     fn idempotency_key_is_scoped_by_trusted_device_when_available() {
-        let message = flare_im_core_protocol_grpc_types::common::Message {
+        let message = flare_im_core_protocol::common::Message {
             conversation_id: "conv-a".to_string(),
             sender_id: "sender-1".to_string(),
             client_msg_id: "client-1".to_string(),
@@ -1166,7 +1166,7 @@ mod tests {
     #[test]
     fn durable_publish_failure_returns_wal_accepted_outcome() {
         let submission = crate::domain::aggregate::MessageSubmission {
-            message: flare_im_core_protocol_grpc_types::common::Message {
+            message: flare_im_core_protocol::common::Message {
                 conversation_id: "conv-1".to_string(),
                 conversation_seq: 42,
                 ..Default::default()
@@ -1187,7 +1187,7 @@ mod tests {
     #[test]
     fn transient_publish_failure_is_not_recovered_by_wal() {
         let submission = crate::domain::aggregate::MessageSubmission {
-            message: flare_im_core_protocol_grpc_types::common::Message {
+            message: flare_im_core_protocol::common::Message {
                 conversation_id: "conv-1".to_string(),
                 conversation_seq: 7,
                 ..Default::default()
@@ -1251,7 +1251,7 @@ mod tests {
 
     #[test]
     fn app_attributes_must_match_the_send_app() {
-        let mut message = flare_im_core_protocol_grpc_types::common::Message::default();
+        let mut message = flare_im_core_protocol::common::Message::default();
         assert!(ensure_app_attributes_match(&message, "app-a").is_ok());
         for key in MESSAGE_APP_ATTRIBUTES {
             message.attributes.clear();

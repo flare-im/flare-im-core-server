@@ -15,16 +15,13 @@ name = "flare-capability"
 path = "src/main.rs"
 
 [dependencies]
-flare-im-server-runtime-config = { workspace = true }
+flare-im-server-runtime = { workspace = true, features = ["grpc", "discovery", "postgres", "gateway"] }
 flare-im-core-contracts = { workspace = true }
 flare-im-core-service-kit = { workspace = true }
 flare-im-core-hooks = { workspace = true }
 flare-im-core-capability-core = { workspace = true }
-flare-im-server-runtime-base = { version = "1.0.0", path = "../../flare-im-server-runtime/flare-im-server-runtime-base" }
-flare-im-core-protocol-grpc-types = { workspace = true }
+flare-im-core-protocol = { workspace = true }
 flare-im-core-protocol-grpc = { workspace = true }
-flare-im-server-runtime = { workspace = true, features = ["grpc", "discovery", "postgres"] }
-flare-im-server-runtime-lifecycle = { workspace = true }
 
 tokio = { workspace = true }
 
@@ -51,7 +48,6 @@ aes-gcm = "0.10"
 ed25519-dalek = { version = "3.0.0", features = ["pkcs8", "pem"] }
 aws-sdk-s3 = { workspace = true }
 aws-config = { workspace = true }
-flare-im-server-runtime-gateway = { path = "../../flare-im-server-runtime/flare-im-server-runtime-gateway" }
 
 sqlx = { workspace = true, features = ["uuid"] }
 

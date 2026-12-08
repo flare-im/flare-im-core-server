@@ -3,7 +3,7 @@
 
 use std::time::Duration;
 
-use flare_im_server_runtime_config::{Problems, Validate, ValidateContext};
+use flare_im_server_runtime::config::{Problems, Validate, ValidateContext};
 use serde::Deserialize;
 
 use super::buffer::{HookExecutionBufferSettings, sample_every};

@@ -123,7 +123,7 @@ pub(super) fn into_status(error: PluginRegistryError) -> Status {
     match &error {
         PluginRegistryError::Invalid(reason) => Status::invalid_argument(reason.clone()),
         PluginRegistryError::IdempotencyConflict => {
-            flare_im_server_runtime_gateway::errors::GatewayError::rpc_status(
+            flare_im_server_runtime::gateway::errors::GatewayError::rpc_status(
                 tonic::Code::AlreadyExists,
                 "IDEMPOTENCY_CONFLICT",
                 "idempotency key already used",

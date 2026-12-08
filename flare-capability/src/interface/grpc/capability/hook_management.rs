@@ -12,7 +12,7 @@ use flare_im_server_runtime::auth::management::{
     DEPLOYMENT_SCOPE_APP,
     permission::{HOOKS_DEPLOYMENT_WRITE, HOOKS_READ},
 };
-use flare_im_server_runtime_gateway::errors::GatewayError;
+use flare_im_server_runtime::gateway::errors::GatewayError;
 use tonic::{Code, Request, Response, Status};
 
 use crate::application::commands::hook_config::{

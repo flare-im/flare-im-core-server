@@ -60,6 +60,7 @@ jobs:
           }
           clone https://github.com/flare-im/flare-im-transport.git "flare-im-transport"
           clone https://github.com/flare-im/flare-im-notify-rules.git "flare-im-notify-rules"
+          clone https://github.com/flare-im/flare-im-core-protocol.git "flare-im-core-protocol"
           clone https://github.com/flare-im/flare-im-core-protocol-grpc.git "flare-im-core-protocol-grpc"
           clone https://github.com/flare-im/flare-im-server-runtime.git "flare-im-server-runtime"
           clone https://github.com/flare-im/flare-im-plugin-sdk.git "flare-im-plugin-sdk"

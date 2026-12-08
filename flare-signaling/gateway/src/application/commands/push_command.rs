@@ -3,7 +3,7 @@
 //! PushMessage / PushEvent / PushNotification / PushAck / PushCustom / PushCapability 均使用 user_ids + options。
 
 use crate::domain::aggregate::ConnectionFilter;
-use flare_im_core_protocol_grpc_types::common::{Event, Message};
+use flare_im_core_protocol::common::{Event, Message};
 
 /// 推送消息命令（对应 PushMessageRequest）
 #[derive(Debug, Clone)]

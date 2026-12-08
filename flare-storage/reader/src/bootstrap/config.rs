@@ -4,7 +4,7 @@ use std::net::SocketAddr;
 
 use flare_im_core_service_kit::config::{self as kit, ServiceMetrics};
 use flare_im_core_service_kit::redis_connection::RedisConnectionLimits;
-use flare_im_server_runtime_config::{
+use flare_im_server_runtime::config::{
     ConfigError, ConfigTree, Nats, Postgres, Problems, Redis, ResourceRef, Secret, ServiceSection,
     Validate, ValidateContext, collect,
 };
@@ -114,7 +114,7 @@ pub struct StorageReaderConfig {
     pub audit_nats_url: Option<String>,
     pub listen: Option<SocketAddr>,
     pub metrics: Option<ServiceMetrics>,
-    pub registry: flare_im_server_runtime_config::Registry,
+    pub registry: flare_im_server_runtime::config::Registry,
 }
 
 impl StorageReaderConfig {

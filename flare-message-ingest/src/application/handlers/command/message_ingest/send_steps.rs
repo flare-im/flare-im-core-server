@@ -25,7 +25,7 @@ impl MessageIngestHandler {
     pub(super) async fn begin_idempotent_send(
         &self,
         app_id: &str,
-        message: &flare_im_core_protocol_grpc_types::common::Message,
+        message: &flare_im_core_protocol::common::Message,
         idem_key: Option<&String>,
         fingerprint: String,
     ) -> Result<ControlFlow<SendMessageOutcome, Option<IdempotencyReservation>>> {
@@ -110,7 +110,7 @@ impl MessageIngestHandler {
         &self,
         app_id: &str,
         app_lookup: &AppLookup,
-        message: &flare_im_core_protocol_grpc_types::common::Message,
+        message: &flare_im_core_protocol::common::Message,
     ) -> Result<()> {
         if let Some(limiter) = self.send_rate_limiter.as_ref() {
             let rate_limit_start = Instant::now();
@@ -132,9 +132,9 @@ impl MessageIngestHandler {
     pub(super) async fn run_pre_send_stage(
         &self,
         ctx: &Ctx,
-        message: flare_im_core_protocol_grpc_types::common::Message,
+        message: flare_im_core_protocol::common::Message,
         app_id: &str,
-    ) -> Result<flare_im_core_protocol_grpc_types::common::Message> {
+    ) -> Result<flare_im_core_protocol::common::Message> {
         // 2. 执行 PreSend Hook（经统一扩展编排器）
         // System/notification messages of a trusted business integration service have a
         // verified Service provenance. They do not represent a user pre-send action; a business
@@ -179,7 +179,7 @@ impl MessageIngestHandler {
     pub(super) async fn ensure_conversation_stage(
         &self,
         ctx: &Ctx,
-        message: &flare_im_core_protocol_grpc_types::common::Message,
+        message: &flare_im_core_protocol::common::Message,
         app_id: &str,
     ) -> Result<()> {
         if !flare_im_core_contracts::constants::user_inbox::is_user_inbox_conversation_id(
@@ -241,7 +241,7 @@ impl MessageIngestHandler {
 /// 阅后即焚：命令或消息自带的保留策略开启时，秒数必须为正，并改写成首次阅读后焚毁。
 pub(super) fn message_with_burn_policy(
     cmd: SendMessageCommand,
-) -> Result<flare_im_core_protocol_grpc_types::common::Message> {
+) -> Result<flare_im_core_protocol::common::Message> {
     let mut message = cmd.message;
     let burn_enabled = cmd.burn_enabled || message.retention_policy.is_some();
     let burn_after_read_seconds = cmd.burn_after_read_seconds.or_else(|| {
@@ -266,7 +266,7 @@ pub(super) fn message_with_burn_policy(
 
 pub(super) fn persistence_mode_for(
     profile: &crate::domain::aggregate::MessageProfile,
-    message: &flare_im_core_protocol_grpc_types::common::Message,
+    message: &flare_im_core_protocol::common::Message,
 ) -> PersistenceMode {
     if profile.is_temporary() {
         PersistenceMode::ForcePushOnly

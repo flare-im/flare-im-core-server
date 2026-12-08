@@ -12,7 +12,7 @@ use flare_im_core_protocol_grpc::{
     },
     conversation::*,
 };
-use flare_im_core_protocol_grpc_types::common::{ConversationDetail, ConversationParticipant};
+use flare_im_core_protocol::common::{ConversationDetail, ConversationParticipant};
 use flare_im_server_runtime::SignedContextVerifier;
 use serde_json::json;
 use std::sync::Mutex;

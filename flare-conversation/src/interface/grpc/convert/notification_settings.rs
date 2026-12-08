@@ -4,7 +4,7 @@ use flare_im_core_protocol_grpc::conversation::{
     BatchGetUserNotificationSettingsRequest, ListNotificationSubscribersRequest,
     ListNotificationSubscribersResponse, UpdateUserNotificationSettingsRequest,
 };
-use flare_im_core_protocol_grpc_types::common::{
+use flare_im_core_protocol::common::{
     QuietHours as ProtoQuietHours, UserNotificationSettings as ProtoUserNotificationSettings,
 };
 
@@ -107,11 +107,11 @@ mod tests {
         assert!(quiet.allow_mentions);
         assert_eq!(
             wire.preview,
-            flare_im_core_protocol_grpc_types::common::NotificationPreview::SenderOnly as i32
+            flare_im_core_protocol::common::NotificationPreview::SenderOnly as i32
         );
         assert_eq!(
             wire.multi_device,
-            flare_im_core_protocol_grpc_types::common::MultiDeviceAlertPolicy::BadgeOnly as i32
+            flare_im_core_protocol::common::MultiDeviceAlertPolicy::BadgeOnly as i32
         );
         assert_eq!(wire.settings_version, 9);
 

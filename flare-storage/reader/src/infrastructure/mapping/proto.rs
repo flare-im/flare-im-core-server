@@ -7,7 +7,7 @@ use prost::Message as ProstMessage;
 pub use flare_im_core_contracts::message::{message_from_proto, message_to_proto};
 
 /// 从 proto Event 转为领域 Event（整条 event 序列化存于 payload_bytes；operator_id 由 metadata 注入，此处填空）
-pub fn event_from_proto(p: &flare_im_core_protocol_grpc_types::common::Event) -> Event {
+pub fn event_from_proto(p: &flare_im_core_protocol::common::Event) -> Event {
     let r#type = EventType::from_wire(p.r#type);
     let payload_bytes = p.encode_to_vec();
     Event {

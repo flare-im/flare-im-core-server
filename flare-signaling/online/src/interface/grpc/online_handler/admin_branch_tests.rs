@@ -6,7 +6,7 @@ use std::sync::Mutex;
 
 use ed25519_dalek::SigningKey;
 use ed25519_dalek::pkcs8::{EncodePrivateKey, EncodePublicKey};
-use flare_im_core_protocol_grpc_types::common::{
+use flare_im_core_protocol::common::{
     DeviceAppState as ProtoAppState, DeviceAttention as ProtoAttention,
 };
 use flare_im_core_service_kit::control_auth::{

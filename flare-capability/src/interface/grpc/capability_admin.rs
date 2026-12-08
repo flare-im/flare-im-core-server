@@ -10,7 +10,7 @@ use flare_im_server_runtime::auth::management::permission::{
     APP_READ, CAPABILITIES_READ, CAPABILITIES_WRITE, PLUGINS_READ,
 };
 use flare_im_server_runtime::error::ErrorCode;
-use flare_im_server_runtime_gateway::errors::GatewayError;
+use flare_im_server_runtime::gateway::errors::GatewayError;
 use tonic::{Code, Request, Response, Status};
 
 use crate::application::handlers::command::capability_switch::{
@@ -204,7 +204,7 @@ impl<R: AppRuntimeReader + 'static> CapabilityAdminService for CapabilityAdminGr
             .and_then(|value| value.to_str().ok())
             .filter(|value| !value.is_empty())
             .ok_or_else(|| Status::invalid_argument("idempotency key required"))?;
-        if !flare_im_server_runtime_gateway::routes::valid_identifier(capability_id) {
+        if !flare_im_server_runtime::gateway::routes::valid_identifier(capability_id) {
             return Err(Status::invalid_argument("invalid capability_id"));
         }
         tracing::info!(

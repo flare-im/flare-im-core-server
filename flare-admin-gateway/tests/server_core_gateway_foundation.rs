@@ -8,11 +8,11 @@ use flare_im_server_runtime::{
 fn gateway_generic_foundation_comes_from_server_core() {
     assert!(
         std::any::type_name::<HttpApiError>()
-            .starts_with("flare_im_server_runtime_transport::http::")
+            .starts_with("flare_im_server_runtime::transport::http::")
     );
     assert!(
         std::any::type_name::<AuthProviderConfig>()
-            .starts_with("flare_im_server_runtime_infra::auth::")
+            .starts_with("flare_im_server_runtime::infra::auth::")
     );
 
     fn assert_context_ext<T: ContextFromHeaders>() {}

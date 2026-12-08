@@ -214,8 +214,8 @@ async fn a_keyed_create_needs_the_integration_signature() {
         }
         request
     };
-    let group = flare_im_core_protocol_grpc_types::common::ConversationType::Group as i32;
-    let single = flare_im_core_protocol_grpc_types::common::ConversationType::Single as i32;
+    let group = flare_im_core_protocol::common::ConversationType::Group as i32;
+    let single = flare_im_core_protocol::common::ConversationType::Single as i32;
     let code = |result: Result<_, tonic::Status>| result.map(|_| ()).unwrap_err().code();
     assert_eq!(
         code(handler.create_conversation(create(None, group)).await),

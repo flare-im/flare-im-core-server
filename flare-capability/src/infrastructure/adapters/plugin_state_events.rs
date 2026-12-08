@@ -10,7 +10,7 @@
 use crate::domain::write_repo::plugin_state::PluginStateEventSink;
 use flare_im_core_protocol_grpc::message::ExecuteEventRequest;
 use flare_im_core_protocol_grpc::message::message_event_service_client::MessageEventServiceClient;
-use flare_im_core_protocol_grpc_types::common::{
+use flare_im_core_protocol::common::{
     Event, EventType, PluginStateEvent, event::Payload,
 };
 use flare_im_core_service_kit::discovery::GrpcChannelResolver;

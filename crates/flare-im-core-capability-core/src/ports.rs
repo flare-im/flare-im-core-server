@@ -1,7 +1,7 @@
 //! Capability extension ports.
 
 use async_trait::async_trait;
-use flare_im_server_runtime_base::context::Ctx;
+use flare_im_server_runtime::base::context::Ctx;
 
 use crate::context::{ConversationKind, ResolveTrigger};
 use crate::error::{CapabilityError, Result as CapabilityResult};
@@ -68,9 +68,9 @@ pub trait CapabilityPolicyBackend: Send + Sync {
     async fn set_staff_capability(
         &self,
         _command: StaffCapabilitySwitch<'_>,
-    ) -> flare_im_server_runtime_base::error::Result<bool> {
-        Err(flare_im_server_runtime_base::flare_err!(
-            flare_im_server_runtime_base::error::ErrorCode::ServiceUnavailable,
+    ) -> flare_im_server_runtime::base::error::Result<bool> {
+        Err(flare_im_server_runtime::flare_err!(
+            flare_im_server_runtime::base::error::ErrorCode::ServiceUnavailable,
             "capability command store unavailable"
         ))
     }

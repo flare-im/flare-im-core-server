@@ -131,7 +131,7 @@ cargo test -p flare-media --lib -- --ignored
 
 | 门禁 | 命令 | 通过标准 |
 |------|------|----------|
-| 协议主干 | `cd flare-im-core-protocol-grpc-types && rtk cargo test`；`cd flare-im-core-protocol-grpc && rtk cargo test` | proto 编译不回退。 |
+| 协议主干 | `cd flare-im-core-protocol && rtk cargo test`；`cd flare-im-core-protocol-grpc && rtk cargo test` | proto 编译不回退。 |
 | 服务端大群原语 | `cd flare-im-core && rtk cargo test -p flare-im-core-message-pipeline`；`rtk cargo test -p flare-orchestrator`；`rtk cargo test -p flare-push-server`；`rtk cargo test -p flare-im-arch-tests large_conversation` | 大群不物化全量收件人；push-only ping 不携带 inline message payload；recipient-less ping 走在线索引。 |
 | 传输与 runtime | `cd flare-im-transport && rtk cargo test --all-features`；`cd flare-im-server-runtime && rtk cargo test --all-features` | heartbeat half-open、runtime shutdown、MQ backpressure 等回归保持通过。 |
 | SDK 核心 | `cd flare-im-core-sdk && rtk cargo test`；`rtk cargo test --features storage-sqlite` | 可靠发送、SQLite 本地存储、sync lifecycle 不回退。 |

@@ -1,4 +1,4 @@
-use flare_im_core_protocol_grpc_types::common::MessageReactionState;
+use flare_im_core_protocol::common::MessageReactionState;
 use serde_json::Value;
 
 /// Only the server-owned JSON array is authoritative; a submitted string is not state.

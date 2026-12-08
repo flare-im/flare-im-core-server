@@ -14,7 +14,7 @@ use axum::{
 use flare_im_server_runtime::{
     AuthError, AuthenticatedPrincipal, TokenValidationRequest, TokenValidator, http::ApiResponse,
 };
-use flare_im_server_runtime_base::{
+use flare_im_server_runtime::base::{
     context::keys,
     error::{ErrorBuilder, ErrorCode},
 };

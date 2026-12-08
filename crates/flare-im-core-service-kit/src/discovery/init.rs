@@ -147,7 +147,7 @@ pub async fn register_runtime_service(
     service_address: SocketAddr,
     metadata: Option<std::collections::HashMap<String, String>>,
 ) -> Result<
-    Option<Box<dyn flare_im_server_runtime_lifecycle::registry::ServiceRegistry>>,
+    Option<Box<dyn flare_im_server_runtime::lifecycle::registry::ServiceRegistry>>,
     Box<dyn std::error::Error + Send + Sync>,
 > {
     let registry = register_service_from_config_with_metadata(

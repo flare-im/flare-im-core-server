@@ -99,7 +99,7 @@ impl PostgresMessageStore {
 async fn insert_write_ledger_row(
     tx: &mut sqlx::Transaction<'_, Postgres>,
     app_id: &str,
-    proto_msg: &flare_im_core_protocol_grpc_types::common::Message,
+    proto_msg: &flare_im_core_protocol::common::Message,
     seq: i64,
 ) -> Result<sqlx::postgres::PgQueryResult> {
     sqlx::query(
@@ -136,7 +136,7 @@ async fn insert_write_ledger_row(
 async fn insert_archived_message(
     tx: &mut sqlx::Transaction<'_, Postgres>,
     message: &Message,
-    proto_msg: &flare_im_core_protocol_grpc_types::common::Message,
+    proto_msg: &flare_im_core_protocol::common::Message,
     app_id: &str,
     seq: i64,
     extra_value: &serde_json::Map<String, serde_json::Value>,

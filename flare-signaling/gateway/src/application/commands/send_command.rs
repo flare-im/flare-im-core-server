@@ -1,5 +1,5 @@
-use flare_im_core_protocol_grpc_types::Message;
-use flare_im_core_protocol_grpc_types::common::Event;
+use flare_im_core_protocol::Message;
+use flare_im_core_protocol::common::Event;
 use std::collections::HashMap;
 
 use crate::domain::aggregate::{ClientAck, ClientPacket};

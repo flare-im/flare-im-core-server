@@ -115,7 +115,7 @@ pub(super) async fn recent_unread_conversations_follow_the_conversation_list_unr
         "recalled-2",
         2,
         "bob",
-        flare_im_core_protocol_grpc_types::common::MessageStatus::Recalled as i32,
+        flare_im_core_protocol::common::MessageStatus::Recalled as i32,
     )
     .await;
     // 新消息在 alice 的历史下限之下（她看不到）。

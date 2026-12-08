@@ -10,8 +10,8 @@ use flare_im_core_service_kit::discovery::{GrpcChannelResolver, RegistryView, Se
 use flare_im_core_service_kit::staff_context::{management_rpc_layer, management_rpc_verifier};
 use flare_im_server_runtime::auth::{KeySet, SignedContextVerifier};
 use flare_im_server_runtime::error::{ErrorBuilder, ErrorCode, Result};
-use flare_im_server_runtime_config::{Registry, Secret};
-use flare_im_server_runtime_gateway::context::RpcContextLayer;
+use flare_im_server_runtime::config::{Registry, Secret};
+use flare_im_server_runtime::gateway::context::RpcContextLayer;
 use sqlx::PgPool;
 use sqlx::postgres::PgPoolOptions;
 
@@ -292,7 +292,7 @@ async fn build_mq_feeds(config: &ConversationConfig) -> (Option<MqEventFeed>, Op
 #[cfg(test)]
 mod tests {
     use super::*;
-    use flare_im_server_runtime_config::{ConfigArgs, ConfigTree};
+    use flare_im_server_runtime::config::{ConfigArgs, ConfigTree};
 
     fn registry(vars: &[(&str, &str)]) -> Registry {
         let vars = vars.iter().map(|(k, v)| (k.to_string(), v.to_string()));

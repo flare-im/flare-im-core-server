@@ -1,7 +1,7 @@
 //! Ports of plugin entity shared state (`EVENT_MESSAGE_PLUGIN_STATE`): the bindings Storage Writer
 //! registers when it stores a plugin card, and the internal event entry that sequences and fans an
 //! event out (Orchestrator `ExecuteEvent`).
-use flare_im_core_protocol_grpc_types::common::PluginStateEvent;
+use flare_im_core_protocol::common::PluginStateEvent;
 
 /// One stored plugin card showing an entity.
 #[derive(Debug, Clone, PartialEq, Eq)]

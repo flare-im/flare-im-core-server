@@ -16,7 +16,7 @@ use tokio::io::AsyncReadExt;
 
 use crate::domain::ports::{MediaObjectRepository, ObjectRepositoryRef};
 use crate::domain::{ObjectStat, UploadContext, UploadedPartRecord};
-use flare_im_server_runtime_config::ObjectStorageResource;
+use flare_im_server_runtime::config::ObjectStorageResource;
 use serde::Deserialize;
 
 /// `services.media.object_store`: what the media service adds to `resources.object_storage.<name>`.

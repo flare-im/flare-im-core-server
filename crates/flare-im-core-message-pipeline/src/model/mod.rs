@@ -27,7 +27,7 @@ pub enum ConversationType {
 impl ConversationType {
     /// 从 proto 枚举值转换
     pub fn from_proto(value: i32) -> Self {
-        use flare_im_core_protocol_grpc_types::common::ConversationType as ProtoConversationType;
+        use flare_im_core_protocol::common::ConversationType as ProtoConversationType;
         match ProtoConversationType::try_from(value).ok() {
             Some(ProtoConversationType::Single) => Self::Single,
             Some(ProtoConversationType::Group) => Self::Group,
@@ -43,7 +43,7 @@ impl ConversationType {
 
     /// 转换为 proto 枚举值
     pub fn as_proto(&self) -> i32 {
-        use flare_im_core_protocol_grpc_types::common::ConversationType as ProtoConversationType;
+        use flare_im_core_protocol::common::ConversationType as ProtoConversationType;
         match self {
             ConversationType::Unspecified => ProtoConversationType::Unspecified as i32,
             ConversationType::Single => ProtoConversationType::Single as i32,

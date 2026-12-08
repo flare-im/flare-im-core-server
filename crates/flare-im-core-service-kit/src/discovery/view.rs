@@ -1,7 +1,7 @@
 //! 发现与静态地址簿的统一视图：服务按 `registry` 段选择注册中心或静态地址。
 
 use flare_im_server_runtime::error::{ErrorBuilder, ErrorCode, Result};
-use flare_im_server_runtime_config::{Registry, RegistryMode};
+use flare_im_server_runtime::config::{Registry, RegistryMode};
 
 use flare_im_server_runtime::discovery::DiscoveryTuning;
 

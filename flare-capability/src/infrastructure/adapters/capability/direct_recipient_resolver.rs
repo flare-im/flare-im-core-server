@@ -1,7 +1,7 @@
 //! 内建：单聊接收者解析。
 
 use async_trait::async_trait;
-use flare_im_server_runtime_base::context::Ctx;
+use flare_im_server_runtime::base::context::Ctx;
 
 use crate::domain::aggregate::capability::{
     CapabilityError, ConversationKind, RecipientResolveRequest, RecipientResolveResult,

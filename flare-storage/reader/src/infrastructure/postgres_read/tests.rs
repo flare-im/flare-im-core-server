@@ -16,8 +16,8 @@ fn conversation_high_water_uses_durable_event_stream() {
 #[test]
 fn replay_masks_only_edits_of_globally_deleted_messages_and_keeps_their_seq() {
     use super::{ProtoEvent, ProtoEventPayload, redact_deleted_edit_events};
-    use flare_im_core_protocol_grpc_types::common::message_content::Content;
-    use flare_im_core_protocol_grpc_types::common::{
+    use flare_im_core_protocol::common::message_content::Content;
+    use flare_im_core_protocol::common::{
         EventType, MessageContent, MessageDeleteEvent, MessageEditEvent, ReactionEvent, TextContent,
     };
     use std::collections::HashSet;

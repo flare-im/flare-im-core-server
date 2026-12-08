@@ -7,7 +7,7 @@ use std::collections::{HashMap, HashSet};
 use chrono::{DateTime, Utc};
 use flare_im_core_contracts::message::Message;
 use flare_im_core_contracts::timestamp::datetime_to_timestamp;
-use flare_im_core_protocol_grpc_types::common::{
+use flare_im_core_protocol::common::{
     ContentVisibility, MessageContent, MessageRetentionLifecycle, MessageRetentionState,
 };
 use flare_im_server_runtime::error::{ErrorCode, Result};
@@ -472,9 +472,9 @@ impl PostgresBaseStorage {
 
 fn offline_push_info_from_json(
     v: &Value,
-) -> Option<flare_im_core_protocol_grpc_types::common::OfflinePushInfo> {
+) -> Option<flare_im_core_protocol::common::OfflinePushInfo> {
     let o = v.as_object()?;
-    Some(flare_im_core_protocol_grpc_types::common::OfflinePushInfo {
+    Some(flare_im_core_protocol::common::OfflinePushInfo {
         title: o
             .get("title")
             .and_then(|t| t.as_str())

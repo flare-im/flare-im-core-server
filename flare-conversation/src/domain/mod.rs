@@ -15,7 +15,7 @@ pub use aggregate::read_receipt::{
     ReaderState, ReceiptMessage,
 };
 
-use flare_im_core_protocol_grpc_types::common::Message;
+use flare_im_core_protocol::common::Message;
 
 /// 会话类型枚举（与 proto ConversationType、数据库 conversation_type INT 对齐）
 ///

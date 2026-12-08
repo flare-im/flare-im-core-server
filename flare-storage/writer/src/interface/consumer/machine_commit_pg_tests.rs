@@ -6,7 +6,7 @@ use ed25519_dalek::{
     SigningKey,
     pkcs8::{EncodePrivateKey, EncodePublicKey},
 };
-use flare_im_core_protocol_grpc_types::common::{
+use flare_im_core_protocol::common::{
     MessageContent, SystemContent, message_content::Content,
 };
 use flare_im_core_service_kit::audit_effects::write_proof::{HEADER, ProofSigner, ProofVerifier};
@@ -73,8 +73,8 @@ fn keys() -> (ProofSigner, ProofVerifier, Ctx) {
         ctx,
     )
 }
-fn message(id: &str) -> flare_im_core_protocol_grpc_types::common::Message {
-    flare_im_core_protocol_grpc_types::common::Message {
+fn message(id: &str) -> flare_im_core_protocol::common::Message {
+    flare_im_core_protocol::common::Message {
         server_id: id.into(),
         conversation_id: "group:group-a".into(),
         client_msg_id: format!("cli-{id}"),
@@ -94,7 +94,7 @@ fn message(id: &str) -> flare_im_core_protocol_grpc_types::common::Message {
         ..Default::default()
     }
 }
-fn queued(message: &flare_im_core_protocol_grpc_types::common::Message, token: &str) -> Message {
+fn queued(message: &flare_im_core_protocol::common::Message, token: &str) -> Message {
     let headers = std::collections::HashMap::from([
         ("x-app-id".into(), "app-a".into()),
         (HEADER.into(), token.into()),

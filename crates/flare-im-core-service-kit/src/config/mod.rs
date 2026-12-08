@@ -12,7 +12,7 @@ mod product;
 mod startup;
 mod types;
 
-pub use flare_im_server_runtime_config::{ConfigError, ConfigTree, ServiceSection, Validate};
+pub use flare_im_server_runtime::config::{ConfigError, ConfigTree, ServiceSection, Validate};
 pub use product::*;
 pub use startup::{Startup, start};
 pub use types::*;

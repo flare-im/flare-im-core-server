@@ -20,7 +20,7 @@ use std::time::{SystemTime, UNIX_EPOCH};
 
 use ed25519_dalek::pkcs8::{DecodePrivateKey, DecodePublicKey};
 use ed25519_dalek::{Signature, Signer, SigningKey, VerifyingKey};
-use flare_im_core_protocol_grpc_types::SignedPushRecordV1;
+use flare_im_core_protocol::SignedPushRecordV1;
 use prost::Message as _;
 use sha2::{Digest, Sha256};
 

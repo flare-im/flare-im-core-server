@@ -1,7 +1,7 @@
 //! Request context: reading ids from the gRPC context and carrying it in MQ metadata.
 
 // 重新导出 flare-im-server-runtime 的 context 工具函数
-pub use flare_im_server_runtime_base::context_mapping::{
+pub use flare_im_server_runtime::base::context_mapping::{
     ctx_to_map as context_to_mq_metadata, map_to_ctx as context_from_mq_metadata,
 };
 
@@ -11,9 +11,9 @@ pub use flare_im_server_runtime::{
     require_ctx_from_request as require_context,
 };
 
-// 从 flare_im_server_runtime_base 导入 context 相关函数
+// 从 flare_im_server_runtime::base 导入 context 相关函数
 use crate::app::normalize_app_id;
-use flare_im_server_runtime_base::context::Ctx;
+use flare_im_server_runtime::base::context::Ctx;
 
 // 提供便捷函数
 pub fn extract_session_id_from_context(ctx: &Ctx) -> Option<String> {

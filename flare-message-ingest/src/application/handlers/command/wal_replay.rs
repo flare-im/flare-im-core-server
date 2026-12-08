@@ -191,7 +191,7 @@ fn replay_ctx(app_id: &str) -> Ctx {
 
 fn replay_persistence_mode(
     profile: &MessageProfile,
-    message: &flare_im_core_protocol_grpc_types::common::Message,
+    message: &flare_im_core_protocol::common::Message,
 ) -> PersistenceMode {
     if profile.is_temporary() {
         PersistenceMode::ForcePushOnly
@@ -212,8 +212,8 @@ mod tests {
     use crate::domain::aggregate::MessageSubmission;
     use crate::domain::aggregate::PersistenceMode;
     use crate::domain::write_repo::{WalPendingMessage, WalRepository};
-    use flare_im_core_protocol_grpc_types::common::message_content::Content;
-    use flare_im_core_protocol_grpc_types::common::{
+    use flare_im_core_protocol::common::message_content::Content;
+    use flare_im_core_protocol::common::{
         Message, MessageContent, NotificationContent, TextContent,
     };
     use flare_im_server_runtime::error::{ErrorBuilder, ErrorCode, Result};
@@ -727,7 +727,7 @@ mod tests {
         message.sender_id = "service-a".into();
         message.content = Some(MessageContent {
             content: Some(Content::System(
-                flare_im_core_protocol_grpc_types::common::SystemContent {
+                flare_im_core_protocol::common::SystemContent {
                     event_kind: "platform.notice".into(),
                     body: "hello".into(),
                     ..Default::default()

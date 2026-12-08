@@ -19,7 +19,7 @@ use flare_im_server_runtime::mq::kafka::{KafkaConsumerConfig, KafkaProducerConfi
 use flare_im_server_runtime::mq::nats::{
     NatsConsumerConfig, NatsProducerConfig, NatsStreamSpec, default_stream_specs,
 };
-use flare_im_server_runtime_config::{
+use flare_im_server_runtime::config::{
     Nats, Postgres, Problems, Redis, Registry, ResourceRef, Secret, ValidateContext, collect,
 };
 use serde::Deserialize;
@@ -183,7 +183,7 @@ fn default_business_type() -> String {
     "im".into()
 }
 fn default_conversation_type() -> i32 {
-    flare_im_core_protocol_grpc_types::common::ConversationType::Single as i32
+    flare_im_core_protocol::common::ConversationType::Single as i32
 }
 fn default_sender_type() -> String {
     "user".into()
@@ -427,7 +427,7 @@ pub mod test_support {
             ),
         )
         .unwrap();
-        let args = flare_im_server_runtime_config::ConfigArgs {
+        let args = flare_im_server_runtime::config::ConfigArgs {
             config: vec![file],
             ..Default::default()
         };

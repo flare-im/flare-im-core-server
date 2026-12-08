@@ -7,13 +7,13 @@ use flare_im_core_protocol_grpc::sync::{
     sync_service_client::SyncServiceClient,
     sync_service_server::{SyncService, SyncServiceServer},
 };
-use flare_im_core_protocol_grpc_types::common::{Sync, SyncRes};
+use flare_im_core_protocol::common::{Sync, SyncRes};
 use std::sync::atomic::{AtomicUsize, Ordering};
 use std::time::Duration;
 use tonic::{Request, Response, Status};
 
 /// 静态注册：同 Cell 依赖都在地址簿 `registry.static.core` 里，地址是 `address:port`。
-pub(crate) fn configured(address: &str, port: u16) -> flare_im_server_runtime_config::Registry {
+pub(crate) fn configured(address: &str, port: u16) -> flare_im_server_runtime::config::Registry {
     let mut book = String::from("[static.core]\n");
     for key in [
         "conversation",
@@ -34,7 +34,7 @@ pub(crate) fn configured(address: &str, port: u16) -> flare_im_server_runtime_co
 }
 
 /// 静态注册但地址簿为空。
-pub(crate) fn empty_static() -> flare_im_server_runtime_config::Registry {
+pub(crate) fn empty_static() -> flare_im_server_runtime::config::Registry {
     toml::Value::Table(Default::default())
         .try_into()
         .expect("static registry")

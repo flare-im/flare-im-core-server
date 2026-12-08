@@ -1,6 +1,6 @@
 //! 消息存储辅助：extra 解析等（init_v2 使用 INT 类型，不再使用字符串 message_type/status/content_type）。
 
-use flare_im_core_protocol_grpc_types::common::MessageSource;
+use flare_im_core_protocol::common::MessageSource;
 use serde_json::{Value, from_value};
 use std::collections::HashMap;
 
@@ -63,7 +63,7 @@ pub fn parse_attributes_from_extra(extra_map: &HashMap<String, String>) -> HashM
 /// 从 JSONB 解析 MessageReadRecord 列表
 pub fn parse_read_by_from_jsonb(
     read_by: Option<Value>,
-) -> Vec<flare_im_core_protocol_grpc_types::common::MessageReadRecord> {
+) -> Vec<flare_im_core_protocol::common::MessageReadRecord> {
     read_by
         .and_then(|v| {
             from_value::<Vec<serde_json::Value>>(v).ok().map(|records| {
@@ -77,7 +77,7 @@ pub fn parse_read_by_from_jsonb(
                         let read_at = timestamp_json_to_millis(read_at_opt).unwrap_or_default();
                         let burned_at = timestamp_json_to_millis(burned_at_opt);
                         result.push(
-                            flare_im_core_protocol_grpc_types::common::MessageReadRecord {
+                            flare_im_core_protocol::common::MessageReadRecord {
                                 user_id: user_id.to_string(),
                                 read_at,
                                 retention_expired_at: burned_at,

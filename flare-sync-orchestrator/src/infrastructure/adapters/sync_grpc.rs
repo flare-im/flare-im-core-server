@@ -18,11 +18,11 @@ use flare_im_core_protocol_grpc::storage::{
     ConversationWindowTarget, GetConversationMessageHeadRequest, QueryConversationEventsRequest,
     QueryConversationsMessageWindowsRequest, QueryMessagesBySeqRequest,
 };
-use flare_im_core_protocol_grpc_types::Message;
-use flare_im_core_protocol_grpc_types::common::UserNotificationSettingsSync;
+use flare_im_core_protocol::Message;
+use flare_im_core_protocol::common::UserNotificationSettingsSync;
 use flare_im_core_service_kit::discovery::ConsulAgent;
 use flare_im_server_runtime::error::{ErrorBuilder, ErrorCode, FlareError};
-use flare_im_server_runtime_config::Registry;
+use flare_im_server_runtime::config::Registry;
 use prost::Message as _;
 use redis::aio::ConnectionManager;
 use std::collections::{BTreeMap, HashMap};
@@ -659,7 +659,7 @@ mod tests {
     /// 客户端的通知设置补丁原样翻成会话服务的部分更新；坏载荷报参数错误。
     #[test]
     fn notification_settings_patch_maps_to_the_update_request() {
-        use flare_im_core_protocol_grpc_types::common::{
+        use flare_im_core_protocol::common::{
             NotificationPreview, QuietHours, UserNotificationSettingsSync,
         };
         use prost::Message as _;

@@ -327,7 +327,7 @@ async fn dispatch_without_a_binding_verified_origin_is_denied() {
     let routes = Arc::new(PluginRouteBook::default());
     let service = identity(SignedActorType::Service);
     let unverified: Ctx =
-        Arc::new(flare_im_server_runtime_base::context::Context::with_request_id("r1"));
+        Arc::new(flare_im_server_runtime::base::context::Context::with_request_id("r1"));
     for ctx in [service, unverified] {
         let result =
             dispatch_remote(&ctx, &command(), &routes, &backend, Duration::from_secs(1)).await;

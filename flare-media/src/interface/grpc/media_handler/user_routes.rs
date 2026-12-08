@@ -163,7 +163,7 @@ async fn serve_file(
                     download: file.download,
                     response_headers: requested,
                     content_visibility: Some(
-                        flare_im_core_protocol_grpc_types::common::ContentVisibility::Available,
+                        flare_im_core_protocol::common::ContentVisibility::Available,
                     ),
                     ..Default::default()
                 },

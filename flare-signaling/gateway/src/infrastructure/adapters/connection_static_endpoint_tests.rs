@@ -102,7 +102,7 @@ impl OnlineService for LoopbackOnline {
     }
 }
 
-fn registry(mode: &str, port: u16) -> flare_im_server_runtime_config::Registry {
+fn registry(mode: &str, port: u16) -> flare_im_server_runtime::config::Registry {
     toml::from_str::<toml::Value>(&format!(
         "mode = {mode:?}\n[static.core]\nsignaling_online = \"http://127.0.0.1:{port}\"\n"
     ))
@@ -158,7 +158,7 @@ fn dynamic_registry_does_not_admit_the_static_configured_endpoint() {
 
 #[test]
 fn static_mode_without_an_online_address_fails_instead_of_using_a_default() {
-    let empty: flare_im_server_runtime_config::Registry = toml::from_str::<toml::Value>("")
+    let empty: flare_im_server_runtime::config::Registry = toml::from_str::<toml::Value>("")
         .unwrap()
         .try_into()
         .unwrap();

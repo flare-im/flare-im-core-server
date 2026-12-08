@@ -16,7 +16,7 @@ use std::sync::Arc;
 use std::sync::atomic::{AtomicU64, Ordering};
 use std::time::Duration;
 
-use flare_im_server_runtime_base::context::Ctx;
+use flare_im_server_runtime::base::context::Ctx;
 
 use crate::application::commands::capability_dispatch::DispatchCapability;
 use crate::domain::aggregate::capability::{
@@ -231,7 +231,7 @@ mod tests {
 
     use async_trait::async_trait;
     use flare_im_server_runtime::Context;
-    use flare_im_server_runtime_base::context::Ctx;
+    use flare_im_server_runtime::base::context::Ctx;
 
     use super::dispatch_capability_command;
     use crate::domain::aggregate::capability::{

@@ -18,8 +18,8 @@ use flare_im_server_runtime::{
     auth::{api_key::ApiKeyPepper, trusted_proxy::TrustedProxyChain},
     error::{FlareError, Result},
 };
-use flare_im_server_runtime_config::Registry;
-use flare_im_server_runtime_gateway::{
+use flare_im_server_runtime::config::Registry;
+use flare_im_server_runtime::gateway::{
     AudienceConfig, Gateway,
     admission::{Budget, BudgetConfig},
     auth::{ApiKeyProvider, AuthProvider, AuthRequest},
@@ -78,7 +78,7 @@ const ACCOUNT_SERVICES: &[(&str, DownstreamKind)] = &[
 type CredentialSubscription = (
     CredentialWatch,
     SnapshotUpdater<CredentialGrants>,
-    Arc<dyn flare_im_server_runtime_lifecycle::HealthCheck>,
+    Arc<dyn flare_im_server_runtime::lifecycle::HealthCheck>,
 );
 
 pub fn public_routes(capability_dispatch: bool) -> Result<Routes> {

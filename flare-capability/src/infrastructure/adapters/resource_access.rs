@@ -284,7 +284,7 @@ impl GrpcResourceAccess {
     async fn business_resource(
         &self,
         actor: &ResourceActor,
-        detail: &flare_im_core_protocol_grpc_types::common::ConversationDetail,
+        detail: &flare_im_core_protocol::common::ConversationDetail,
         read: &ResourceRead,
     ) -> Result<Value> {
         let authority = self

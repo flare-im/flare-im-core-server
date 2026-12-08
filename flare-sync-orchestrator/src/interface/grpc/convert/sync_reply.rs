@@ -3,9 +3,9 @@
 //! 会话详情与用户通知设置是会话服务的不透明载荷，在这里解码回客户端记录；
 //! 解码失败说明下游回包坏了，报内部错误。
 
-use flare_im_core_protocol_grpc_types::common::sync_res::Payload;
-use flare_im_core_protocol_grpc_types::common::sync_slice_item::Payload as SlicePayload;
-use flare_im_core_protocol_grpc_types::common::{
+use flare_im_core_protocol::common::sync_res::Payload;
+use flare_im_core_protocol::common::sync_slice_item::Payload as SlicePayload;
+use flare_im_core_protocol::common::{
     ConversationDetail, ConversationDetailSyncRes, ConversationParticipant,
     ConversationParticipantsSyncRes, ConversationSummary, ConversationSyncSlice,
     ConversationUserSettings as WireUserSettings, ConversationUserSettingsSyncRes,

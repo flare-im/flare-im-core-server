@@ -1,6 +1,6 @@
 //! 统一 gRPC 通道解析：`http(s)://` 静态懒连接 + `discovery://<service_name>` 注册中心发现。
 //!
-//! 基于 [`flare_im_server_runtime_transport`](flare_im_server_runtime::discovery) 的 [`ServiceClient`]（P2C + Channel 缓存）。
+//! 基于 [`flare_im_server_runtime::transport`](flare_im_server_runtime::discovery) 的 [`ServiceClient`]（P2C + Channel 缓存）。
 
 use std::sync::Arc;
 use std::time::Duration;

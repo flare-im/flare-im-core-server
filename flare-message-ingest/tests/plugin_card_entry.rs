@@ -25,8 +25,8 @@ use flare_im_core_message_pipeline::HookExecutionService;
 use flare_im_core_message_pipeline::MqPushRepository;
 use flare_im_core_message_pipeline::RecipientRepository;
 use flare_im_core_message_pipeline::{ExtensionOrchestrator, ExtensionRouting};
-use flare_im_core_protocol_grpc_types::common::message_content::Content;
-use flare_im_core_protocol_grpc_types::common::{
+use flare_im_core_protocol::common::message_content::Content;
+use flare_im_core_protocol::common::{
     AppCardContent, CustomContent, Message, MessageContent, MessageSource, MessageType, MqEnvelope,
     TextContent, mq_envelope,
 };
@@ -155,7 +155,7 @@ impl RecipientRepository for NoRecipients {
         _ctx: &'a Ctx,
         _message_id: &'a str,
         _conversation_id: &'a str,
-        _event_type: flare_im_core_protocol_grpc_types::common::EventType,
+        _event_type: flare_im_core_protocol::common::EventType,
     ) -> Recipients<'a, Vec<String>> {
         Box::pin(async { Ok(Vec::new()) })
     }
@@ -414,7 +414,7 @@ fn card_post_ctx(card: &Message) -> Ctx {
 fn text(client_msg_id: &str) -> Message {
     Message {
         conversation_id: GROUP.to_string(),
-        conversation_type: flare_im_core_protocol_grpc_types::common::ConversationType::Group
+        conversation_type: flare_im_core_protocol::common::ConversationType::Group
             as i32,
         sender_id: "alice".to_string(),
         client_msg_id: client_msg_id.to_string(),
@@ -434,7 +434,7 @@ fn text(client_msg_id: &str) -> Message {
 fn platform_card(client_msg_id: &str, payload: &[u8]) -> Message {
     Message {
         conversation_id: GROUP.to_string(),
-        conversation_type: flare_im_core_protocol_grpc_types::common::ConversationType::Group
+        conversation_type: flare_im_core_protocol::common::ConversationType::Group
             as i32,
         channel_id: GROUP.to_string(),
         sender_id: "alice".to_string(),

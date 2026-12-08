@@ -4,7 +4,7 @@ use std::sync::Arc;
 use flare_im_core_contracts::Ctx;
 use flare_im_core_protocol_grpc::signaling::online::online_service_client::OnlineServiceClient;
 use flare_im_core_protocol_grpc::signaling::online::{BatchGetUserPresenceRequest, UserPresence};
-use flare_im_core_protocol_grpc_types::common::{DeviceAppState, DeviceAttention};
+use flare_im_core_protocol::common::{DeviceAppState, DeviceAttention};
 use flare_im_core_service_kit::discovery::GrpcChannelResolver;
 use flare_im_server_runtime::SignedActorType;
 use flare_im_server_runtime::error::{ErrorBuilder, ErrorCode, FlareError, Result};

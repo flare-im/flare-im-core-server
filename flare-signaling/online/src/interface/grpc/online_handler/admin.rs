@@ -3,7 +3,7 @@ use crate::domain::write_repo::staff_kick::{KickTarget, StaffKick};
 use flare_im_core_service_kit::audit_effects::target::AuditTarget;
 use flare_im_core_service_kit::staff_context::{audit_management_read, management_app_staff};
 use flare_im_server_runtime::error::ErrorCode;
-use flare_im_server_runtime_gateway::errors::GatewayError;
+use flare_im_server_runtime::gateway::errors::GatewayError;
 use tonic::Code;
 
 impl<CR, SR, PP, PW> OnlineHandler<CR, SR, PP, PW>
@@ -191,7 +191,7 @@ fn timestamp_ms(timestamp: prost_types::Timestamp) -> i64 {
 }
 
 fn admin_device(device: DeviceInfo) -> AdminDevice {
-    use flare_im_core_protocol_grpc_types::common::DevicePriority;
+    use flare_im_core_protocol::common::DevicePriority;
     let priority = match device.priority() {
         DevicePriority::Low => "low",
         DevicePriority::Normal => "normal",

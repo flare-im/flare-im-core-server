@@ -1,6 +1,6 @@
 //! 主消息流上的一条记录：持久消息或持久事件，连同摄入方算好的扇出名单。
 
-use flare_im_core_protocol_grpc_types::common::{Event, Message};
+use flare_im_core_protocol::common::{Event, Message};
 
 #[derive(Debug, Clone)]
 pub enum MainStreamEntry {

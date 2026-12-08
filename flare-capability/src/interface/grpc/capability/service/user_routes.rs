@@ -12,7 +12,7 @@ use flare_im_core_service_kit::plugin_platform::{
     CAPABILITY_OUTCOME_UNKNOWN, PLATFORM_DENIAL_CODES, is_error_code,
 };
 use flare_im_server_runtime::{SignedActorType, VerifiedContext, error::grpc::decode_error_detail};
-use flare_im_server_runtime_gateway::errors::GatewayError;
+use flare_im_server_runtime::gateway::errors::GatewayError;
 use tonic::Code;
 use tonic::codegen::http::StatusCode;
 

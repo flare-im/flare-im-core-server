@@ -9,7 +9,7 @@ use ed25519_dalek::{
     Signature, Signer, SigningKey, Verifier, VerifyingKey,
     pkcs8::{DecodePrivateKey, DecodePublicKey},
 };
-use flare_im_core_protocol_grpc_types::common::{Message, message_content::Content};
+use flare_im_core_protocol::common::{Message, message_content::Content};
 use flare_im_server_runtime::{VerifiedContext, context::Ctx};
 use serde::{Deserialize, Serialize};
 use sha2::{Digest, Sha256};

@@ -1,13 +1,13 @@
 //! 与 initial/schema.sql、common/message.proto 对齐的持久化辅助
 
 use chrono::{DateTime, Utc};
-use flare_im_core_protocol_grpc_types::common::Message;
+use flare_im_core_protocol::common::Message;
 use flare_im_server_runtime::error::Result;
 use serde_json::{Map, Value};
 
 /// 编码消息内容为字节数组（proto Message.content）
 pub fn encode_message_content(message: &Message) -> Vec<u8> {
-    flare_im_core_protocol_grpc_types::encode_message_content(message).unwrap_or_default()
+    flare_im_core_protocol::encode_message_content(message).unwrap_or_default()
 }
 
 /// 从领域 extra 构建 JSONB 列值（init_v2 存 JSONB）

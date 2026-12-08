@@ -3,7 +3,7 @@
 use super::*;
 
 pub(super) fn filter_events_by_types(
-    events: &mut Vec<flare_im_core_protocol_grpc_types::common::Event>,
+    events: &mut Vec<flare_im_core_protocol::common::Event>,
     allowed: &[i32],
 ) {
     if allowed.is_empty() {
@@ -21,7 +21,7 @@ pub(super) struct EventReplayGap {
 
 pub(super) fn detect_event_replay_gap(
     after_seq: u64,
-    events: &[flare_im_core_protocol_grpc_types::common::Event],
+    events: &[flare_im_core_protocol::common::Event],
 ) -> Option<EventReplayGap> {
     let mut expected_seq = after_seq.saturating_add(1);
     for event in events {

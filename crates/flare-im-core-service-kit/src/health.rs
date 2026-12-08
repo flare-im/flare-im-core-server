@@ -8,9 +8,9 @@ use std::sync::Arc;
 use std::sync::atomic::{AtomicU8, Ordering};
 use std::time::Duration;
 
-use flare_im_server_runtime_gateway::snapshot::Snapshot;
-use flare_im_server_runtime_lifecycle::error::HealthError;
-use flare_im_server_runtime_lifecycle::{HealthCheck, ServiceRuntime};
+use flare_im_server_runtime::gateway::snapshot::Snapshot;
+use flare_im_server_runtime::lifecycle::error::HealthError;
+use flare_im_server_runtime::lifecycle::{HealthCheck, ServiceRuntime};
 
 /// 为运行时附加依赖健康检查（目标见 [`dependency_checks`]）。
 pub fn attach_runtime_health_checks(
@@ -106,7 +106,7 @@ impl Readiness {
 
 /// Share the gateway probe with services that expose readiness on the metrics port.
 pub fn readyz_router(readiness: Arc<Readiness>) -> axum::Router {
-    flare_im_server_runtime_gateway::readiness::readyz_router(move || {
+    flare_im_server_runtime::gateway::readiness::readyz_router(move || {
         let readiness = readiness.clone();
         async move { readiness.check().await }
     })
@@ -250,7 +250,7 @@ mod readiness_tests {
         assert_eq!(status, StatusCode::SERVICE_UNAVAILABLE);
         assert!(body.contains("AUTH_MATERIAL_NOT_READY"));
         assert!(
-            updater.publish(flare_im_server_runtime_gateway::snapshot::Versioned {
+            updater.publish(flare_im_server_runtime::gateway::snapshot::Versioned {
                 version: 1,
                 value: (),
             })

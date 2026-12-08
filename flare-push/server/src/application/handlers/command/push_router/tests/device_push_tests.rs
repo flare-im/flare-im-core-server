@@ -406,7 +406,7 @@ fn idempotency_keys_are_stable_hex_digests_of_every_part() {
 /// 被点到名的人按「点名」提示，其他人按普通消息；两者都响铃。
 #[tokio::test]
 async fn a_named_recipient_is_alerted_as_a_mention() {
-    use flare_im_core_protocol_grpc_types::common::{
+    use flare_im_core_protocol::common::{
         MessageContent, TextContent, message_content::Content,
     };
 
@@ -420,8 +420,8 @@ async fn a_named_recipient_is_alerted_as_a_mention() {
     message.content = Some(MessageContent {
         content: Some(Content::Text(TextContent {
             text: "@alice 看一下".to_string(),
-            mentions: vec![flare_im_core_protocol_grpc_types::common::Mention {
-                r#type: flare_im_core_protocol_grpc_types::common::MentionType::User as i32,
+            mentions: vec![flare_im_core_protocol::common::Mention {
+                r#type: flare_im_core_protocol::common::MentionType::User as i32,
                 user_id: "alice".to_string(),
                 ..Default::default()
             }],
@@ -453,7 +453,7 @@ async fn a_named_recipient_is_alerted_as_a_mention() {
 /// 点名会绕过响铃节制，拿不准不能升。
 #[tokio::test]
 async fn an_unparsed_mention_does_not_raise_the_alert_class() {
-    use flare_im_core_protocol_grpc_types::common::{MessageContent, message_content::Content};
+    use flare_im_core_protocol::common::{MessageContent, message_content::Content};
 
     let publisher = Arc::new(MockPushTaskPublisher::default());
     let handler = device_router(
@@ -487,7 +487,7 @@ async fn an_unparsed_mention_does_not_raise_the_alert_class() {
 /// 只计角标、不响铃的通知类消息：静默等级，处置是静默更新。
 #[tokio::test]
 async fn a_silent_notice_is_delivered_quietly() {
-    use flare_im_core_protocol_grpc_types::common::{
+    use flare_im_core_protocol::common::{
         MessageContent, NotificationContent, message_content::Content,
     };
 
@@ -559,7 +559,7 @@ fn counted(metrics: &PushServerMetrics, disposition: PushDisposition) -> u64 {
 /// 发出去的离线任务按处置计数，一台设备一条；没发出去的不计。
 #[tokio::test]
 async fn emitted_offline_tasks_are_counted_by_disposition() {
-    use flare_im_core_protocol_grpc_types::common::{
+    use flare_im_core_protocol::common::{
         MessageContent, NotificationContent, message_content::Content,
     };
 
@@ -720,7 +720,7 @@ async fn online_only_events_read_neither_reachability_nor_bindings() {
     let handler = device_router(reachability.clone(), bindings.clone(), publisher.clone());
     let receipt = EventPushRequest {
         user_ids: vec!["alice".to_string()],
-        events: vec![flare_im_core_protocol_grpc_types::common::Event {
+        events: vec![flare_im_core_protocol::common::Event {
             r#type: EventType::EventReadReceipt as i32,
             conversation_id: "conv-1".to_string(),
             ..Default::default()
@@ -932,10 +932,10 @@ fn alert_facts_describe_the_message_that_will_be_shown() {
 #[test]
 fn payloads_that_do_not_alert_have_no_alert_class() {
     let receipt = EventPushRequest {
-        events: vec![flare_im_core_protocol_grpc_types::common::Event {
+        events: vec![flare_im_core_protocol::common::Event {
             r#type: EventType::EventReadReceipt as i32,
             payload: Some(
-                flare_im_core_protocol_grpc_types::common::event::Payload::Message(text_message(
+                flare_im_core_protocol::common::event::Payload::Message(text_message(
                     "conv-1", "m-1", 1, "bob",
                 )),
             ),

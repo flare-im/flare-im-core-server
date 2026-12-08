@@ -40,7 +40,7 @@ pub(super) async fn detail(
     handler: &ConversationGrpcHandler<Adapters>,
     caller: &str,
     cid: &str,
-) -> Result<flare_im_core_protocol_grpc_types::common::ConversationDetail, tonic::Status> {
+) -> Result<flare_im_core_protocol::common::ConversationDetail, tonic::Status> {
     use flare_im_core_protocol_grpc::conversation::conversation_read_service_server::ConversationReadService;
     let mut request = tonic::Request::new(
         flare_im_core_protocol_grpc::conversation::GetConversationDetailRequest {

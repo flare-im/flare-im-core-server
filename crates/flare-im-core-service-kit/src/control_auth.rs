@@ -6,11 +6,11 @@ use flare_im_server_runtime::{
     auth::workload::{VerifiedWorkload, WorkloadGrant, WorkloadIssuer, WorkloadRegistry},
     error::{FlareError, Result},
 };
-use flare_im_server_runtime_config::Secret;
+use flare_im_server_runtime::config::Secret;
 use serde::Deserialize;
 use tonic::{Request, Status};
 
-pub use flare_im_server_runtime_base::control_plane::{
+pub use flare_im_server_runtime::base::control_plane::{
     CORE_BUILD_STATS_AUDIENCE, CORE_PROJECTION_AUDIENCE,
 };
 

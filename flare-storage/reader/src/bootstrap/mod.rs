@@ -40,7 +40,7 @@ impl ApplicationBootstrap {
     /// 运行服务（带应用上下文）
     async fn run_with_context(
         consul: flare_im_core_service_kit::discovery::ConsulAgent,
-        registry: flare_im_server_runtime_config::Registry,
+        registry: flare_im_server_runtime::config::Registry,
         context: ApplicationContext<MessageStorageType>,
         runtime_plan: flare_im_core_service_kit::ImServiceRuntimePlan,
         read_layer: flare_im_server_runtime::SignedIdentityLayer,

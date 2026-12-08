@@ -272,7 +272,7 @@ Core 使用强类型 `MessageContent` 和 `Event` 表达稳定语义，`attribut
 | 领域 | 选型 |
 |------|------|
 | 语言与运行时 | Rust 2024 edition、Tokio |
-| RPC | Tonic gRPC、Protobuf (`flare-im-core-protocol-grpc-types` / `flare-im-core-protocol-grpc`) |
+| RPC | Tonic gRPC、Protobuf (`flare-im-core-protocol` / `flare-im-core-protocol-grpc`) |
 | HTTP API | Axum、utoipa OpenAPI |
 | 业务系统接入 | gRPC Hook + typed gRPC；HTTP/OpenAPI 作为 facade |
 | MQ | NATS JetStream 默认；本地 Kafka 通过独立 compose 变体启动，生产同链路二选一 |

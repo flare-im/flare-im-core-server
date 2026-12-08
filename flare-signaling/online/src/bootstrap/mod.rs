@@ -14,7 +14,7 @@ use tracing::info;
 use flare_im_core_service_kit::ImServiceRuntimePlan;
 use flare_im_core_service_kit::config::Startup;
 use flare_im_server_runtime::error::{ErrorCode, Result, map_infra_error};
-use flare_im_server_runtime_config::Registry;
+use flare_im_server_runtime::config::Registry;
 
 use config::{OnlineConfig, SignalingOnlineSection};
 
@@ -137,9 +137,9 @@ impl ApplicationBootstrap {
 
     /// 挂上网关清扫、交接上报、绑定吊销与命令投递这几条后台任务（没配的跳过）。
     fn attach_background_tasks(
-        runtime: flare_im_server_runtime_lifecycle::ServiceRuntime,
+        runtime: flare_im_server_runtime::lifecycle::ServiceRuntime,
         context: ApplicationContext,
-    ) -> flare_im_server_runtime_lifecycle::ServiceRuntime {
+    ) -> flare_im_server_runtime::lifecycle::ServiceRuntime {
         let gateway_sweeper = context.gateway_sweeper;
         let mut runtime =
             runtime.add_spawn_with_shutdown("online-gateway-sweeper", move |shutdown| async move {

@@ -1,14 +1,14 @@
 use super::*;
 
-fn event(kind: EventType) -> flare_im_core_protocol_grpc_types::common::Event {
-    flare_im_core_protocol_grpc_types::common::Event {
+fn event(kind: EventType) -> flare_im_core_protocol::common::Event {
+    flare_im_core_protocol::common::Event {
         r#type: kind as i32,
         conversation_id: "2ALOADGRP000000001".to_string(),
         ..Default::default()
     }
 }
 
-fn request(events: Vec<flare_im_core_protocol_grpc_types::common::Event>) -> EventPushRequest {
+fn request(events: Vec<flare_im_core_protocol::common::Event>) -> EventPushRequest {
     EventPushRequest {
         events,
         user_ids: (0..10).map(|i| format!("user{i:04}")).collect(),

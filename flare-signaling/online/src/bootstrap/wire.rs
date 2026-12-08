@@ -362,7 +362,7 @@ fn push_proxy_channels(
 }
 
 /// Push Proxy 的地址：静态模式查地址簿 `push_proxy`，否则经服务发现。
-fn push_proxy_authority(registry: &flare_im_server_runtime_config::Registry) -> Result<String> {
+fn push_proxy_authority(registry: &flare_im_server_runtime::config::Registry) -> Result<String> {
     use flare_im_core_contracts::service_names::PUSH_PROXY;
     use flare_im_core_service_kit::discovery::{RegistryView, discovery_route_authority};
     if registry.static_mode() {

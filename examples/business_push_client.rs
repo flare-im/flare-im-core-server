@@ -32,7 +32,7 @@ use std::env;
 use flare_im_core_protocol_grpc::access_gateway::{
     PushMessageRequest, PushResponse, access_gateway_service_client::AccessGatewayServiceClient,
 };
-use flare_im_core_protocol_grpc_types::common::{
+use flare_im_core_protocol::common::{
     Message, MessageContent, MessageSource, MessageType, TextContent, message_content,
 };
 use flare_im_server_runtime::TokenService;
@@ -215,7 +215,7 @@ fn build_chatroom_message(
         source: MessageSource::System as i32,
         conversation_seq: 0,
         created_at: now.timestamp_millis(),
-        conversation_type: flare_im_core_protocol_grpc_types::common::ConversationType::Group
+        conversation_type: flare_im_core_protocol::common::ConversationType::Group
             as i32,
         message_type: MessageType::Text as i32,
         content: Some(MessageContent {

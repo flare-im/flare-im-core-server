@@ -48,7 +48,7 @@ pub trait RecipientRepository: Send + Sync {
         ctx: &'a Ctx,
         message_id: &'a str,
         conversation_id: &'a str,
-        event_type: flare_im_core_protocol_grpc_types::common::EventType,
+        event_type: flare_im_core_protocol::common::EventType,
     ) -> Pin<Box<dyn Future<Output = Result<Vec<String>>> + Send + 'a>>;
 
     /// 根据会话 ID 获取会话成员列表

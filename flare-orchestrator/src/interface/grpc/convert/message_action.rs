@@ -1,6 +1,6 @@
 //! `MessageActionService` 入站请求到消息操作命令的转换。
 
-use flare_im_core_protocol_grpc_types::message_content_ext::MessageContentExt;
+use flare_im_core_protocol::message_content_ext::MessageContentExt;
 use flare_im_server_runtime::error::Result;
 
 use crate::application::commands::{

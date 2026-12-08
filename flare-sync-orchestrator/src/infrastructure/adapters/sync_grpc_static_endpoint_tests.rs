@@ -3,7 +3,7 @@ use flare_im_core_protocol_grpc::sync::{
     sync_service_client::SyncServiceClient,
     sync_service_server::{SyncService, SyncServiceServer},
 };
-use flare_im_core_protocol_grpc_types::common::{Sync, SyncRes};
+use flare_im_core_protocol::common::{Sync, SyncRes};
 use std::sync::atomic::{AtomicUsize, Ordering};
 use std::time::Duration;
 use tonic::{Request, Response, Status};
@@ -32,9 +32,9 @@ fn static_registry(entries: &[(&str, String)]) -> Arc<Registry> {
             url.clone(),
         ));
     }
-    let tree = flare_im_server_runtime_config::ConfigTree::from_sources(
+    let tree = flare_im_server_runtime::config::ConfigTree::from_sources(
         &flare_im_core_service_kit::config::PRODUCT,
-        &flare_im_server_runtime_config::ConfigArgs::default(),
+        &flare_im_server_runtime::config::ConfigArgs::default(),
         vars,
     )
     .expect("config tree");

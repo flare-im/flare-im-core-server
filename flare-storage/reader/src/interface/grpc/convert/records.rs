@@ -5,7 +5,7 @@ use flare_im_core_protocol_grpc::storage::{
     MessageEditHistoryEntry, MessageMarkEntry, MessageReactionItem, MessageReadListEntry,
     QueryMessageEventsRequest,
 };
-use flare_im_core_protocol_grpc_types::common::{MessageContent, Pagination};
+use flare_im_core_protocol::common::{MessageContent, Pagination};
 use prost::Message as _;
 use tonic::Status;
 

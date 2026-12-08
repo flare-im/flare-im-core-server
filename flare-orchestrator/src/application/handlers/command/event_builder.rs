@@ -10,7 +10,7 @@
 
 use chrono::Utc;
 use flare_im_core_contracts::message::burn_after_read_policy;
-use flare_im_core_protocol_grpc_types::common::{
+use flare_im_core_protocol::common::{
     ContentVisibility, CustomEvent, Event, EventType, MarkEvent, MessageContent,
     MessageDeleteEvent, MessageEditEvent, MessageRecallEvent, MessageRetentionExpiredEvent,
     MessageRetentionLifecycle, MessageRetentionPolicy, MessageRetentionPurgedEvent,
@@ -162,14 +162,14 @@ pub fn build_edit_event(conversation_id: &str, server_msg_id: &str, new_content:
 /// # 示例
 /// ```rust
 /// use flare_orchestrator::application::handlers::command::build_delete_event;
-/// use flare_im_core_protocol_grpc_types::common::DeleteType;
+/// use flare_im_core_protocol::common::DeleteType;
 ///
 /// let event = build_delete_event("conv-123", "msg-456", DeleteType::Soft);
 /// ```
 pub fn build_delete_event(
     conversation_id: &str,
     server_msg_id: &str,
-    delete_type: flare_im_core_protocol_grpc_types::common::DeleteType,
+    delete_type: flare_im_core_protocol::common::DeleteType,
 ) -> Event {
     Event {
         conversation_id: conversation_id.to_string(),
@@ -336,7 +336,7 @@ pub fn build_hard_deleted_event(
 /// # 示例
 /// ```rust
 /// use flare_orchestrator::application::handlers::command::build_reaction_event;
-/// use flare_im_core_protocol_grpc_types::common::ReactionAction;
+/// use flare_im_core_protocol::common::ReactionAction;
 ///
 /// let event = build_reaction_event("conv-123", "msg-456", "user-789", "👍", ReactionAction::Add);
 /// ```
@@ -345,7 +345,7 @@ pub fn build_reaction_event(
     server_msg_id: &str,
     user_id: &str,
     emoji: &str,
-    action: flare_im_core_protocol_grpc_types::common::ReactionAction,
+    action: flare_im_core_protocol::common::ReactionAction,
 ) -> Event {
     Event {
         conversation_id: conversation_id.to_string(),
@@ -433,7 +433,7 @@ pub fn build_unpin_event(conversation_id: &str, server_msg_id: &str, unpinned_by
 /// # 示例
 /// ```rust
 /// use flare_orchestrator::application::handlers::command::build_mark_event;
-/// use flare_im_core_protocol_grpc_types::common::MarkType;
+/// use flare_im_core_protocol::common::MarkType;
 ///
 /// let event = build_mark_event("conv-123", "msg-456", "user-789", MarkType::Important);
 /// ```
@@ -441,7 +441,7 @@ pub fn build_mark_event(
     conversation_id: &str,
     server_msg_id: &str,
     user_id: &str,
-    mark_type: flare_im_core_protocol_grpc_types::common::MarkType,
+    mark_type: flare_im_core_protocol::common::MarkType,
 ) -> Event {
     Event {
         conversation_id: conversation_id.to_string(),
@@ -470,7 +470,7 @@ pub fn build_mark_event(
 /// # 示例
 /// ```rust
 /// use flare_orchestrator::application::handlers::command::build_unmark_event;
-/// use flare_im_core_protocol_grpc_types::common::MarkType;
+/// use flare_im_core_protocol::common::MarkType;
 ///
 /// let event = build_unmark_event("conv-123", "msg-456", "user-789", MarkType::Important);
 /// ```
@@ -478,7 +478,7 @@ pub fn build_unmark_event(
     conversation_id: &str,
     server_msg_id: &str,
     user_id: &str,
-    mark_type: flare_im_core_protocol_grpc_types::common::MarkType,
+    mark_type: flare_im_core_protocol::common::MarkType,
 ) -> Event {
     Event {
         conversation_id: conversation_id.to_string(),
@@ -543,7 +543,7 @@ pub fn build_custom_event(
 /// # 示例
 /// ```rust
 /// use flare_orchestrator::application::handlers::command::EventBuilder;
-/// use flare_im_core_protocol_grpc_types::common::EventType;
+/// use flare_im_core_protocol::common::EventType;
 ///
 /// let event = EventBuilder::new(EventType::EventMessageRecall)
 ///     .conversation_id("conv-123")
@@ -614,7 +614,7 @@ impl EventBuilder {
     pub fn with_delete_payload(
         mut self,
         server_msg_id: &str,
-        delete_type: flare_im_core_protocol_grpc_types::common::DeleteType,
+        delete_type: flare_im_core_protocol::common::DeleteType,
     ) -> Self {
         self.payload = Some(event::Payload::Delete(MessageDeleteEvent {
             server_msg_id: server_msg_id.to_string(),
@@ -645,7 +645,7 @@ impl EventBuilder {
         server_msg_id: &str,
         user_id: &str,
         emoji: &str,
-        action: flare_im_core_protocol_grpc_types::common::ReactionAction,
+        action: flare_im_core_protocol::common::ReactionAction,
     ) -> Self {
         self.payload = Some(event::Payload::Reaction(ReactionEvent {
             server_msg_id: server_msg_id.to_string(),

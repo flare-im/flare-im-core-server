@@ -10,7 +10,7 @@ name = "flare_im_core_service_kit"
 path = "src/lib.rs"
 
 [dependencies]
-flare-im-server-runtime-gateway = { path = "../../../flare-im-server-runtime/flare-im-server-runtime-gateway" }
+flare-im-server-runtime = { workspace = true, features = ["proto", "discovery", "grpc", "nats", "gateway"] }
 anyhow = { workspace = true }
 async-trait = { workspace = true }
 axum = { workspace = true }
@@ -19,15 +19,11 @@ dashmap = "6.0"
 ed25519-dalek = { version = "3.0.0", features = ["pkcs8", "pem"] }
 etcd-client = { workspace = true }
 flare-im-transport = { workspace = true }
-flare-im-server-runtime-base = { workspace = true }
-flare-im-server-runtime-lifecycle = { workspace = true }
-flare-im-server-runtime-config = { workspace = true }
 flare-im-core-protocol-grpc = { workspace = true }
 flare-im-core-seq = { workspace = true }
 flare-im-core-contracts = { version = "1.0.3", path = "../flare-im-core-contracts" }
-flare-im-core-protocol-grpc-types = { workspace = true }
+flare-im-core-protocol = { workspace = true }
 flare-im-plugin-sdk-protocol = { version = "1.0.0", path = "../../../flare-im-plugin-sdk/flare-im-plugin-protocol" }
-flare-im-server-runtime = { workspace = true, features = ["proto", "discovery", "grpc", "nats"] }
 futures = { workspace = true }
 hex = { workspace = true }
 # 静态 gRPC 通道自带连接器，让 tonic 的建连超时同时覆盖名字解析（见 discovery::channel_resolve）。

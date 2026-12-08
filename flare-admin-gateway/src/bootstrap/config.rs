@@ -4,7 +4,7 @@ use std::{collections::HashSet, net::SocketAddr};
 
 use flare_im_core_service_kit::config::ServiceMetrics;
 use flare_im_core_service_kit::gateway::{GatewayGrpcSettings, validate_max_body_size};
-use flare_im_server_runtime_config::{
+use flare_im_server_runtime::config::{
     ConfigError, ConfigTree, Problems, RuntimeSections, Secret, ServiceSection, Validate,
     ValidateContext,
 };

@@ -1,7 +1,7 @@
 use flare_im_core_contracts::domain::push_task::{AlertClass, PushDisposition};
 use std::sync::atomic::{AtomicUsize, Ordering};
 
-use flare_im_core_protocol_grpc_types::common::{
+use flare_im_core_protocol::common::{
     ConversationType, Mention, MentionType, MessageContent, message_content::Content,
 };
 use flare_im_notify_rules::{Gate, GateConfig};
@@ -216,12 +216,12 @@ impl Rig {
                     conversation_id: GROUP.to_string(),
                     max_conversation_seq: seq,
                     delivery_mode: EventDeliveryMode::PingWithInline,
-                    events: vec![flare_im_core_protocol_grpc_types::common::Event {
+                    events: vec![flare_im_core_protocol::common::Event {
                         conversation_id: GROUP.to_string(),
                         conversation_seq: seq,
                         r#type: EventType::EventMessage as i32,
                         payload: Some(
-                            flare_im_core_protocol_grpc_types::common::event::Payload::Message(
+                            flare_im_core_protocol::common::event::Payload::Message(
                                 message,
                             ),
                         ),

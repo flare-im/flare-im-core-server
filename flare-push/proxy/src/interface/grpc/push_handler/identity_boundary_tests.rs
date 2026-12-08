@@ -1,7 +1,7 @@
 use std::collections::HashMap;
 
 use flare_im_core_contracts::service_names::{ACCESS_GATEWAY, SIGNALING_ONLINE};
-use flare_im_core_protocol_grpc_types::common::{DeviceHandoff, DeviceHandoffCause};
+use flare_im_core_protocol::common::{DeviceHandoff, DeviceHandoffCause};
 use flare_im_server_runtime::auth::SignedContextClaims;
 
 use super::super::convert::device_binding::{
@@ -13,7 +13,7 @@ use super::*;
 
 #[test]
 fn capability_pushes_need_a_packet_and_one_to_thirty_two_unique_users() {
-    let packet = flare_im_core_protocol_grpc_types::common::CapabilityPacket {
+    let packet = flare_im_core_protocol::common::CapabilityPacket {
         capability_id: "plugin.call".into(),
         packet_type: "call.snapshot".into(),
         version: "1".into(),
@@ -22,7 +22,7 @@ fn capability_pushes_need_a_packet_and_one_to_thirty_two_unique_users() {
     };
     let request =
         |users: Vec<&str>,
-         packet: Option<flare_im_core_protocol_grpc_types::common::CapabilityPacket>| {
+         packet: Option<flare_im_core_protocol::common::CapabilityPacket>| {
             PushCapabilityRequest {
                 user_ids: users.into_iter().map(String::from).collect(),
                 packet,
@@ -43,7 +43,7 @@ fn capability_pushes_need_a_packet_and_one_to_thirty_two_unique_users() {
         request(
             vec!["u1"],
             Some(
-                flare_im_core_protocol_grpc_types::common::CapabilityPacket {
+                flare_im_core_protocol::common::CapabilityPacket {
                     payload: vec![b'x'; 9 * 1024],
                     ..packet.clone()
                 },
@@ -197,7 +197,7 @@ fn handoff() -> DeviceHandoff {
         since: 0,
         occurred_at: 1,
         pending: vec![
-            flare_im_core_protocol_grpc_types::common::DeviceHandoffItem {
+            flare_im_core_protocol::common::DeviceHandoffItem {
                 conversation_id: "conv".into(),
                 seq: 3,
                 message_id: "m3".into(),

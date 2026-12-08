@@ -1,6 +1,6 @@
 use super::*;
 use crate::domain::aggregate::{require_app, require_owner};
-use flare_im_core_protocol_grpc_types::common::{Message, MessageStatus, message_content::Content};
+use flare_im_core_protocol::common::{Message, MessageStatus, message_content::Content};
 
 impl MediaService {
     /// Presentation under the verified user's application media policy.
@@ -115,28 +115,28 @@ fn owns_visible_attachment(message: &Message, media: &MediaFileMetadata, message
             Ok(MessageStatus::Sent | MessageStatus::Persisted)
         ) || message.retention_state.as_ref().is_some_and(|state| {
         matches!(
-            flare_im_core_protocol_grpc_types::common::MessageRetentionLifecycle::try_from(
+            flare_im_core_protocol::common::MessageRetentionLifecycle::try_from(
                 state.lifecycle
             ),
             Ok(
-                flare_im_core_protocol_grpc_types::common::MessageRetentionLifecycle::Expired
-                    | flare_im_core_protocol_grpc_types::common::MessageRetentionLifecycle::Purged
+                flare_im_core_protocol::common::MessageRetentionLifecycle::Expired
+                    | flare_im_core_protocol::common::MessageRetentionLifecycle::Purged
             )
         ) || matches!(
-            flare_im_core_protocol_grpc_types::common::ContentVisibility::try_from(
+            flare_im_core_protocol::common::ContentVisibility::try_from(
                 state.content_visibility
             ),
             Ok(
-                flare_im_core_protocol_grpc_types::common::ContentVisibility::Hidden
-                    | flare_im_core_protocol_grpc_types::common::ContentVisibility::Redacted
-                    | flare_im_core_protocol_grpc_types::common::ContentVisibility::Purged
+                flare_im_core_protocol::common::ContentVisibility::Hidden
+                    | flare_im_core_protocol::common::ContentVisibility::Redacted
+                    | flare_im_core_protocol::common::ContentVisibility::Purged
             )
         )
     }) {
         return false;
     }
     let id = media.file_id.as_str();
-    let image_matches = |image: &flare_im_core_protocol_grpc_types::common::ImageInfo| {
+    let image_matches = |image: &flare_im_core_protocol::common::ImageInfo| {
         image.image_id == id || image.uuid == id
     };
     match message
@@ -185,9 +185,9 @@ mod tests {
             conversation_seq: 7,
             sender_id: "alice".into(),
             status: MessageStatus::Sent as i32,
-            content: Some(flare_im_core_protocol_grpc_types::common::MessageContent {
+            content: Some(flare_im_core_protocol::common::MessageContent {
                 content: Some(Content::File(
-                    flare_im_core_protocol_grpc_types::common::FileContent {
+                    flare_im_core_protocol::common::FileContent {
                         file_id: "file-1".into(),
                         ..Default::default()
                     },
@@ -220,9 +220,9 @@ mod tests {
         assert!(!owns_visible_attachment(&message, &other, "message-1"));
         let mut expired = message.clone();
         expired.retention_state = Some(
-            flare_im_core_protocol_grpc_types::common::MessageRetentionState {
+            flare_im_core_protocol::common::MessageRetentionState {
                 lifecycle:
-                    flare_im_core_protocol_grpc_types::common::MessageRetentionLifecycle::Expired
+                    flare_im_core_protocol::common::MessageRetentionLifecycle::Expired
                         as i32,
                 ..Default::default()
             },

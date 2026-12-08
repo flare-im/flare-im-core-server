@@ -10,7 +10,7 @@
 //! ## 使用示例
 //! ```rust
 //! use flare_im_core_message_pipeline::PushEnvelopeBuilder;
-//! use flare_im_core_protocol_grpc_types::common::{AckPayload, PushTargetType};
+//! use flare_im_core_protocol::common::{AckPayload, PushTargetType};
 //!
 //! let envelope = PushEnvelopeBuilder::ack()
 //!     .envelope_id("env-123")
@@ -28,8 +28,8 @@
 //!     .build();
 //! ```
 
-use flare_im_core_protocol_grpc_types::common::CapabilityPacket;
-use flare_im_core_protocol_grpc_types::{
+use flare_im_core_protocol::common::CapabilityPacket;
+use flare_im_core_protocol::{
     AckPayload, CustomPayload, NotificationPayload, PushEnvelope, PushOptions, PushPayloadKind,
     PushTargetType, SystemPayload,
 };
@@ -249,27 +249,27 @@ impl PushEnvelopeBuilder {
         // 构建 payload oneof
         let payload = match self.payload_kind {
             PushPayloadKind::Ack => Some(
-                flare_im_core_protocol_grpc_types::push_envelope::Payload::Ack(
+                flare_im_core_protocol::push_envelope::Payload::Ack(
                     self.ack.ok_or(E::MissingPayload("Ack"))?,
                 ),
             ),
             PushPayloadKind::Notification => Some(
-                flare_im_core_protocol_grpc_types::push_envelope::Payload::Notification(
+                flare_im_core_protocol::push_envelope::Payload::Notification(
                     self.notification.ok_or(E::MissingPayload("Notification"))?,
                 ),
             ),
             PushPayloadKind::Custom => Some(
-                flare_im_core_protocol_grpc_types::push_envelope::Payload::Custom(
+                flare_im_core_protocol::push_envelope::Payload::Custom(
                     self.custom.ok_or(E::MissingPayload("Custom"))?,
                 ),
             ),
             PushPayloadKind::System => Some(
-                flare_im_core_protocol_grpc_types::push_envelope::Payload::System(
+                flare_im_core_protocol::push_envelope::Payload::System(
                     self.system.ok_or(E::MissingPayload("System"))?,
                 ),
             ),
             PushPayloadKind::Capability => Some(
-                flare_im_core_protocol_grpc_types::push_envelope::Payload::Capability(
+                flare_im_core_protocol::push_envelope::Payload::Capability(
                     self.capability.ok_or(E::MissingPayload("Capability"))?,
                 ),
             ),

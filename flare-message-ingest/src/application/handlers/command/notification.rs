@@ -3,7 +3,7 @@
 
 use flare_im_core_contracts::Ctx;
 use flare_im_core_contracts::constants::user_inbox::user_inbox_conversation_id;
-use flare_im_core_protocol_grpc_types::common::{
+use flare_im_core_protocol::common::{
     ConversationType, Message, MessageContent, MessageSource, MessageStatus, MessageType,
     message_content::Content,
 };
@@ -87,7 +87,7 @@ fn inbox_messages(cmd: &SendNotificationCommand) -> Vec<Message> {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use flare_im_core_protocol_grpc_types::common::NotificationContent;
+    use flare_im_core_protocol::common::NotificationContent;
 
     #[test]
     fn each_recipient_gets_one_inbox_notice() {

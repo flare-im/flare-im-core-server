@@ -53,10 +53,9 @@ path = "perf_message_send.rs"
 
 [dependencies]
 flare-im-transport = { workspace = true }
-flare-im-core-protocol-grpc-types = { workspace = true }
+flare-im-core-protocol = { workspace = true }
 flare-im-core-protocol-grpc = { workspace = true }
 flare-im-server-runtime = { workspace = true }
-flare-im-server-runtime-base = { workspace = true }
 flare-im-core-ack = { workspace = true }
 flare-im-core-capability-core = { workspace = true }
 

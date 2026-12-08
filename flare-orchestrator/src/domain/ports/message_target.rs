@@ -3,7 +3,7 @@
 use std::collections::HashMap;
 
 use flare_im_core_contracts::Ctx;
-use flare_im_core_protocol_grpc_types::common::Message;
+use flare_im_core_protocol::common::Message;
 use flare_im_server_runtime::error::Result;
 
 #[async_trait::async_trait]

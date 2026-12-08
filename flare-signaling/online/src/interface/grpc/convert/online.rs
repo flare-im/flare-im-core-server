@@ -8,7 +8,7 @@ use flare_im_core_protocol_grpc::signaling::online::{
     LoginRequest, LoginResponse, LogoutRequest, OnlineStatus, ReportDeviceStateRequest,
     UserPresence as ProtoUserPresence, UserPresenceEvent,
 };
-use flare_im_core_protocol_grpc_types::common::{
+use flare_im_core_protocol::common::{
     DeviceAppState as ProtoDeviceAppState, DeviceAttention as ProtoDeviceAttention,
 };
 

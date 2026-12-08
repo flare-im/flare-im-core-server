@@ -6,7 +6,7 @@
 
 use std::net::SocketAddr;
 
-use flare_im_server_runtime_lifecycle::{HealthFailureAction, ServiceRuntime};
+use flare_im_server_runtime::lifecycle::{HealthFailureAction, ServiceRuntime};
 
 use crate::metrics::{MetricsEndpointConfig, attach_metrics_endpoint};
 
@@ -36,8 +36,8 @@ impl ImServiceRuntimePlan {
 
 impl ImServiceRuntimePlan {
     /// 监听取私有段的 `listen`，缺省用服务目录的默认端口；服务名取服务目录的发现名。
-    pub fn for_service<T: flare_im_server_runtime_config::ServiceSection>(
-        tree: &flare_im_server_runtime_config::ConfigTree,
+    pub fn for_service<T: flare_im_server_runtime::config::ServiceSection>(
+        tree: &flare_im_server_runtime::config::ConfigTree,
         listen: Option<SocketAddr>,
         metrics: Option<&crate::config::ServiceMetrics>,
     ) -> Self {
@@ -56,7 +56,7 @@ impl ImServiceRuntimePlan {
 }
 
 /// 服务目录里 `T::KEY` 的发现名。
-pub fn catalog_name<T: flare_im_server_runtime_config::ServiceSection>() -> &'static str {
+pub fn catalog_name<T: flare_im_server_runtime::config::ServiceSection>() -> &'static str {
     crate::config::PRODUCT
         .service(T::KEY)
         .map(|s| s.discovery_name)
@@ -64,7 +64,7 @@ pub fn catalog_name<T: flare_im_server_runtime_config::ServiceSection>() -> &'st
 }
 
 /// 后台服务（不监听 gRPC）的运行时，带私有段里可选的 Prometheus 出口。
-pub fn background_runtime_for<T: flare_im_server_runtime_config::ServiceSection>(
+pub fn background_runtime_for<T: flare_im_server_runtime::config::ServiceSection>(
     metrics: Option<&crate::config::ServiceMetrics>,
 ) -> ServiceRuntime {
     let name = catalog_name::<T>();
@@ -91,12 +91,12 @@ pub fn background_service_runtime(service_name: impl Into<String>) -> ServiceRun
 #[cfg(test)]
 mod tests {
     use super::*;
-    use flare_im_server_runtime_config::{ConfigArgs, ConfigTree};
+    use flare_im_server_runtime::config::{ConfigArgs, ConfigTree};
 
     #[derive(serde::Deserialize)]
     struct Conversation {}
-    impl flare_im_server_runtime_config::Validate for Conversation {}
-    impl flare_im_server_runtime_config::ServiceSection for Conversation {
+    impl flare_im_server_runtime::config::Validate for Conversation {}
+    impl flare_im_server_runtime::config::ServiceSection for Conversation {
         const KEY: &'static str = "conversation";
     }
 

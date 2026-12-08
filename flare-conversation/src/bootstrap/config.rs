@@ -9,7 +9,7 @@ use flare_im_core_service_kit::config::{
     self as kit, CoreProduct, PostgresInstanceConfig, ServiceMetrics,
 };
 use flare_im_server_runtime::mq::nats::{NatsStreamSpec, default_stream_specs};
-use flare_im_server_runtime_config::{
+use flare_im_server_runtime::config::{
     ConfigError, ConfigTree, Postgres, Problems, Redis, Registry, ResourceRef, Secret,
     ServiceSection, Validate, ValidateContext, collect,
 };

@@ -384,7 +384,7 @@ where
             rows.truncate(want as usize);
         }
         let last_seq = rows.last().map(|e| e.seq as i64).unwrap_or(after_seq);
-        let mut events: Vec<flare_im_core_protocol_grpc_types::common::Event> = rows
+        let mut events: Vec<flare_im_core_protocol::common::Event> = rows
             .iter()
             .map(|event| event.wire_event_or_placeholder())
             .collect();
@@ -392,7 +392,7 @@ where
         let mut page: Vec<&mut dyn PluginCardCarrier> = events
             .iter_mut()
             .filter_map(|event| match event.payload.as_mut() {
-                Some(flare_im_core_protocol_grpc_types::common::event::Payload::Message(
+                Some(flare_im_core_protocol::common::event::Payload::Message(
                     message,
                 )) => Some(message as &mut dyn PluginCardCarrier),
                 _ => None,
@@ -404,7 +404,7 @@ where
             events
                 .iter_mut()
                 .filter_map(|event| match event.payload.as_mut() {
-                    Some(flare_im_core_protocol_grpc_types::common::event::Payload::Message(
+                    Some(flare_im_core_protocol::common::event::Payload::Message(
                         message,
                     )) => Some(group_history::carrier(message)),
                     _ => None,

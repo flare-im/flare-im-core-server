@@ -17,7 +17,7 @@ mod seq_tests;
 /// # 示例
 /// ```
 /// use flare_im_core_contracts::seq::extract_seq_from_message;
-/// use flare_im_core_protocol_grpc_types::common::Message;
+/// use flare_im_core_protocol::common::Message;
 ///
 /// let mut message = Message::default();
 /// message.conversation_seq = 100;
@@ -26,7 +26,7 @@ mod seq_tests;
 /// assert_eq!(seq, Some(100));
 /// ```
 pub fn extract_seq_from_message(
-    message: &flare_im_core_protocol_grpc_types::common::Message,
+    message: &flare_im_core_protocol::common::Message,
 ) -> Option<i64> {
     if message.conversation_seq == 0 {
         None
@@ -44,7 +44,7 @@ pub fn extract_seq_from_message(
 /// # 示例
 /// ```
 /// use flare_im_core_contracts::seq::embed_seq_in_message;
-/// use flare_im_core_protocol_grpc_types::common::Message;
+/// use flare_im_core_protocol::common::Message;
 ///
 /// let mut message = Message::default();
 /// embed_seq_in_message(&mut message, 100);
@@ -52,7 +52,7 @@ pub fn extract_seq_from_message(
 /// assert_eq!(message.conversation_seq, 100);
 /// ```
 pub fn embed_seq_in_message(
-    message: &mut flare_im_core_protocol_grpc_types::common::Message,
+    message: &mut flare_im_core_protocol::common::Message,
     seq: i64,
 ) {
     if seq > 0 {

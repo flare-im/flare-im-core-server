@@ -16,8 +16,8 @@ use flare_im_server_runtime::{
     TokenValidationRequest, TokenValidator,
     error::{FlareError, Result as FlareResult},
 };
-use flare_im_server_runtime_config::{Registry, Secret};
-use flare_im_server_runtime_gateway::{
+use flare_im_server_runtime::config::{Registry, Secret};
+use flare_im_server_runtime::gateway::{
     auth::{AuthProvider, AuthRequest},
     errors::GatewayError,
     snapshot::{Snapshot, SnapshotSource, SnapshotUpdater, Versioned},
@@ -115,7 +115,7 @@ impl ApplicationTokenWatch {
         material.value.verify(token, epoch_seconds())
     }
 
-    pub fn readiness_check(&self) -> Arc<dyn flare_im_server_runtime_lifecycle::HealthCheck> {
+    pub fn readiness_check(&self) -> Arc<dyn flare_im_server_runtime::lifecycle::HealthCheck> {
         crate::health::snapshot_check("application-token-material", self.material.clone())
     }
 

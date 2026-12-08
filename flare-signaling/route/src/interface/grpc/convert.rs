@@ -1,7 +1,7 @@
 //! 上行 gRPC 包转成路由透传的领域载荷（M1、M3）。
 
-use flare_im_core_protocol_grpc_types::common::ack::Payload as AckPayload;
-use flare_im_core_protocol_grpc_types::common::{Ack, CustomData};
+use flare_im_core_protocol::common::ack::Payload as AckPayload;
+use flare_im_core_protocol::common::{Ack, CustomData};
 use prost::Message;
 
 use crate::domain::aggregate::{ClientAck, ClientAckKind, CustomDataUplink};
@@ -35,7 +35,7 @@ impl From<CustomData> for CustomDataUplink {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use flare_im_core_protocol_grpc_types::common::{ReadAck, SendAck};
+    use flare_im_core_protocol::common::{ReadAck, SendAck};
 
     #[test]
     fn the_ack_kind_follows_its_payload_and_the_body_round_trips() {

@@ -9,9 +9,9 @@ use std::sync::Arc;
 use async_trait::async_trait;
 use flare_im_core_contracts::Ctx;
 use flare_im_core_protocol_grpc::access_gateway::RelayRealtimeControlRequest;
-use flare_im_core_protocol_grpc_types::common::data_packet::Payload as DataPayload;
-use flare_im_core_protocol_grpc_types::common::realtime_control_packet::Payload as RealtimePayload;
-use flare_im_core_protocol_grpc_types::common::{
+use flare_im_core_protocol::common::data_packet::Payload as DataPayload;
+use flare_im_core_protocol::common::realtime_control_packet::Payload as RealtimePayload;
+use flare_im_core_protocol::common::{
     CustomData, DataPacket, RealtimeControlPacket, TypingAggregatePacket, UserSettingsChanged,
 };
 use flare_im_core_service_kit::gateway::GatewayRouter;

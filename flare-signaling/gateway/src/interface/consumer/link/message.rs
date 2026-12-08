@@ -20,7 +20,7 @@ use crate::interface::consumer::link::frames::{
 };
 
 fn proto_ack_error_code(code: flare_im_transport::error::ErrorCode) -> i32 {
-    use flare_im_core_protocol_grpc_types::common::ErrorCode as ProtoCode;
+    use flare_im_core_protocol::common::ErrorCode as ProtoCode;
     use flare_im_transport::error::ErrorCode as CoreCode;
 
     match code {
@@ -51,7 +51,7 @@ fn send_ack_failure_from_error(err: TransportError) -> SendAckFailure {
             let proto_code = proto_ack_error_code(code);
             let message = details.clone().unwrap_or_else(|| reason.clone());
             SendAckFailure::new(proto_code, message.clone()).with_error_detail(
-                flare_im_core_protocol_grpc_types::common::ErrorDetail {
+                flare_im_core_protocol::common::ErrorDetail {
                     code: proto_code,
                     reason: reason.clone(),
                     message,
@@ -60,7 +60,7 @@ fn send_ack_failure_from_error(err: TransportError) -> SendAckFailure {
             )
         }
         TransportError::System(msg) | TransportError::Io(msg) => SendAckFailure::new(
-            flare_im_core_protocol_grpc_types::common::ErrorCode::Internal as i32,
+            flare_im_core_protocol::common::ErrorCode::Internal as i32,
             msg,
         ),
     }
@@ -323,7 +323,7 @@ impl LongConnectionHandler {
         }
     }
 
-    /// ACK 发送处理：解码 [`flare_im_core_protocol_grpc_types::common::Ack`] → [`ClientAck`]（送达确认就地消化，其余上报路由）。
+    /// ACK 发送处理：解码 [`flare_im_core_protocol::common::Ack`] → [`ClientAck`]（送达确认就地消化，其余上报路由）。
     async fn handle_ack_send(
         &self,
         command: &PayloadCommand,

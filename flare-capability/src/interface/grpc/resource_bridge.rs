@@ -24,7 +24,7 @@ pub(crate) fn bridge_status(error: CapabilityError) -> Status {
             let code = code.clone();
             flare_im_server_runtime::error::grpc::build_status(
                 tonic::Code::FailedPrecondition,
-                flare_im_core_protocol_grpc_types::common::ErrorDetail {
+                flare_im_core_protocol::common::ErrorDetail {
                     code: flare_im_server_runtime::error::ErrorCode::PermissionDenied.as_u32()
                         as i32,
                     reason: code,

@@ -1,7 +1,7 @@
 //! 入站：客户端 `Sync` → 同步请求（coding §1.1 M1/M3）。
 
-use flare_im_core_protocol_grpc_types::common::sync::Payload;
-use flare_im_core_protocol_grpc_types::common::{
+use flare_im_core_protocol::common::sync::Payload;
+use flare_im_core_protocol::common::{
     EventReplayPreset as WireReplayPreset, MultiDeviceCursor, Sync,
 };
 use flare_im_server_runtime::error::{ErrorBuilder, ErrorCode, FlareError};

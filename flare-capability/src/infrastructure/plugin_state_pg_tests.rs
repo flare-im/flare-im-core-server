@@ -22,7 +22,7 @@ use flare_im_core_capability_core::plugin::runtime::{
 use flare_im_core_capability_core::plugin::state::SharedState;
 use flare_im_core_contracts::Ctx;
 use flare_im_core_message_pipeline::{ConversationType, PushRepository, RecipientRepository};
-use flare_im_core_protocol_grpc_types::common::{
+use flare_im_core_protocol::common::{
     Event, EventType, Message, PluginStateEvent, PushEnvelope,
 };
 use flare_im_server_runtime::error::Result;
@@ -198,10 +198,10 @@ fn card() -> StoredMessage {
         conversation_seq: 1,
         conversation_type: 2,
         message_type: 14,
-        content: Some(flare_im_core_protocol_grpc_types::common::MessageContent {
+        content: Some(flare_im_core_protocol::common::MessageContent {
             content: Some(
-                flare_im_core_protocol_grpc_types::common::message_content::Content::AppCard(
-                    flare_im_core_protocol_grpc_types::common::AppCardContent {
+                flare_im_core_protocol::common::message_content::Content::AppCard(
+                    flare_im_core_protocol::common::AppCardContent {
                         app_id: "example.poll".into(),
                         card_type: "flare.plugin.message.v1".into(),
                         payload: serde_json::to_vec(&envelope).unwrap(),
@@ -367,7 +367,7 @@ async fn two_voters_publish_a_third_member_receives_and_offline_sync_converges()
             .unwrap()
             .iter()
             .filter_map(|(event, _)| match &event.payload {
-                Some(flare_im_core_protocol_grpc_types::common::event::Payload::PluginState(s)) => {
+                Some(flare_im_core_protocol::common::event::Payload::PluginState(s)) => {
                     Some(s.version)
                 }
                 _ => None,
@@ -470,7 +470,7 @@ async fn two_voters_publish_a_third_member_receives_and_offline_sync_converges()
             .map(|event| {
                 let event = event.wire_event().expect("event");
                 assert_eq!(event.r#type, EventType::EventMessagePluginState as i32);
-                let Some(flare_im_core_protocol_grpc_types::common::event::Payload::PluginState(
+                let Some(flare_im_core_protocol::common::event::Payload::PluginState(
                     state,
                 )) = event.payload
                 else {
@@ -878,7 +878,7 @@ fn stored_plugin_state(event: &Event, ctx: &Ctx) -> flare_storage_writer::domain
     use flare_storage_writer::domain::aggregate::{
         Event as StoredEvent, EventPayload, EventType as StoredEventType, PluginStatePayload,
     };
-    let Some(flare_im_core_protocol_grpc_types::common::event::Payload::PluginState(state)) =
+    let Some(flare_im_core_protocol::common::event::Payload::PluginState(state)) =
         &event.payload
     else {
         panic!("only plugin-state events are published here");

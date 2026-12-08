@@ -35,7 +35,7 @@ use flare_im_server_runtime::mq::kafka::{KafkaConsumerConfig, KafkaProducerConfi
 use flare_im_server_runtime::mq::nats::{
     NatsConsumerConfig, NatsProducerConfig, NatsStreamSpec, default_stream_specs,
 };
-use flare_im_server_runtime_config::{
+use flare_im_server_runtime::config::{
     ConfigError, ConfigTree, Problems, Redis, ResourceRef, Secret, ServiceSection, Validate,
     ValidateContext, collect,
 };
@@ -256,7 +256,7 @@ pub struct PushServerConfig {
     pub internal_ctx_private_key: Option<Secret>,
     pub internal_ctx_public_key: Option<Secret>,
     /// `registry` 段：`discovery://` 路由与静态地址簿。
-    pub registry: flare_im_server_runtime_config::Registry,
+    pub registry: flare_im_server_runtime::config::Registry,
 }
 
 impl PushServerConfig {

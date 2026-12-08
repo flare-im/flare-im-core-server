@@ -13,7 +13,7 @@ path = "src/lib.rs"
 [dependencies]
 async-trait = { workspace = true }
 chrono = { workspace = true }
-flare-im-server-runtime-base = { workspace = true }
+flare-im-server-runtime = { workspace = true }
 prost-types = { workspace = true }
 serde = { workspace = true }
 serde_json = { workspace = true }

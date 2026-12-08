@@ -1,6 +1,6 @@
 use std::sync::atomic::{AtomicUsize, Ordering};
 
-use flare_im_core_protocol_grpc_types::common::Message as ProtoMessage;
+use flare_im_core_protocol::common::Message as ProtoMessage;
 use flare_im_server_runtime::Context;
 use flare_im_server_runtime::{ErrorCode, flare_err};
 

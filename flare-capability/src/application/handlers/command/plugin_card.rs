@@ -43,8 +43,8 @@ use flare_im_core_capability_core::plugin::manifest::{
     UNBOUND_REASON_POST_FAILED, UiContribution, UiContributionKind,
 };
 use flare_im_core_capability_core::plugin::ui::{MAX_PLUGIN_DISPLAY_NAME_BYTES, PluginMessage};
-use flare_im_core_protocol_grpc_types::common::message_content::Content;
-use flare_im_core_protocol_grpc_types::common::{
+use flare_im_core_protocol::common::message_content::Content;
+use flare_im_core_protocol::common::{
     AppCardContent, Message, MessageContent, MessageSource, MessageType,
 };
 use flare_im_core_service_kit::plugin_platform::{

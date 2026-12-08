@@ -7,7 +7,7 @@
 //! app, or of every app for `*`, as `DataPacket.app_notice`. Core never interprets a
 //! topic. Best effort: a client that misses one re-reads on reconnect and on returning to the
 //! foreground.
-use flare_im_core_protocol_grpc_types::common::{
+use flare_im_core_protocol::common::{
     AppNotice as AppNoticePacket, DataPacket, data_packet,
 };
 use serde::{Deserialize, Serialize};

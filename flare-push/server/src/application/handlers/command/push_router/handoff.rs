@@ -12,7 +12,7 @@ use flare_im_core_contracts::domain::device_handoff::{
 use flare_im_core_contracts::domain::push_policy::message_alert_class;
 use flare_im_core_contracts::domain::push_task::{AlertClass, PushTaskPayloadKind};
 use flare_im_core_contracts::push_trace::{TraceStage, trace_key};
-use flare_im_core_protocol_grpc_types::common::Message;
+use flare_im_core_protocol::common::Message;
 
 use super::trace::{PATH_CATCHUP, PATH_HANDOFF, TaskTrace, alert_trace_key};
 use super::*;

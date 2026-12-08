@@ -11,7 +11,7 @@ use flare_im_core_capability_core::plugin::{
     runtime::{PluginDeployment, PluginRuntimeSnapshot, ResolvedPlugin, configuration_digest},
 };
 use flare_im_core_protocol_grpc::capability::GenericRequest;
-use flare_im_core_protocol_grpc_types::common::{
+use flare_im_core_protocol::common::{
     Message as RawMessage, MessageContent, TextContent,
 };
 use flare_im_server_runtime::{
@@ -429,7 +429,7 @@ async fn run_jetstream(
         nats::{NatsMessageFetcher, NatsProducer, default_stream_specs},
         producer::Producer,
     };
-    use flare_im_server_runtime_lifecycle::task::Task;
+    use flare_im_server_runtime::lifecycle::task::Task;
     struct Broker {
         child: std::process::Child,
         dir: std::path::PathBuf,

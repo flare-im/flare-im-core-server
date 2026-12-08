@@ -4,7 +4,7 @@ use flare_im_core_protocol_grpc::conversation::{
     MarkConversationAsReadRequest, UpdateConversationUserSettingsRequest, UpdateCursorRequest,
     UpdatePresenceRequest,
 };
-use flare_im_core_protocol_grpc_types::common::DeviceState as ProtoDeviceState;
+use flare_im_core_protocol::common::DeviceState as ProtoDeviceState;
 
 use super::conversation::non_empty;
 use crate::application::commands::{
@@ -48,7 +48,7 @@ impl From<UpdateConversationUserSettingsRequest> for UpdateConversationUserSetti
 }
 
 impl From<ConversationUserSettings>
-    for flare_im_core_protocol_grpc_types::common::ConversationUserSettings
+    for flare_im_core_protocol::common::ConversationUserSettings
 {
     fn from(settings: ConversationUserSettings) -> Self {
         Self {

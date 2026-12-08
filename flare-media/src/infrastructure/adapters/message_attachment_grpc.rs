@@ -93,7 +93,7 @@ impl MessageAttachmentReader for Reader {
         &self,
         ctx: &Context,
         message_id: &str,
-    ) -> Result<Option<flare_im_core_protocol_grpc_types::common::Message>> {
+    ) -> Result<Option<flare_im_core_protocol::common::Message>> {
         let unavailable = || {
             flare_im_server_runtime::flare_err!(
                 ErrorCode::ServiceUnavailable,

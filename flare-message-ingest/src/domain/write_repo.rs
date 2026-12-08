@@ -9,7 +9,7 @@ pub struct WalPendingMessage {
     pub write_proof: Option<String>,
     pub message_id: String,
     pub app_id: String,
-    pub message: flare_im_core_protocol_grpc_types::common::Message,
+    pub message: flare_im_core_protocol::common::Message,
 }
 
 /// WAL 仓储接口（Rust 2024: 原生异步 trait）
@@ -27,7 +27,7 @@ pub trait WalRepository: Send + Sync {
         message_id: &'a str,
     ) -> Pin<
         Box<
-            dyn Future<Output = Result<Option<flare_im_core_protocol_grpc_types::common::Message>>>
+            dyn Future<Output = Result<Option<flare_im_core_protocol::common::Message>>>
                 + Send
                 + 'a,
         >,

@@ -3,7 +3,7 @@
 use std::net::SocketAddr;
 
 use flare_im_core_service_kit::config::{PostgresInstanceConfig, ServiceMetrics};
-use flare_im_server_runtime_config::{
+use flare_im_server_runtime::config::{
     ConfigError, ConfigTree, Nats, ObjectStorage, ObjectStorageResource, Postgres, Problems, Redis,
     Registry, ResourceRef, Secret, ServiceSection, Validate, ValidateContext, collect,
 };

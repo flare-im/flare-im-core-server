@@ -10,7 +10,7 @@ use flare_im_server_runtime::auth::{
     TOKEN_USE_CONTROL, TokenService, api_key_policy::ApiKeyGrant,
     credential_snapshot::CredentialKeyRecord,
 };
-use flare_im_server_runtime_gateway::{
+use flare_im_server_runtime::gateway::{
     snapshot::{SnapshotSource, Versioned},
     transcode::BytesCodec,
 };

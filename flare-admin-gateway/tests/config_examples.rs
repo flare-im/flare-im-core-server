@@ -3,7 +3,7 @@ use flare_im_core_service_kit::config::{
     PRODUCT,
     examples::{environments, example_vars, repo_config_dir},
 };
-use flare_im_server_runtime_config::{ConfigArgs, ConfigTree};
+use flare_im_server_runtime::config::{ConfigArgs, ConfigTree};
 
 #[test]
 fn committed_config_loads_with_the_deployment_issuer_registry() {

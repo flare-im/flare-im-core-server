@@ -4,7 +4,7 @@
 //! `electron`）取；没报构建号的连接按 0 判（预发布期不留宽容窗口）。
 
 use flare_im_core_contracts::domain::app::AppClientPolicy;
-use flare_im_core_protocol_grpc_types::client_platform::{
+use flare_im_core_protocol::client_platform::{
     normalize_device_platform, release_platform,
 };
 
@@ -71,7 +71,7 @@ pub fn upgrade_verdict(
     })
 }
 
-/// 门禁与构建分布用的平台：CONNECT 设备平台按 `flare_im_core_protocol_grpc_types::client_platform::release_platform` 映射成
+/// 门禁与构建分布用的平台：CONNECT 设备平台按 `flare_im_core_protocol::client_platform::release_platform` 映射成
 /// 发布清单平台段（别名先归一，与业务网关同一处）。没有清单的平台（鸿蒙等）和认不出外壳的桌面
 /// （`distribution` 不是 `tauri` / `electron`）不设门禁，返回 `None`。
 pub fn gate_platform(device_platform: &str, distribution: Option<&str>) -> Option<&'static str> {

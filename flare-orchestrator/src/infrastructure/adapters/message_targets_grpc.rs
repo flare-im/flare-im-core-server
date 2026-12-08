@@ -10,7 +10,7 @@ use flare_im_core_contracts::Ctx;
 use flare_im_core_protocol_grpc::storage::storage_message_lookup_service_client::StorageMessageLookupServiceClient;
 use flare_im_core_protocol_grpc::storage::storage_reader_service_client::StorageReaderServiceClient;
 use flare_im_core_protocol_grpc::storage::{GetMessageRequest, LocateMessagesRequest};
-use flare_im_core_protocol_grpc_types::common::Message;
+use flare_im_core_protocol::common::Message;
 use flare_im_server_runtime::SignedContextSigner;
 use flare_im_server_runtime::error::{ErrorBuilder, ErrorCode, FlareError, Result};
 use tonic::transport::Channel;

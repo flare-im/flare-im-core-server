@@ -4,7 +4,7 @@
 
 use std::collections::HashMap;
 
-use flare_im_core_protocol_grpc_types::common::EventType;
+use flare_im_core_protocol::common::EventType;
 
 /// 异步会话创建事件类型；MQ 载荷使用 protobuf `MqEnvelope(EventCustom)`。
 pub const EVENT_TYPE_OPERATION_CONVERSATION_ENSURE: &str = "operation.conversation_ensure";
@@ -25,7 +25,7 @@ pub const CONVERSATION_UPDATE_TYPE_SUMMARY: &str = "summary";
 pub const CONVERSATION_UPDATE_TYPE_REMOVE: &str = "remove";
 
 pub fn event_type_str_from_proto_event(
-    event: &flare_im_core_protocol_grpc_types::common::Event,
+    event: &flare_im_core_protocol::common::Event,
 ) -> Option<&'static str> {
     match EventType::try_from(event.r#type).ok()? {
         EventType::EventMessageRecall => Some(EVENT_TYPE_OPERATION_RECALLED),
@@ -52,8 +52,8 @@ pub fn conversation_update_envelope(
     summary_snapshot: Vec<u8>,
     metadata: HashMap<String, String>,
     updated_at_ms: i64,
-) -> flare_im_core_protocol_grpc_types::common::ConversationUpdateEnvelope {
-    flare_im_core_protocol_grpc_types::common::ConversationUpdateEnvelope {
+) -> flare_im_core_protocol::common::ConversationUpdateEnvelope {
+    flare_im_core_protocol::common::ConversationUpdateEnvelope {
         user_id: user_id.into(),
         conversation_id: conversation_id.into(),
         app_id: app_id.into(),

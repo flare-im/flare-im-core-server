@@ -38,7 +38,7 @@ impl From<GetFileUrlRequest> for FileUrlQuery {
     fn from(request: GetFileUrlRequest) -> Self {
         Self {
             content_visibility:
-                flare_im_core_protocol_grpc_types::common::ContentVisibility::try_from(
+                flare_im_core_protocol::common::ContentVisibility::try_from(
                     request.content_visibility,
                 )
                 .ok(),
@@ -58,7 +58,7 @@ pub(in crate::interface::grpc) fn stored_file_url(file_id: &str) -> FileUrlQuery
     FileUrlQuery {
         file_id: file_id.to_owned(),
         content_visibility: Some(
-            flare_im_core_protocol_grpc_types::common::ContentVisibility::Available,
+            flare_im_core_protocol::common::ContentVisibility::Available,
         ),
         ..Default::default()
     }

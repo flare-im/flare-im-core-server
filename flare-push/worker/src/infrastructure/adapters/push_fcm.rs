@@ -719,7 +719,7 @@ mod tests {
 
     #[tokio::test]
     async fn a_sync_only_carrier_never_reaches_vendor_http() {
-        use flare_im_core_protocol_grpc_types::common::{
+        use flare_im_core_protocol::common::{
             Message, MessageContent, NotificationContent, message_content::Content,
         };
         use prost::Message as _;
@@ -982,7 +982,7 @@ mod tests {
 
     #[test]
     fn quiet_notification_preserves_title_but_never_injects_default_sound() {
-        use flare_im_core_protocol_grpc_types::common::{
+        use flare_im_core_protocol::common::{
             Message, MessageContent, NotificationContent, message_content::Content,
         };
         use prost::Message as _;
@@ -1197,7 +1197,7 @@ mod tests {
     /// 端上替换显示名用的键随 data 下发，值都是字符串。
     #[test]
     fn data_carries_the_sender_and_conversation_kind() {
-        use flare_im_core_protocol_grpc_types::common::{ConversationType, Message};
+        use flare_im_core_protocol::common::{ConversationType, Message};
         use prost::Message as _;
         let mut task = envelope(PushDisposition::Loud);
         task.push_payload = flare_im_core_protocol_grpc::access_gateway::PushMessageRequest {
@@ -1206,7 +1206,7 @@ mod tests {
                 sender_name: "小明".into(),
                 conversation_type: ConversationType::Group as i32,
                 offline_push_info: Some(
-                    flare_im_core_protocol_grpc_types::common::OfflinePushInfo {
+                    flare_im_core_protocol::common::OfflinePushInfo {
                         title: "项目群".into(),
                         body: "小明: 今天几点开会".into(),
                         ..Default::default()

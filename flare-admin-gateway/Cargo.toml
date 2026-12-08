@@ -14,13 +14,11 @@ name = "flare_admin_gateway"
 path = "src/lib.rs"
 
 [dependencies]
-flare-im-server-runtime-config = { workspace = true }
+flare-im-server-runtime = { workspace = true, features = ["gateway"] }
 flare-im-core-service-kit = { workspace = true }
 tonic = { workspace = true }
 flare-im-core-protocol-grpc = { workspace = true }
-flare-im-server-runtime-gateway = { path = "../../flare-im-server-runtime/flare-im-server-runtime-gateway" }
-flare-im-core-protocol-grpc-types = { workspace = true }
-flare-im-server-runtime = { workspace = true }
+flare-im-core-protocol = { workspace = true }
 
 axum = { workspace = true }
 base64 = { workspace = true }

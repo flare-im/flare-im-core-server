@@ -6,9 +6,9 @@ use std::sync::{Arc, Mutex};
 
 use ed25519_dalek::SigningKey;
 use ed25519_dalek::pkcs8::{EncodePrivateKey, EncodePublicKey};
-use flare_im_core_protocol_grpc_types::common::event::Payload;
-use flare_im_core_protocol_grpc_types::common::message_content::Content;
-use flare_im_core_protocol_grpc_types::common::{
+use flare_im_core_protocol::common::event::Payload;
+use flare_im_core_protocol::common::message_content::Content;
+use flare_im_core_protocol::common::{
     AppCardContent, ConversationUpdateEvent, CustomContent, CustomEvent, DeleteScope, DeleteType,
     Event, EventType, ImageContent, MarkEvent, Message, MessageContent, MessageDeleteEvent,
     MessageEditEvent, MessageRecallEvent, MessageRetentionExpiredEvent, PinEvent, ReactionEvent,

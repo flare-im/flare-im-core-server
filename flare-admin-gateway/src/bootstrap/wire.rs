@@ -14,8 +14,8 @@ use flare_im_server_runtime::{
     auth::kid,
     error::{ErrorBuilder, ErrorCode, Result},
 };
-use flare_im_server_runtime_config::Registry;
-use flare_im_server_runtime_gateway::{
+use flare_im_server_runtime::config::Registry;
+use flare_im_server_runtime::gateway::{
     AudienceConfig, Gateway,
     admission::{Budget, BudgetConfig},
     auth::{Issuer, SignedStaffProvider},
@@ -259,8 +259,8 @@ mod tests {
     };
     use flare_im_core_service_kit::discovery::ConsulAgent;
     use flare_im_server_runtime::{SignedActorType, SignedContextIdentity};
-    use flare_im_server_runtime_config::{ConfigArgs, ConfigTree};
-    use flare_im_server_runtime_gateway::errors::GatewayError;
+    use flare_im_server_runtime::config::{ConfigArgs, ConfigTree};
+    use flare_im_server_runtime::gateway::errors::GatewayError;
     use tonic::{Request, Response, Status};
     use tower::ServiceExt;
 

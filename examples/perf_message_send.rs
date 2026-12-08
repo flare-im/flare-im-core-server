@@ -25,12 +25,12 @@ use std::time::{Duration, Instant};
 
 use flare_im_core_protocol_grpc::message::SendMessageRequest;
 use flare_im_core_protocol_grpc::message::message_send_service_client::MessageSendServiceClient;
-use flare_im_core_protocol_grpc_types::common::message_content::Content;
-use flare_im_core_protocol_grpc_types::common::{
+use flare_im_core_protocol::common::message_content::Content;
+use flare_im_core_protocol::common::{
     ConversationType, Message, MessageContent, MessageSource, MessageStatus, MessageType,
     TextContent,
 };
-use flare_im_server_runtime_base::context::Context;
+use flare_im_server_runtime::base::context::Context;
 use flare_im_transport::conversation::generate_single_chat_conversation_id;
 use flare_im_transport::protocol::generate_message_id;
 use tokio::sync::Semaphore;

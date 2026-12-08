@@ -32,7 +32,7 @@ use flare_im_core_protocol_grpc::signaling::online::online_admin_service_server:
     OnlineAdminService, OnlineAdminServiceServer,
 };
 use flare_im_core_protocol_grpc::signaling::online::*;
-use flare_im_core_protocol_grpc_types::common::{
+use flare_im_core_protocol::common::{
     ConversationDetail, ConversationLifecycleState, ConversationParticipant,
     ConversationVisibility, DevicePriority,
 };

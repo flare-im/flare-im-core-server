@@ -41,7 +41,7 @@ use flare_im_server_runtime::{
     error::{FlareError, Result},
 };
 
-use flare_im_server_runtime_lifecycle::ServiceRuntime;
+use flare_im_server_runtime::lifecycle::ServiceRuntime;
 use tracing::info;
 
 use crate::{
@@ -72,7 +72,7 @@ impl ApplicationBootstrap {
     }
 
     pub async fn run_with(
-        tree: &flare_im_server_runtime_config::ConfigTree,
+        tree: &flare_im_server_runtime::config::ConfigTree,
         config: CapabilityConfig,
         extensions: CapabilityExtensions,
     ) -> Result<()> {
@@ -90,7 +90,7 @@ impl ApplicationBootstrap {
 
     async fn run_with_context(
         consul: flare_im_core_service_kit::discovery::ConsulAgent,
-        registry: flare_im_server_runtime_config::Registry,
+        registry: flare_im_server_runtime::config::Registry,
         mut context: ApplicationContext,
         runtime_plan: flare_im_core_service_kit::ImServiceRuntimePlan,
     ) -> Result<()> {

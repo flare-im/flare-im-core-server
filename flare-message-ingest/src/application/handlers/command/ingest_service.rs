@@ -16,7 +16,7 @@ use std::sync::Arc;
 
 use flare_im_core_contracts::Ctx;
 use flare_im_core_contracts::abstractions::decorator::{MessageDecorator, NoopMessageDecorator};
-use flare_im_core_protocol_grpc_types::common::Message;
+use flare_im_core_protocol::common::Message;
 use flare_im_core_seq::SequenceAllocator;
 use flare_im_server_runtime::{flare_err, flare_err_details};
 use tracing::instrument;
@@ -593,8 +593,8 @@ mod tests {
     use super::{recipient_hints_from_message_attributes, should_write_wal};
     use crate::domain::aggregate::PersistenceMode;
     use crate::domain::aggregate::{MessageProfile, notification_persistent};
-    use flare_im_core_protocol_grpc_types::common::message_content::Content;
-    use flare_im_core_protocol_grpc_types::common::{
+    use flare_im_core_protocol::common::message_content::Content;
+    use flare_im_core_protocol::common::{
         Message, MessageContent, NotificationContent, TextContent,
     };
 

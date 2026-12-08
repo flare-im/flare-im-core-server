@@ -10,8 +10,8 @@ use std::pin::Pin;
 use std::sync::{Arc, Mutex};
 
 use flare_im_core_contracts::Ctx;
-use flare_im_core_protocol_grpc_types::common::message_content::Content;
-use flare_im_core_protocol_grpc_types::common::{Message, MessageContent, TextContent};
+use flare_im_core_protocol::common::message_content::Content;
+use flare_im_core_protocol::common::{Message, MessageContent, TextContent};
 use flare_im_server_runtime::error::Result;
 use flare_message_ingest::application::handlers::command::{WalReplayHandler, WalReplayPublisher};
 use flare_message_ingest::domain::aggregate::{MessageProfile, MessageSubmission, PersistenceMode};

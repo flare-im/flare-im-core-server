@@ -27,7 +27,7 @@ use flare_im_core_service_kit::staff_context::{management_rpc_layer, management_
 use flare_im_server_runtime::{
     SignedActorType, SignedContextIdentity, SignedContextSigner, auth::kid,
 };
-use flare_im_server_runtime_gateway::{
+use flare_im_server_runtime::gateway::{
     AudienceConfig, Gateway,
     admission::{Budget, BudgetConfig},
     auth::{Issuer, SignedStaffProvider},

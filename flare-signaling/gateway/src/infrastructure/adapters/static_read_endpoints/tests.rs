@@ -3,7 +3,7 @@ use crate::infrastructure::adapters::{
     ConversationReadGrpcPool, SignalingRouteGrpcPool, StorageSyncGrpcPool,
 };
 use flare_im_core_protocol_grpc::sync::sync_service_server::{SyncService, SyncServiceServer};
-use flare_im_core_protocol_grpc_types::common::{Sync, SyncRes};
+use flare_im_core_protocol::common::{Sync, SyncRes};
 use futures::StreamExt;
 use std::sync::Arc;
 use std::sync::atomic::{AtomicUsize, Ordering};
@@ -12,7 +12,7 @@ use tokio_stream::wrappers::TcpListenerStream;
 use tonic::{Request, Response, Status};
 
 /// A `registry` section; `None` ports are left out of the address book.
-fn configured(mode: &str, ports: [Option<u16>; 4]) -> flare_im_server_runtime_config::Registry {
+fn configured(mode: &str, ports: [Option<u16>; 4]) -> flare_im_server_runtime::config::Registry {
     let mut text = format!("mode = {mode:?}\n[static.core]\n");
     for (key, port) in [
         "conversation",

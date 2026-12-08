@@ -12,7 +12,7 @@ use flare_im_server_runtime::mq::kafka::{KafkaConsumerConfig, KafkaProducerConfi
 use flare_im_server_runtime::mq::nats::{
     NatsConsumerConfig, NatsProducerConfig, NatsStreamSpec, default_stream_specs,
 };
-use flare_im_server_runtime_config::{
+use flare_im_server_runtime::config::{
     ConfigError, ConfigTree, Problems, Redis, Registry, ResourceRef, Secret, ServiceSection,
     Validate, ValidateContext, collect,
 };

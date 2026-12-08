@@ -10,7 +10,7 @@ use flare_im_core_protocol_grpc::signaling::router::{
     RouteEventResponse, RouteMessageRequest, RouteMessageResponse, RouteMetadata,
     router_upstream_service_server::RouterUpstreamService,
 };
-use flare_im_core_protocol_grpc_types::common::MessageSource;
+use flare_im_core_protocol::common::MessageSource;
 use flare_im_server_runtime::VerifiedContext;
 use flare_im_server_runtime::context::Ctx;
 use flare_im_server_runtime::error::grpc::IntoGrpc;

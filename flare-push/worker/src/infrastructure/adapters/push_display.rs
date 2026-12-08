@@ -28,9 +28,9 @@ use flare_im_core_protocol_grpc::access_gateway::{
     PushEventRequest, PushMessageRequest, PushNotificationRequest,
 };
 // 文案模板与引擎共用一份，见 flare-im-notify-rules 的 text 模块。
-use flare_im_core_protocol_grpc_types::common::event::Payload as EventPayload;
-use flare_im_core_protocol_grpc_types::common::message_content::Content;
-use flare_im_core_protocol_grpc_types::common::{
+use flare_im_core_protocol::common::event::Payload as EventPayload;
+use flare_im_core_protocol::common::message_content::Content;
+use flare_im_core_protocol::common::{
     ContentVisibility, ConversationType, MessageSource,
 };
 use flare_im_notify_rules::text::{
@@ -666,7 +666,7 @@ fn shown_content(envelope: &PushTask) -> Shown {
 }
 
 fn message_shown(
-    message: &flare_im_core_protocol_grpc_types::common::Message,
+    message: &flare_im_core_protocol::common::Message,
     envelope: &PushTask,
 ) -> Shown {
     let content = message.content.as_ref().and_then(|c| c.content.as_ref());
@@ -768,7 +768,7 @@ fn content_body(content: Option<&Content>) -> BodyCopy {
 }
 
 fn message_requires_generic_push_display(
-    message: &flare_im_core_protocol_grpc_types::common::Message,
+    message: &flare_im_core_protocol::common::Message,
 ) -> bool {
     let content_hidden = message
         .retention_state

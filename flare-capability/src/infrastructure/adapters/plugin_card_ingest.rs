@@ -14,7 +14,7 @@ use flare_im_core_protocol_grpc::conversation::{
 };
 use flare_im_core_protocol_grpc::message::SendMessageRequest;
 use flare_im_core_protocol_grpc::message::message_send_service_client::MessageSendServiceClient;
-use flare_im_core_protocol_grpc_types::common::{ConversationType, Message};
+use flare_im_core_protocol::common::{ConversationType, Message};
 use flare_im_core_service_kit::discovery::GrpcChannelResolver;
 use flare_im_core_service_kit::plugin_platform::{CARD_POST_ROLE, card_post_request_id};
 use flare_im_server_runtime::{
@@ -250,7 +250,7 @@ mod tests {
         ConversationReadService, ConversationReadServiceServer,
     };
     use flare_im_core_protocol_grpc::conversation::*;
-    use flare_im_core_protocol_grpc_types::common::{ConversationDetail, ConversationParticipant};
+    use flare_im_core_protocol::common::{ConversationDetail, ConversationParticipant};
     use std::sync::Mutex;
 
     /// A single chat whose peer `bob` hid it: Conversation's in-seat pages leave him out, its

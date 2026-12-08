@@ -2,7 +2,7 @@ use flare_im_core_contracts::app::normalize_app_id;
 use flare_im_core_contracts::timeline::TimelineMetadata;
 use flare_im_core_contracts::timestamp::current_millis;
 use flare_im_core_message_pipeline::ConversationType;
-use flare_im_core_protocol_grpc_types::common::Message;
+use flare_im_core_protocol::common::Message;
 use flare_im_server_runtime::error::{ErrorCode, Result};
 use flare_im_server_runtime::flare_err;
 use uuid::Uuid;
@@ -227,7 +227,7 @@ mod tests {
                 conversation_seq: 99,
                 last_edit_seq: 999,
                 reaction_states: vec![
-                    flare_im_core_protocol_grpc_types::common::MessageReactionState {
+                    flare_im_core_protocol::common::MessageReactionState {
                         user_id: "fake".into(),
                         emoji: "👍".into(),
                         event_seq: 999,

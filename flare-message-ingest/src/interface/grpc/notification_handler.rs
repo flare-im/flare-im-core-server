@@ -120,7 +120,7 @@ impl NotificationService for MessageSendGrpcHandler {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use flare_im_core_protocol_grpc_types::common::NotificationContent;
+    use flare_im_core_protocol::common::NotificationContent;
 
     fn request(user_ids: &[&str]) -> SendNotificationRequest {
         SendNotificationRequest {

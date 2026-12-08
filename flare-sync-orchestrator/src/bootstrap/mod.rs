@@ -18,7 +18,7 @@ pub struct ApplicationBootstrap;
 
 impl ApplicationBootstrap {
     pub async fn run(
-        tree: &flare_im_server_runtime_config::ConfigTree,
+        tree: &flare_im_server_runtime::config::ConfigTree,
         config: SyncOrchestratorConfig,
     ) -> Result<()> {
         let runtime_plan = flare_im_core_service_kit::ImServiceRuntimePlan::for_service::<

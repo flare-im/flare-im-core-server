@@ -563,7 +563,7 @@ async fn a_failed_preference_lookup_still_alerts() {
 /// 「只接收@我」看的是读回来的那条消息：没点名不提示，点了名按「点名」提示。
 #[tokio::test]
 async fn mention_only_follows_the_loaded_message() {
-    use flare_im_core_protocol_grpc_types::common::{
+    use flare_im_core_protocol::common::{
         MessageContent, TextContent, message_content::Content,
     };
 
@@ -575,8 +575,8 @@ async fn mention_only_follows_the_loaded_message() {
     naming.content = Some(MessageContent {
         content: Some(Content::Text(TextContent {
             text: "@alice".to_string(),
-            mentions: vec![flare_im_core_protocol_grpc_types::common::Mention {
-                r#type: flare_im_core_protocol_grpc_types::common::MentionType::User as i32,
+            mentions: vec![flare_im_core_protocol::common::Mention {
+                r#type: flare_im_core_protocol::common::MentionType::User as i32,
                 user_id: "alice".to_string(),
                 ..Default::default()
             }],
@@ -613,7 +613,7 @@ async fn mention_only_follows_the_loaded_message() {
 /// 自己从别的设备发的消息、以及本来就不提示的消息，不补提示。
 #[tokio::test]
 async fn own_and_non_alerting_messages_are_not_caught_up() {
-    use flare_im_core_protocol_grpc_types::common::{
+    use flare_im_core_protocol::common::{
         MessageContent, NotificationContent, message_content::Content,
     };
 

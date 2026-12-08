@@ -2,7 +2,7 @@
 //! business-neutral [`PluginMessageEvent`] and hands it to [`MessageEventHandler`].
 use crate::application::handlers::command::message_events::MessageEventHandler;
 use flare_im_core_capability_core::plugin::{event::*, runtime::digest_bytes};
-use flare_im_core_protocol_grpc_types::common::{
+use flare_im_core_protocol::common::{
     ConversationType, MessageSource, MessageType, MqEnvelope, MqPayloadKind, message_content,
     mq_envelope,
 };

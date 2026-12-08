@@ -92,7 +92,7 @@ mod tests {
         assert_eq!(denied.code(), Some(ErrorCode::PermissionDenied));
 
         for unknown_code in [0, -1, 123_456] {
-            let detail = flare_im_core_protocol_grpc_types::common::ErrorDetail {
+            let detail = flare_im_core_protocol::common::ErrorDetail {
                 code: unknown_code,
                 reason: "PermissionDenied".into(),
                 message: "PermissionDenied".into(),

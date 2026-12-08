@@ -1,4 +1,4 @@
-//! [`IAckReportPort`]：经 Router `RouteAck` 投递 [`flare_im_core_protocol_grpc_types::common::Ack`]（与 `domain/ports/ack_port.rs` 对应）
+//! [`IAckReportPort`]：经 Router `RouteAck` 投递 [`flare_im_core_protocol::common::Ack`]（与 `domain/ports/ack_port.rs` 对应）
 
 use std::sync::Arc;
 
@@ -7,7 +7,7 @@ use crate::domain::ports::IAckReportPort;
 use async_trait::async_trait;
 use flare_im_core_contracts::Ctx;
 use flare_im_core_protocol_grpc::signaling::router::{RouteAckRequest, RouteOptions};
-use flare_im_core_protocol_grpc_types::common::Ack;
+use flare_im_core_protocol::common::Ack;
 use flare_im_server_runtime::SignedContextSigner;
 use flare_im_server_runtime::error::{ErrorBuilder, ErrorCode as ServerErrorCode, Result};
 use prost::Message;

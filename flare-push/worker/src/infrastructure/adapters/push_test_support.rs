@@ -9,7 +9,7 @@ use std::sync::Mutex;
 pub(crate) fn alert_payload() -> Vec<u8> {
     use prost::Message;
     flare_im_core_protocol_grpc::access_gateway::PushMessageRequest {
-        messages: vec![flare_im_core_protocol_grpc_types::common::Message::default()],
+        messages: vec![flare_im_core_protocol::common::Message::default()],
         ..Default::default()
     }
     .encode_to_vec()
@@ -19,8 +19,8 @@ pub(crate) fn alert_payload() -> Vec<u8> {
 pub(crate) fn push_info_payload(title: &str, body: &str) -> Vec<u8> {
     use prost::Message;
     flare_im_core_protocol_grpc::access_gateway::PushMessageRequest {
-        messages: vec![flare_im_core_protocol_grpc_types::common::Message {
-            offline_push_info: Some(flare_im_core_protocol_grpc_types::common::OfflinePushInfo {
+        messages: vec![flare_im_core_protocol::common::Message {
+            offline_push_info: Some(flare_im_core_protocol::common::OfflinePushInfo {
                 title: title.into(),
                 body: body.into(),
                 ..Default::default()

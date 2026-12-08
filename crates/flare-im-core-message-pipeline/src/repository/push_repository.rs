@@ -1,6 +1,6 @@
 use flare_im_core_contracts::Ctx;
 // 假设 Message 和 Event 类型由 flare_common_v1 proto 生成
-use flare_im_core_protocol_grpc_types::common::{Event, Message, PushEnvelope};
+use flare_im_core_protocol::common::{Event, Message, PushEnvelope};
 use flare_im_server_runtime::error::Result;
 
 /// 推送仓储接口

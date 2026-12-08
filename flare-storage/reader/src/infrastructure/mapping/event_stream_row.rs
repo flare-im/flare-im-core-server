@@ -2,8 +2,8 @@
 //! 写入侧仅序列化 `Event.payload` oneof 的内层消息（见 `flare-storage/writer` `event_stream.rs`）。
 
 use chrono::{DateTime, Utc};
-use flare_im_core_protocol_grpc_types::common::event::Payload as EventPayload;
-use flare_im_core_protocol_grpc_types::common::{
+use flare_im_core_protocol::common::event::Payload as EventPayload;
+use flare_im_core_protocol::common::{
     ConversationDeleteEvent, ConversationUpdateEvent, CustomEvent, Event,
     EventType as ProtoEventType, MarkEvent, Message, MessageDeleteEvent, MessageEditEvent,
     MessageRecallEvent, MessageRetentionExpiredEvent, MessageRetentionPurgedEvent,

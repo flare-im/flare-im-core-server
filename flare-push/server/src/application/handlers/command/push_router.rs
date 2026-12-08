@@ -3,7 +3,7 @@ use std::collections::{HashMap, HashSet};
 use std::sync::Arc;
 use std::time::{Duration, Instant};
 
-use flare_im_core_protocol_grpc_types::common::EventType;
+use flare_im_core_protocol::common::EventType;
 use flare_im_core_service_kit::metrics::PushServerMetrics;
 use flare_im_core_service_kit::push_trace::PushTraceRecorder;
 use flare_im_notify_rules::{ConversationKind, Mentioned};
@@ -121,10 +121,10 @@ impl MentionTargets {
 }
 
 fn collect_mentions(
-    content: &flare_im_core_protocol_grpc_types::common::MessageContent,
+    content: &flare_im_core_protocol::common::MessageContent,
     out: &mut MentionTargets,
 ) {
-    use flare_im_core_protocol_grpc_types::common::message_content::Content;
+    use flare_im_core_protocol::common::message_content::Content;
     let mentions = match content.content.as_ref() {
         Some(Content::Text(text)) => &text.mentions,
         Some(Content::RichText(rich)) => {
@@ -143,7 +143,7 @@ fn collect_mentions(
         _ => return,
     };
     for mention in mentions {
-        if mention.r#type == flare_im_core_protocol_grpc_types::common::MentionType::All as i32 {
+        if mention.r#type == flare_im_core_protocol::common::MentionType::All as i32 {
             out.all = true;
         }
         if !mention.user_id.is_empty() {
@@ -155,7 +155,7 @@ fn collect_mentions(
 
 /// 一条消息提到了谁。没有内容的消息按解析不出处理。
 fn mentions_of_message(
-    message: &flare_im_core_protocol_grpc_types::common::Message,
+    message: &flare_im_core_protocol::common::Message,
 ) -> MentionTargets {
     let Some(content) = message.content.as_ref() else {
         return MentionTargets::unknown();

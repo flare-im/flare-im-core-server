@@ -20,8 +20,8 @@ use flare_im_core_message_pipeline::HookExecutionService;
 use flare_im_core_message_pipeline::MqPushRepository;
 use flare_im_core_message_pipeline::RecipientRepository;
 use flare_im_core_message_pipeline::{ExtensionOrchestrator, ExtensionRouting};
-use flare_im_core_protocol_grpc_types::common::message_content::Content;
-use flare_im_core_protocol_grpc_types::common::{
+use flare_im_core_protocol::common::message_content::Content;
+use flare_im_core_protocol::common::{
     Message, MessageContent, MessageSource, MessageType, MqEnvelope, TextContent, mq_envelope,
 };
 use flare_im_core_seq::SequenceAllocator;
@@ -238,7 +238,7 @@ impl RecipientRepository for NoRecipients {
         _ctx: &'a Ctx,
         _message_id: &'a str,
         _conversation_id: &'a str,
-        _event_type: flare_im_core_protocol_grpc_types::common::EventType,
+        _event_type: flare_im_core_protocol::common::EventType,
     ) -> Recipients<'a, Vec<String>> {
         Box::pin(async { Ok(Vec::new()) })
     }
@@ -395,7 +395,7 @@ fn now_ms() -> i64 {
 fn text(client_msg_id: &str, created_at: i64) -> SendMessageCommand {
     let message = Message {
         conversation_id: GROUP.to_string(),
-        conversation_type: flare_im_core_protocol_grpc_types::common::ConversationType::Group
+        conversation_type: flare_im_core_protocol::common::ConversationType::Group
             as i32,
         sender_id: SENDER.to_string(),
         client_msg_id: client_msg_id.to_string(),

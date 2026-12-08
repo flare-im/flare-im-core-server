@@ -13,7 +13,7 @@ use flare_im_server_runtime::grpc::middleware::signed_context::verify_signed_con
 use flare_im_server_runtime::{
     require_staff_permission, require_staff_permission_any, staff_claims,
 };
-pub use flare_im_server_runtime_gateway::context::RpcContextLayer;
+pub use flare_im_server_runtime::gateway::context::RpcContextLayer;
 use std::sync::Arc;
 use tonic::metadata::MetadataMap;
 use tonic::{Request, Status};
@@ -42,8 +42,8 @@ pub fn management_rpc_verifier(keys: KeySet) -> SignedContextVerifier {
 pub fn management_rpc_layer(
     service: &str,
     verifier: SignedContextVerifier,
-) -> Result<flare_im_server_runtime_gateway::context::RpcContextLayer> {
-    use flare_im_server_runtime_gateway::routes::{Routes, descriptor_digest};
+) -> Result<flare_im_server_runtime::gateway::context::RpcContextLayer> {
+    use flare_im_server_runtime::gateway::routes::{Routes, descriptor_digest};
 
     let descriptor = flare_im_core_protocol_grpc::FILE_DESCRIPTOR_SET;
     let routes = Routes::load(descriptor, descriptor_digest(descriptor))
@@ -56,7 +56,7 @@ pub fn management_rpc_layer(
         })?
         .for_services(&[service]);
     Ok(
-        flare_im_server_runtime_gateway::context::RpcContextLayer::new(
+        flare_im_server_runtime::gateway::context::RpcContextLayer::new(
             &routes,
             verifier,
             4 * 1024 * 1024,

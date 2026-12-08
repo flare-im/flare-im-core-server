@@ -523,9 +523,9 @@ async fn app_user_file_urls_require_signed_login_and_app_but_not_file_ownership(
     );
     // Existing retention visibility rejection is evaluated before application reads.
     for visibility in [
-        flare_im_core_protocol_grpc_types::common::ContentVisibility::Hidden,
-        flare_im_core_protocol_grpc_types::common::ContentVisibility::Redacted,
-        flare_im_core_protocol_grpc_types::common::ContentVisibility::Purged,
+        flare_im_core_protocol::common::ContentVisibility::Hidden,
+        flare_im_core_protocol::common::ContentVisibility::Redacted,
+        flare_im_core_protocol::common::ContentVisibility::Purged,
     ] {
         let guarded = GetFileUrlRequest {
             retention_protected: true,

@@ -133,7 +133,7 @@ impl ConversationNotifyPolicy {
         mut sink: F,
     ) -> Result<bool, FlareError>
     where
-        F: FnMut(&flare_im_core_protocol_grpc_types::common::ConversationParticipant) -> bool,
+        F: FnMut(&flare_im_core_protocol::common::ConversationParticipant) -> bool,
     {
         let mut client = self.client().await?;
         let mut cursor = String::new();
@@ -181,7 +181,7 @@ impl ConversationNotifyPolicy {
 }
 
 fn preference_of(
-    p: &flare_im_core_protocol_grpc_types::common::ConversationParticipant,
+    p: &flare_im_core_protocol::common::ConversationParticipant,
 ) -> NotifyPreference {
     NotifyPreference {
         muted: p.muted,

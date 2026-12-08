@@ -1,5 +1,5 @@
 //! Read-only, transport-owned message inspection. No business policy or client URLs.
-use flare_im_core_protocol_grpc_types::common::{
+use flare_im_core_protocol::common::{
     ContentVisibility, ImageInfo, Message, MessageRetentionLifecycle, MessageStatus,
     message_content::Content,
 };
@@ -187,7 +187,7 @@ pub fn body(message: &Message, summary: bool) -> Option<AdminMessageBody> {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use flare_im_core_protocol_grpc_types::common::{
+    use flare_im_core_protocol::common::{
         FileContent, MessageContent, MessageRetentionState, TextContent,
     };
     #[test]

@@ -19,13 +19,13 @@ const OTLP_SHUTDOWN_TIMEOUT: Duration = Duration::from_secs(5);
 
 /// 按 `observability` 段初始化全局 subscriber（日志级别与格式、可选 OTLP 导出）。
 pub fn init_tracing(
-    observability: &flare_im_server_runtime_config::Observability,
+    observability: &flare_im_server_runtime::config::Observability,
 ) -> Result<TracingGuard> {
     let logging = LoggingSubscriberOptions {
         level: observability.logging.level.clone(),
         format: match observability.logging.format {
-            flare_im_server_runtime_config::LogFormat::Text => LogFormat::Text,
-            flare_im_server_runtime_config::LogFormat::Json => LogFormat::Json,
+            flare_im_server_runtime::config::LogFormat::Text => LogFormat::Text,
+            flare_im_server_runtime::config::LogFormat::Json => LogFormat::Json,
         },
         ..LoggingSubscriberOptions::default()
     };

@@ -5,7 +5,7 @@
 
 use crate::Ctx;
 use crate::request_context::{context_from_mq_metadata, context_to_mq_metadata};
-use flare_im_core_protocol_grpc_types::common::Message;
+use flare_im_core_protocol::common::Message;
 use std::collections::HashMap;
 
 /// Message.attributes 中用于 envelope 的约定键（与业务属性区分）

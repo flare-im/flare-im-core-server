@@ -3,7 +3,7 @@
 use flare_im_core_protocol_grpc::conversation::{
     ListConversationParticipantsRequest, ManageParticipantsRequest,
 };
-use flare_im_core_protocol_grpc_types::common::ConversationParticipant as ProtoConversationParticipant;
+use flare_im_core_protocol::common::ConversationParticipant as ProtoConversationParticipant;
 
 use super::conversation::non_empty;
 use crate::application::commands::ManageParticipantsCommand;

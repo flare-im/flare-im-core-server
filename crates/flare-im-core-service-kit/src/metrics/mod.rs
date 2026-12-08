@@ -18,7 +18,7 @@ use axum::{
     response::{IntoResponse, Response},
     routing::get,
 };
-use flare_im_server_runtime_lifecycle::ServiceRuntime;
+use flare_im_server_runtime::lifecycle::ServiceRuntime;
 use once_cell::sync::Lazy;
 use prometheus::{
     Encoder, Gauge, Histogram, HistogramOpts, HistogramVec, IntCounter, IntCounterVec, IntGauge,

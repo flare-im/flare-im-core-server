@@ -1,4 +1,4 @@
-use flare_im_core_protocol_grpc_types::common::{Message as StorageMessage, MessageType};
+use flare_im_core_protocol::common::{Message as StorageMessage, MessageType};
 
 use crate::domain::aggregate::MessageCategory;
 
@@ -13,7 +13,7 @@ fn extension_string(message: &StorageMessage, key: &str) -> Option<String> {
 /// 从 Message.content 解析 NotificationContent.persistent；非 Notification 返回 None。
 pub fn notification_persistent(message: &StorageMessage) -> Option<bool> {
     match message.content.as_ref()?.content.as_ref()? {
-        flare_im_core_protocol_grpc_types::common::message_content::Content::Notification(n) => {
+        flare_im_core_protocol::common::message_content::Content::Notification(n) => {
             Some(n.persistent)
         }
         _ => None,
@@ -24,33 +24,33 @@ pub fn notification_persistent(message: &StorageMessage) -> Option<bool> {
 fn content_type_label(message: &StorageMessage) -> Option<String> {
     if let Some(content) = message.content.as_ref() {
         match content.content.as_ref() {
-            Some(flare_im_core_protocol_grpc_types::common::message_content::Content::Text(_)) => {
+            Some(flare_im_core_protocol::common::message_content::Content::Text(_)) => {
                 Some("text".to_string())
             }
-            Some(flare_im_core_protocol_grpc_types::common::message_content::Content::Image(_)) => {
+            Some(flare_im_core_protocol::common::message_content::Content::Image(_)) => {
                 Some("image".to_string())
             }
-            Some(flare_im_core_protocol_grpc_types::common::message_content::Content::Video(_)) => {
+            Some(flare_im_core_protocol::common::message_content::Content::Video(_)) => {
                 Some("video".to_string())
             }
-            Some(flare_im_core_protocol_grpc_types::common::message_content::Content::Audio(_)) => {
+            Some(flare_im_core_protocol::common::message_content::Content::Audio(_)) => {
                 Some("audio".to_string())
             }
-            Some(flare_im_core_protocol_grpc_types::common::message_content::Content::File(_)) => {
+            Some(flare_im_core_protocol::common::message_content::Content::File(_)) => {
                 Some("file".to_string())
             }
             Some(
-                flare_im_core_protocol_grpc_types::common::message_content::Content::Location(_),
+                flare_im_core_protocol::common::message_content::Content::Location(_),
             ) => Some("location".to_string()),
-            Some(flare_im_core_protocol_grpc_types::common::message_content::Content::Card(_)) => {
+            Some(flare_im_core_protocol::common::message_content::Content::Card(_)) => {
                 Some("card".to_string())
             }
             Some(
-                flare_im_core_protocol_grpc_types::common::message_content::Content::Notification(
+                flare_im_core_protocol::common::message_content::Content::Notification(
                     _,
                 ),
             ) => Some("notification".to_string()),
-            Some(flare_im_core_protocol_grpc_types::common::message_content::Content::Custom(
+            Some(flare_im_core_protocol::common::message_content::Content::Custom(
                 custom,
             )) => {
                 if custom.r#type.is_empty() {
@@ -59,35 +59,35 @@ fn content_type_label(message: &StorageMessage) -> Option<String> {
                     Some(custom.r#type.clone())
                 }
             }
-            Some(flare_im_core_protocol_grpc_types::common::message_content::Content::Forward(
+            Some(flare_im_core_protocol::common::message_content::Content::Forward(
                 _,
             )) => Some("forward".to_string()),
-            Some(flare_im_core_protocol_grpc_types::common::message_content::Content::Thread(
+            Some(flare_im_core_protocol::common::message_content::Content::Thread(
                 _,
             )) => Some("thread".to_string()),
             Some(
-                flare_im_core_protocol_grpc_types::common::message_content::Content::LinkCard(_),
+                flare_im_core_protocol::common::message_content::Content::LinkCard(_),
             ) => Some("link_card".to_string()),
-            Some(flare_im_core_protocol_grpc_types::common::message_content::Content::AppCard(
+            Some(flare_im_core_protocol::common::message_content::Content::AppCard(
                 _,
             )) => Some("app_card".to_string()),
             Some(
-                flare_im_core_protocol_grpc_types::common::message_content::Content::RichText(_),
+                flare_im_core_protocol::common::message_content::Content::RichText(_),
             ) => Some("rich_text".to_string()),
             Some(
-                flare_im_core_protocol_grpc_types::common::message_content::Content::ImageGroup(_),
+                flare_im_core_protocol::common::message_content::Content::ImageGroup(_),
             ) => Some("image_group".to_string()),
-            Some(flare_im_core_protocol_grpc_types::common::message_content::Content::Sticker(
+            Some(flare_im_core_protocol::common::message_content::Content::Sticker(
                 _,
             )) => Some("sticker".to_string()),
-            Some(flare_im_core_protocol_grpc_types::common::message_content::Content::Emoji(_)) => {
+            Some(flare_im_core_protocol::common::message_content::Content::Emoji(_)) => {
                 Some("emoji".to_string())
             }
-            Some(flare_im_core_protocol_grpc_types::common::message_content::Content::Quote(_)) => {
+            Some(flare_im_core_protocol::common::message_content::Content::Quote(_)) => {
                 Some("quote".to_string())
             }
             Some(
-                flare_im_core_protocol_grpc_types::common::message_content::Content::Placeholder(_),
+                flare_im_core_protocol::common::message_content::Content::Placeholder(_),
             ) => Some("placeholder".to_string()),
             None => None,
             _ => Some("custom".to_string()),
@@ -249,7 +249,7 @@ impl MessageProfile {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use flare_im_core_protocol_grpc_types::common::{Message, MessageContent, TextContent};
+    use flare_im_core_protocol::common::{Message, MessageContent, TextContent};
 
     fn message_with_extra(message_type_label: &str, message_type: i32) -> Message {
         let mut msg = Message {
@@ -262,7 +262,7 @@ mod tests {
         );
         let msg_content = MessageContent {
             content: Some(
-                flare_im_core_protocol_grpc_types::common::message_content::Content::Text(
+                flare_im_core_protocol::common::message_content::Content::Text(
                     TextContent {
                         text: "test".to_string(),
                         mentions: vec![],

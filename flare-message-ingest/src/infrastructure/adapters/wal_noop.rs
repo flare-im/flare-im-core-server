@@ -32,7 +32,7 @@ impl WalRepository for NoopWalRepository {
         _message_id: &'a str,
     ) -> Pin<
         Box<
-            dyn Future<Output = Result<Option<flare_im_core_protocol_grpc_types::common::Message>>>
+            dyn Future<Output = Result<Option<flare_im_core_protocol::common::Message>>>
                 + Send
                 + 'a,
         >,

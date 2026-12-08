@@ -5,7 +5,7 @@ use aws_sdk_s3::{
     config::{BehaviorVersion, Credentials, Region},
     presigning::PresigningConfig,
 };
-use flare_im_server_runtime_config::ObjectStorageResource;
+use flare_im_server_runtime::config::ObjectStorageResource;
 
 use crate::domain::ports::plugin_package::{
     PackageError, PackageReference, PackageStaging, PackageUpload, UPLOAD_TTL_SECONDS,

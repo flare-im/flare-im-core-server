@@ -1,8 +1,8 @@
 pub mod config;
 use flare_im_core_contracts::service_names::CONVERSATION;
 use flare_im_server_runtime::error::AnyhowContext;
-use flare_im_server_runtime_config::Registry;
-use flare_im_server_runtime_lifecycle::ServiceRuntime;
+use flare_im_server_runtime::config::Registry;
+use flare_im_server_runtime::lifecycle::ServiceRuntime;
 use tower::Layer;
 use tracing::info;
 
@@ -24,7 +24,7 @@ pub struct ApplicationBootstrap;
 impl ApplicationBootstrap {
     /// 运行应用的主入口点
     pub async fn run(
-        tree: &flare_im_server_runtime_config::ConfigTree,
+        tree: &flare_im_server_runtime::config::ConfigTree,
         config: ConversationConfig,
     ) -> flare_im_server_runtime::error::Result<()> {
         let runtime_plan = flare_im_core_service_kit::ImServiceRuntimePlan::for_service::<

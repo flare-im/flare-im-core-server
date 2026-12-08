@@ -12,7 +12,7 @@ use flare_im_core_protocol_grpc::push::push_service_client::PushServiceClient;
 use flare_im_core_protocol_grpc::push::{ReportDeviceHandoffRequest, RevokeDeviceBindingsRequest};
 use std::sync::Arc;
 
-use flare_im_core_protocol_grpc_types::common::{DeviceHandoff, DeviceHandoffCause};
+use flare_im_core_protocol::common::{DeviceHandoff, DeviceHandoffCause};
 use flare_im_core_service_kit::discovery::{DISCOVERY_ROUTE_PREFIX, GrpcChannelResolver};
 use flare_im_server_runtime::error::{ErrorBuilder, ErrorCode, FlareError, Result};
 use flare_im_server_runtime::{

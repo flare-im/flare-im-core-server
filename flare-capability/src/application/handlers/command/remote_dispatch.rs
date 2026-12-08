@@ -3,7 +3,7 @@
 use std::sync::Arc;
 use std::time::Duration;
 
-use flare_im_server_runtime_base::{
+use flare_im_server_runtime::base::{
     context::Ctx,
     error::{ErrorBuilder, ErrorCode},
 };

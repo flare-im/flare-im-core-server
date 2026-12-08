@@ -8,7 +8,7 @@ use flare_im_core_protocol_grpc::{
     CORE_MANAGEMENT_HTTP_AUDIENCE, CORE_MANAGEMENT_HTTP_PURPOSE, FILE_DESCRIPTOR_SET,
     flare::gateway::v1::route::Audience,
 };
-use flare_im_server_runtime_gateway::{
+use flare_im_server_runtime::gateway::{
     AudienceConfig, Gateway as DescriptorGateway,
     admission::{Budget, BudgetConfig},
     auth::{Issuer, SignedStaffProvider},

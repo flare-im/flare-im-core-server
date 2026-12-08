@@ -12,7 +12,7 @@ use flare_im_core_protocol_grpc::push::{
     PushCapabilityRequest, PushCustomRequest, PushMessageRequest, PushNotificationRequest,
     PushOptions as GrpcPushOptions,
 };
-use flare_im_core_protocol_grpc_types::common::{
+use flare_im_core_protocol::common::{
     CustomPayload, NotificationPayload, PushEnvelope, PushOptions, PushPayloadKind, PushTargetType,
     push_envelope,
 };
@@ -473,7 +473,7 @@ mod tests {
     use flare_im_core_contracts::domain::device_handoff::DeviceHandoffCause;
     use flare_im_core_contracts::domain::device_handoff::DeviceHandoffItem;
     use flare_im_core_protocol_grpc::push::{Notification, PushOptions as GrpcPushOptions};
-    use flare_im_core_protocol_grpc_types::common::{
+    use flare_im_core_protocol::common::{
         CustomData, Message, MqEnvelope, MqPayloadKind, mq_envelope,
     };
     use flare_im_server_runtime::Context;
@@ -543,7 +543,7 @@ mod tests {
     #[test]
     fn capability_request_maps_to_an_expiring_capability_envelope() {
         let ctx = Arc::new(Context::with_request_id("req-3").with_app_id("app-3"));
-        let packet = flare_im_core_protocol_grpc_types::common::CapabilityPacket {
+        let packet = flare_im_core_protocol::common::CapabilityPacket {
             capability_id: "plugin.call".to_string(),
             packet_type: "call.snapshot".to_string(),
             version: "1".to_string(),

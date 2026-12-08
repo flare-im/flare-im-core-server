@@ -13,7 +13,7 @@ use crate::bootstrap::config::{PortConfig, SignalingGatewayConfig};
 use flare_im_core_contracts::service_names::ACCESS_GATEWAY;
 use flare_im_core_service_kit::config::Startup;
 use flare_im_server_runtime::error::{ErrorBuilder, ErrorCode, Result};
-use flare_im_server_runtime_config::Registry;
+use flare_im_server_runtime::config::Registry;
 use tracing::{error, info};
 
 /// 进程入口：加载配置、初始化日志后构建上下文并启动服务。
@@ -59,7 +59,7 @@ pub async fn start_services(
     config: &SignalingGatewayConfig,
     watch: impl Future<Output = ()> + Send + 'static,
 ) -> Result<()> {
-    use flare_im_server_runtime_lifecycle::RuntimeConfig;
+    use flare_im_server_runtime::lifecycle::RuntimeConfig;
 
     let (gateway_id, region) = (context.gateway_id.clone(), context.region.clone());
     let registry: Registry = config.registry.clone();
@@ -260,13 +260,13 @@ async fn drain_long_connection_server(
 
 /// 挂上租约续期与构建分布上报两条后台循环（各自没配时跳过）。
 fn attach_gateway_reporting(
-    runtime: flare_im_server_runtime_lifecycle::ServiceRuntime,
+    runtime: flare_im_server_runtime::lifecycle::ServiceRuntime,
     lease: Option<Arc<crate::infrastructure::adapters::gateway_lease_redis::GatewayLeaseWriter>>,
     build_reporter: Option<
         Arc<crate::infrastructure::adapters::connection_build_reporter_redis::ConnectionBuildReporter>,
     >,
     drained_rx: tokio::sync::watch::Receiver<bool>,
-) -> flare_im_server_runtime_lifecycle::ServiceRuntime {
+) -> flare_im_server_runtime::lifecycle::ServiceRuntime {
     // 网关租约续期；停机时等连接关完再删租约
     let runtime = match lease {
         Some(lease) => {

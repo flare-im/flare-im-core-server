@@ -1,9 +1,9 @@
 //! 上行 `DataPacket` → 领域 [`ClientPacket`]：网关要看的字段拆出来，其余保持已编码的原样。
 
-use flare_im_core_protocol_grpc_types::common::DataPacket;
-use flare_im_core_protocol_grpc_types::common::data_packet::Payload as DataPayload;
-use flare_im_core_protocol_grpc_types::common::realtime_control_packet::Payload as RealtimePayload;
-use flare_im_core_protocol_grpc_types::common::sync::Payload as SyncPayload;
+use flare_im_core_protocol::common::DataPacket;
+use flare_im_core_protocol::common::data_packet::Payload as DataPayload;
+use flare_im_core_protocol::common::realtime_control_packet::Payload as RealtimePayload;
+use flare_im_core_protocol::common::sync::Payload as SyncPayload;
 use flare_im_transport::ErrorCode;
 use flare_im_transport::error::TransportError;
 use prost::Message;
@@ -85,7 +85,7 @@ fn sync_kind(payload: Option<&SyncPayload>) -> SyncKind {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use flare_im_core_protocol_grpc_types::common::{
+    use flare_im_core_protocol::common::{
         ConversationUserSettingsSync, RealtimeControlPacket, Sync,
     };
 

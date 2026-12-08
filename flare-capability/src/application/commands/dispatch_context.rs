@@ -2,7 +2,7 @@
 
 use std::sync::Arc;
 
-use flare_im_server_runtime_base::context::{ActorContext, ActorType, Context, Ctx};
+use flare_im_server_runtime::base::context::{ActorContext, ActorType, Context, Ctx};
 
 use crate::domain::aggregate::capability::VerifiedDispatchOrigin;
 

@@ -11,10 +11,10 @@ fn gateway_shared_contracts_live_in_im_core_and_server_core() {
     let ctx_type = std::any::type_name::<Ctx>();
 
     assert!(scope_type.starts_with("flare_im_core_service_kit::gateway::"));
-    assert!(error_type.starts_with("flare_im_server_runtime_transport::http::"));
+    assert!(error_type.starts_with("flare_im_server_runtime::transport::http::"));
     assert!(
         ctx_type
-            .starts_with("alloc::sync::Arc<flare_im_server_runtime_base::context::core::Context>")
+            .starts_with("alloc::sync::Arc<flare_im_server_runtime::base::context::core::Context>")
     );
 }
 

@@ -11,7 +11,7 @@ use flare_im_core_protocol_grpc::message::message_send_service_client::MessageSe
 use flare_im_core_protocol_grpc::message::{
     ExecuteEventRequest, SendMessageRequest, SendMessageResponse,
 };
-use flare_im_core_protocol_grpc_types::common::{Event as ProtoEvent, Message, MessageSource};
+use flare_im_core_protocol::common::{Event as ProtoEvent, Message, MessageSource};
 use prost::Message as ProstMessage;
 use tokio::sync::RwLock;
 use tonic::transport::Channel;
@@ -992,7 +992,7 @@ async fn resolve_endpoint(
 #[cfg(test)]
 mod static_im_endpoint_tests {
     use super::*;
-    use flare_im_server_runtime_config::Registry;
+    use flare_im_server_runtime::config::Registry;
 
     fn registry(toml: &str) -> Registry {
         toml::from_str::<toml::Value>(toml)
@@ -1120,7 +1120,7 @@ mod business_channel_tests {
             Arc::new(
                 toml::from_str::<toml::Value>("")
                     .unwrap()
-                    .try_into::<flare_im_server_runtime_config::Registry>()
+                    .try_into::<flare_im_server_runtime::config::Registry>()
                     .unwrap(),
             ),
         );
