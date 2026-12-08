@@ -121,6 +121,7 @@ fn resolve_one(
     }
     let configuration = state.runtime_configuration.as_ref()?.value();
     let deployment = deployments.get(state.deployment_id.as_deref()?)?;
+    let authority = deployment.serving_authority()?;
     if deployment.plugin_id != grant.plugin_id
         || deployment.plugin_version != grant.plugin_version
         || deployment.manifest_digest != grant.manifest_digest
@@ -165,7 +166,7 @@ fn resolve_one(
             plugin_version: deployment.plugin_version.clone(),
             manifest_digest: deployment.manifest_digest.clone(),
             artifact_digest: deployment.artifact_digest.clone(),
-            grpc_authority: deployment.grpc_authority.clone(),
+            grpc_authority: authority.to_owned(),
         },
         digest,
         client_configuration,

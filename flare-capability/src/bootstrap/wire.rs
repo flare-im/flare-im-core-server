@@ -885,64 +885,40 @@ mod resource_bridge {
     use flare_im_core_capability_core::plugin::invocation::PluginRuntimeVerifier;
     use flare_im_core_service_kit::discovery::GrpcChannelResolver;
     use flare_im_server_runtime::error::{FlareError, Result};
-    use std::{path::Path, sync::Arc, time::Duration};
-    use tokio::io::AsyncReadExt;
+    use std::{sync::Arc, time::Duration};
 
-    const RUNTIME_KEYS_LIMIT: u64 = 64 * 1024;
-
-    async fn read_runtime_keys(path: &Path) -> std::io::Result<String> {
-        let mut contents = String::new();
-        tokio::fs::File::open(path)
-            .await?
-            .take(RUNTIME_KEYS_LIMIT + 1)
-            .read_to_string(&mut contents)
-            .await?;
-        if contents.len() as u64 > RUNTIME_KEYS_LIMIT {
-            return Err(std::io::Error::other("runtime key list exceeds size limit"));
-        }
-        Ok(contents)
-    }
-
-    async fn runtime_verifier(
-        section: &CapabilitySection,
-    ) -> Result<Option<PluginRuntimeVerifier>> {
-        let invalid = || FlareError::system("invalid plugin runtime public keys configuration");
-        match (
-            &section.plugin.runtime_public_keys,
-            &section.plugin.runtime_public_keys_file,
-        ) {
-            (None, None) => Ok(None),
-            (Some(raw), None) => PluginRuntimeVerifier::from_public_keys_json(raw.expose())
-                .map(Some)
-                .map_err(|_| invalid()),
-            (None, Some(file)) => {
-                let path = file.clone();
-                let mut current = read_runtime_keys(&path).await.map_err(|_| invalid())?;
-                let verifier = PluginRuntimeVerifier::from_public_keys_json(&current)
-                    .map_err(|_| invalid())?;
-                let live = verifier.clone();
-                tokio::spawn(async move {
-                    let mut refused = false;
-                    loop {
-                        tokio::time::sleep(Duration::from_secs(2)).await;
-                        match read_runtime_keys(&path).await {
-                            Ok(raw) if raw == current => refused = false,
-                            Ok(raw) if live.reload_public_keys(&raw).is_ok() => {
-                                current = raw;
-                                refused = false;
-                            }
-                            _ if !refused => {
-                                tracing::warn!("plugin runtime public keys reload rejected");
-                                refused = true;
-                            }
-                            _ => {}
-                        }
+    /// Plugin deployments' runtime credentials (`x-flare-plugin-runtime`) as their runners and
+    /// developers registered them. Re-read every 2 s: a new deployment signs within seconds, and a
+    /// stopped one stops signing.
+    async fn runtime_verifier(pool: &Arc<sqlx::PgPool>) -> Result<PluginRuntimeVerifier> {
+        use crate::infrastructure::postgres_read::plugin_runtime_keys;
+        let invalid = || FlareError::system("plugin runtime keys unavailable");
+        let mut current = plugin_runtime_keys::as_json(pool)
+            .await
+            .map_err(|_| invalid())?;
+        let verifier =
+            PluginRuntimeVerifier::from_public_keys_json(&current).map_err(|_| invalid())?;
+        let live = verifier.clone();
+        let pool = Arc::clone(pool);
+        tokio::spawn(async move {
+            let mut refused = false;
+            loop {
+                tokio::time::sleep(Duration::from_secs(2)).await;
+                match plugin_runtime_keys::as_json(&pool).await {
+                    Ok(raw) if raw == current => refused = false,
+                    Ok(raw) if live.reload_public_keys(&raw).is_ok() => {
+                        current = raw;
+                        refused = false;
                     }
-                });
-                Ok(Some(verifier))
+                    _ if !refused => {
+                        tracing::warn!("plugin runtime keys reload failed");
+                        refused = true;
+                    }
+                    _ => {}
+                }
             }
-            _ => Err(invalid()),
-        }
+        });
+        Ok(verifier)
     }
 
     pub async fn compose(
@@ -995,31 +971,29 @@ mod resource_bridge {
             .ok_or_else(invalid)?,
         );
         let realtime = realtime_push(&service_signer, channels, section)?;
-        // Plugin deployments' runtime credentials (`x-flare-plugin-runtime`) for the write
-        // capability: `[{"key_id","deployment_id","public_key_base64"}]`. Absent: refused.
-        let runtime_verifier = runtime_verifier(section).await?;
-        let budget = Arc::new(PostgresResourceBudget(pool.cloned().ok_or_else(invalid)?));
+        let pool = pool.cloned().ok_or_else(invalid)?;
+        let runtimes = runtime_verifier(&pool).await?;
+        let budget = Arc::new(PostgresResourceBudget(pool));
         budget.check_schema().await.map_err(|_| invalid())?;
-        // Service calls need both a router linked into this binary and the runtime credentials
-        // they are signed with; without either, the bridge refuses them.
-        let service_dispatch = match (service_dispatch, runtime_verifier.clone()) {
-            (Some(factory), Some(runtimes)) => Some(factory.build(ServiceDispatchParts {
+        // Service calls need a router linked into this binary; without one, the bridge refuses
+        // them.
+        let service_dispatch = match service_dispatch {
+            Some(factory) => Some(factory.build(ServiceDispatchParts {
                 directory: Arc::new(ServiceDirectory::new(
                     authorization.clone(),
                     policy.clone(),
                     budget.clone(),
                 )),
                 calls: verifier.clone(),
-                runtimes,
+                runtimes: runtimes.clone(),
                 signer: signer.clone(),
             })),
-            (None, Some(_)) => {
+            None => {
                 tracing::warn!(
                     "this capability build has no plugin service router; plugin.service.dispatch is refused"
                 );
                 None
             }
-            (_, None) => None,
         };
 
         Ok(Some(PluginHostBridgeGrpc(Arc::new(
@@ -1035,7 +1009,7 @@ mod resource_bridge {
                 }),
                 budget,
             )
-            .with_writes(routes.state_publisher.clone(), runtime_verifier)
+            .with_writes(routes.state_publisher.clone(), Some(runtimes))
             .with_service_dispatch(service_dispatch)
             .with_realtime(realtime),
         ))))

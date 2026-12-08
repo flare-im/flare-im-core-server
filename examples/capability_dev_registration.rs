@@ -9,8 +9,9 @@ use flare_im_core_capability_core::plugin::{
 };
 use flare_im_core_protocol_grpc::{
     capability::{
-        PluginPackageReference, PutRegistryConfigRequest, RegisterPluginPackageRequest,
-        RegisterRegistryDeploymentRequest, SetRegistryVersionStateRequest,
+        GenericRequest, PluginPackageReference, PutRegistryConfigRequest,
+        RegisterPluginPackageRequest, RegisterRegistryDeploymentRequest,
+        SetRegistryVersionStateRequest, capability_service_client::CapabilityServiceClient,
         plugin_package_admin_service_client::PluginPackageAdminServiceClient,
         plugin_registry_admin_service_client::PluginRegistryAdminServiceClient,
     },
@@ -21,10 +22,22 @@ use flare_im_server_runtime::{
     auth::management::permission::{PLUGINS_DEPLOYMENT_WRITE, PLUGINS_WRITE},
     grpc::client::set_signed_context_token,
 };
+use serde_json::{Value, json};
 use sha2::{Digest, Sha256};
-use tonic::{Request, transport::Endpoint};
+use tonic::{
+    Request,
+    transport::{Channel, Endpoint},
+};
 
-use super::{Options, Result, binding_id, read_key, request_id};
+use super::{
+    CONTROL_USE, Options, PROJECTION_AUDIENCE, Result, binding_id, control_signer, read_key,
+    request_id,
+};
+
+/// The runner pool the smoke places its deployment in, and the one runner of that pool, as the
+/// fixture's control issuer grant names it.
+const SMOKE_POOL: &str = "smoke";
+const SMOKE_RUNNER: &str = "runner:smoke:local";
 
 pub(super) async fn register(options: &Options) -> Result<()> {
     let manifest_json = std::fs::read(options.get("manifest")?)?;
@@ -39,6 +52,8 @@ pub(super) async fn register(options: &Options) -> Result<()> {
         .connect()
         .await?;
     let mut packages = PluginPackageAdminServiceClient::new(channel.clone());
+    // The plugin program the manifest's artifact digest names.
+    let server = std::fs::read(options.get("server")?)?;
     let bytes = write_package(&PackageContents {
         manifest_json: &manifest_json,
         signature: &PackageSignature {
@@ -46,6 +61,7 @@ pub(super) async fn register(options: &Options) -> Result<()> {
             signature: read_key(options.get("signature")?)?,
         },
         assets: &BTreeMap::new(),
+        server: Some(&server),
         readme: None,
         changelog: None,
     })?;
@@ -78,7 +94,7 @@ pub(super) async fn register(options: &Options) -> Result<()> {
     if registered.manifest_digest != manifest_digest {
         return Err("registered package does not match the signed manifest".into());
     }
-    let mut registry = PluginRegistryAdminServiceClient::new(channel);
+    let mut registry = PluginRegistryAdminServiceClient::new(channel.clone());
     registry
         .set_version_state(staff_request(
             &signer,
@@ -101,10 +117,11 @@ pub(super) async fn register(options: &Options) -> Result<()> {
                 deployment_id: options.get("deployment")?.into(),
                 plugin_id: manifest.plugin_id.clone(),
                 plugin_version: manifest.version.clone(),
-                grpc_authority: options.get("address")?.into(),
+                pool: SMOKE_POOL.into(),
             },
         )?)
         .await?;
+    serve_as_runner(options, channel).await?;
     registry
         .put_config(staff_request(
             &signer,
@@ -125,6 +142,80 @@ pub(super) async fn register(options: &Options) -> Result<()> {
         )?)
         .await?;
     Ok(())
+}
+
+/// Plays the pool's runner for the plugin the script started: claims the deployment and reports it
+/// serving at the plugin's address with its runtime key.
+async fn serve_as_runner(options: &Options, channel: Channel) -> Result<()> {
+    let deployment = options.get("deployment")?;
+    let staging = options.get("staging")?;
+    let mut core = CapabilityServiceClient::new(channel);
+    let assigned = runner_call(
+        &mut core,
+        options,
+        "flare.extension.v1.plugin_runner.list_assignments",
+        json!({}),
+    )
+    .await?;
+    let item = assigned["items"]
+        .as_array()
+        .and_then(|items| items.iter().find(|item| item["deploymentId"] == deployment))
+        .ok_or("the smoke runner was not assigned the deployment")?;
+    if !item["packageUrl"]
+        .as_str()
+        .is_some_and(|url| url.starts_with(staging))
+    {
+        return Err("the assignment does not point at the staged package".into());
+    }
+    runner_call(
+        &mut core,
+        options,
+        "flare.extension.v1.plugin_runner.report_deployment",
+        json!({
+            "deploymentId": deployment,
+            "phase": "running",
+            "grpcAuthority": options.get("address")?,
+            "runtimePublicKey": read_key(options.get("runtime-public-key")?)?,
+        }),
+    )
+    .await?;
+    Ok(())
+}
+
+async fn runner_call(
+    core: &mut CapabilityServiceClient<Channel>,
+    options: &Options,
+    operation: &str,
+    payload: Value,
+) -> Result<Value> {
+    let ticket = control_signer(options.get("control-key")?)?.generate_with_ed25519(
+        SMOKE_RUNNER,
+        Some("*"),
+        CONTROL_USE,
+        PROJECTION_AUDIENCE,
+    )?;
+    let mut request = Request::new(GenericRequest {
+        operation: operation.into(),
+        payload: Some(prost_types::Any {
+            type_url: "PayloadJson".into(),
+            value: serde_json::to_vec(&payload)?,
+        }),
+        request_id: request_id(),
+        ..Default::default()
+    });
+    request
+        .metadata_mut()
+        .insert("authorization", format!("Bearer {ticket}").parse()?);
+    let answer = core.administer(request).await?.into_inner();
+    if !answer.ok {
+        return Err(format!("{operation} refused: {}", answer.error_message).into());
+    }
+    Ok(serde_json::from_slice(
+        &answer
+            .payload
+            .map(|payload| payload.value)
+            .unwrap_or_default(),
+    )?)
 }
 
 async fn upload_package(

@@ -106,7 +106,7 @@ SMOKE_GRPC_DB_PASSWORD_FILE=<600 文件：该角色口令> \
 
 ### 能力插件生命周期冒烟
 
-`smoke_plugin_lifecycle.sh` 使用同级 `flare-im-plugin-runtime` 仓的 Echo 宿主样例。它通过运维签名 RPC 上传签名包、发布版本、登记部署和应用配置，再验证投影前拒绝、签名投影准入、经 Dispatch 调用、撤销和短租约到期，共 6 项。
+`smoke_plugin_lifecycle.sh` 使用同级 `flare-im-plugin-runtime` 仓的 Echo 宿主样例。它通过运维签名 RPC 上传签名包、发布版本、把部署放进运行池 `smoke`、登记应用配置，再以夹具授权的运行器 `runner:smoke:local` 认领部署并回报地址和运行时公钥，然后验证投影前拒绝、签名投影准入、经 Dispatch 调用、撤销和短租约到期，共 6 项。
 
 在一次性的 Nightly PostgreSQL 和 RustFS 上运行，数据库参数见 `.github/workflows/nightly-e2e.yml`。准备存储只创建专用数据库、角色、宿主状态表及暂存桶。注册表数据经 Capability 的受权 RPC 写入。
 

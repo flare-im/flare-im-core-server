@@ -4,3 +4,4 @@ pub mod capability_policy;
 pub mod gateway_credentials;
 pub mod hook_executions;
 pub mod plugin_authorization;
+pub mod plugin_runtime_keys;

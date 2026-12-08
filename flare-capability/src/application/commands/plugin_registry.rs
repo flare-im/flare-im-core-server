@@ -6,10 +6,10 @@ use flare_im_core_capability_core::plugin::package::PluginPackage;
 use flare_im_core_capability_core::plugin::signature::PublisherTrustStore;
 
 use crate::domain::aggregate::plugin::{
-    AppPluginState, DeploymentRegistration, DesiredAppState, DevAppFlag, DevRegistered,
-    DevRegistration, NewPluginVersion, PluginDeploymentRecord, PluginRegistryError, PluginVersion,
-    PluginVersionDetail, RegistryResult, RuntimePatch, VersionStateChange, WebBundleApproval,
-    WebBundleAttachment, WebBundleRef,
+    AppPluginState, DeploymentRegistration, DeploymentReport, DesiredAppState, DevAppFlag,
+    DevRegistered, DevRegistration, NewPluginVersion, PluginDeploymentRecord, PluginRegistryError,
+    PluginVersion, PluginVersionDetail, RegistryResult, RunnerAssignment, RunnerIdentity,
+    RuntimePatch, VersionStateChange, WebBundleApproval, WebBundleAttachment, WebBundleRef,
 };
 use crate::domain::ports::plugin_package::{
     PackageError, PackageReference, PackageStaging, PackageUpload, RegistrationEvidence,
@@ -155,6 +155,56 @@ impl PluginRegistryCommands {
         registration: &DeploymentRegistration,
     ) -> RegistryResult<PluginDeploymentRecord> {
         self.repository.register_deployment(registration).await
+    }
+
+    pub async fn stop_deployment(
+        &self,
+        deployment_id: &str,
+    ) -> RegistryResult<PluginDeploymentRecord> {
+        self.repository.stop_deployment(deployment_id).await
+    }
+
+    /// A page of the runner's deployments, each with a fresh short-lived address of its package.
+    pub async fn runner_assignments(
+        &self,
+        runner: &RunnerIdentity,
+        after: Option<&str>,
+        limit: i64,
+    ) -> RegistryResult<Vec<RunnerAssignment>> {
+        let staging = self.staging.as_ref().ok_or_else(|| {
+            PluginRegistryError::Invalid("package staging is not configured".into())
+        })?;
+        let rows = self
+            .repository
+            .runner_deployments(runner, after, limit)
+            .await?;
+        let mut assignments = Vec::with_capacity(rows.len());
+        for (row, package_sha256) in rows {
+            let package_url = staging
+                .download_url(&package_sha256)
+                .await
+                .map_err(|_| PluginRegistryError::Unavailable)?;
+            assignments.push(RunnerAssignment {
+                deployment_id: row.deployment_id,
+                plugin_id: row.plugin_id,
+                plugin_version: row.plugin_version,
+                manifest_digest: row.manifest_digest,
+                artifact_digest: row.artifact_digest,
+                desired: row.desired,
+                package_sha256,
+                package_url,
+            });
+        }
+        Ok(assignments)
+    }
+
+    pub async fn report_deployment(
+        &self,
+        runner: &RunnerIdentity,
+        report: &DeploymentReport,
+    ) -> RegistryResult<PluginDeploymentRecord> {
+        report.validate()?;
+        self.repository.report_deployment(runner, report).await
     }
 
     pub async fn prepare_config(

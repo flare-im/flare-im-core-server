@@ -218,7 +218,7 @@ impl PluginRegistryAdminService for CapabilityGrpcServer {
             deployment_id: input.deployment_id,
             plugin_id: input.plugin_id,
             plugin_version: input.plugin_version,
-            grpc_authority: input.grpc_authority,
+            pool: input.pool,
         });
         match execute(self.management_registry()?, staff, command, evidence).await? {
             RegistryStaffOutcome::Deployment(row) => Ok(Response::new(deployment_view(row))),
@@ -314,6 +314,7 @@ impl PluginRegistryAdminService for CapabilityGrpcServer {
             manifest_json: input.manifest_json,
             deployment_id: input.deployment_id,
             grpc_authority: input.grpc_authority,
+            runtime_public_key: input.runtime_public_key,
             configuration: input
                 .configuration
                 .map(configuration)

@@ -553,7 +553,6 @@ fn core_manifest_gives_the_plugin_card_path_its_keys_and_endpoints() {
         "FLARE_CORE_PLUGIN_CALL_PUBLIC_KEYS",
         "FLARE_CORE_PLUGIN_PUBLISHER_KEYS",
         "FLARE_CORE_PLUGIN_CONFIG_KEY",
-        "FLARE_CORE_PLUGIN_RUNTIME_PUBLIC_KEYS",
     ] {
         assert_eq!(holders(variable), ["capability"], "{variable}");
     }

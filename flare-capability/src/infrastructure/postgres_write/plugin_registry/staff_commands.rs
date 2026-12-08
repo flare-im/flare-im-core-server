@@ -48,11 +48,9 @@ impl PostgresPluginRegistry {
         tx: &mut PgConnection,
         registration: &DeploymentRegistration,
     ) -> RegistryResult<PluginDeploymentRecord> {
-        if !registration.valid_id() {
-            return Err(PluginRegistryError::Invalid("invalid deployment id".into()));
-        }
-        let (raw, digest): (String, String) = sqlx::query_as(
-            "SELECT manifest_json,manifest_digest FROM plugin_versions \
+        registration.validate()?;
+        let (raw, digest, package): (String, String, Option<String>) = sqlx::query_as(
+            "SELECT manifest_json,manifest_digest,package_sha256 FROM plugin_versions \
              WHERE plugin_id=$1 AND plugin_version=$2 AND NOT revoked AND NOT development",
         )
         .bind(&registration.plugin_id)
@@ -63,34 +61,27 @@ impl PostgresPluginRegistry {
         .ok_or(PluginRegistryError::NotFound)?;
         let manifest = PluginManifest::from_json(raw.as_bytes())
             .map_err(|_| PluginRegistryError::Unavailable)?;
-        let deployment = PluginDeployment {
-            deployment_id: registration.deployment_id.clone(),
-            plugin_id: registration.plugin_id.clone(),
-            plugin_version: registration.plugin_version.clone(),
-            manifest_digest: digest,
-            artifact_digest: manifest
-                .artifact
-                .as_ref()
-                .map(|artifact| artifact.digest.clone())
-                .unwrap_or_default(),
-            grpc_authority: registration.grpc_authority.clone(),
+        let artifact_digest = match (&manifest.artifact, &manifest.runtime, package) {
+            (Some(artifact), PluginRuntime::Grpc { .. } | PluginRuntime::Wasm { .. }, Some(_)) => {
+                artifact.digest.clone()
+            }
+            _ => {
+                return Err(PluginRegistryError::Invalid(
+                    "a runner runs only a registered package with a server program".into(),
+                ));
+            }
         };
-        deployment
-            .validate(&manifest, &deployment.manifest_digest)
-            .map_err(|_| {
-                PluginRegistryError::Invalid("deployment does not match signed artifact".into())
-            })?;
         let inserted = sqlx::query(sqlx::AssertSqlSafe(format!(
             "INSERT INTO plugin_deployments(deployment_id,plugin_id,plugin_version,manifest_digest,\
-             artifact_digest,grpc_authority) VALUES($1,$2,$3,$4,$5,$6) \
+             artifact_digest,pool) VALUES($1,$2,$3,$4,$5,$6) \
              ON CONFLICT(deployment_id) DO NOTHING RETURNING {DEPLOYMENT_COLUMNS}"
         )))
-        .bind(&deployment.deployment_id)
-        .bind(&deployment.plugin_id)
-        .bind(&deployment.plugin_version)
-        .bind(&deployment.manifest_digest)
-        .bind(&deployment.artifact_digest)
-        .bind(&deployment.grpc_authority)
+        .bind(&registration.deployment_id)
+        .bind(&registration.plugin_id)
+        .bind(&registration.plugin_version)
+        .bind(&digest)
+        .bind(&artifact_digest)
+        .bind(&registration.pool)
         .fetch_optional(&mut *tx)
         .await
         .map_err(unavailable)?;
@@ -100,16 +91,16 @@ impl PostgresPluginRegistry {
         let row = sqlx::query(sqlx::AssertSqlSafe(format!(
             "SELECT {DEPLOYMENT_COLUMNS} FROM plugin_deployments WHERE deployment_id=$1"
         )))
-        .bind(&deployment.deployment_id)
+        .bind(&registration.deployment_id)
         .fetch_one(&mut *tx)
         .await
         .map_err(unavailable)?;
         let existing = deployment_row(&row).map_err(unavailable)?;
-        if existing.plugin_id != deployment.plugin_id
-            || existing.plugin_version != deployment.plugin_version
-            || existing.manifest_digest != deployment.manifest_digest
-            || existing.artifact_digest != deployment.artifact_digest
-            || existing.grpc_authority != deployment.grpc_authority
+        if existing.plugin_id != registration.plugin_id
+            || existing.plugin_version != registration.plugin_version
+            || existing.manifest_digest != digest
+            || existing.artifact_digest != artifact_digest
+            || existing.pool.as_deref() != Some(registration.pool.as_str())
         {
             return Err(PluginRegistryError::Conflict(
                 "plugin deployment is immutable".into(),
@@ -181,8 +172,9 @@ impl PostgresPluginRegistry {
         let current = self
             .locked_state(&mut *tx, &release.app_id, &release.binding_id)
             .await?;
-        let authority: Option<String> = sqlx::query_scalar(
-            "SELECT grpc_authority FROM plugin_deployments WHERE deployment_id=$1",
+        let registered_process: Option<(Option<String>, Option<String>)> = sqlx::query_as(
+            "SELECT grpc_authority,runtime_public_key FROM plugin_deployments \
+             WHERE deployment_id=$1",
         )
         .bind(&deployment.deployment_id)
         .fetch_optional(&mut *tx)
@@ -201,7 +193,11 @@ impl PostgresPluginRegistry {
             && state.manifest_digest == version.manifest_digest
             && state.deployment_id.as_deref() == Some(deployment.deployment_id.as_str())
             && state.configuration == release.configuration
-            && authority.as_deref() == Some(deployment.grpc_authority.as_str())
+            && registered_process
+                == Some((
+                    Some(deployment.grpc_authority.clone()),
+                    release.runtime_public_key.clone(),
+                ))
         {
             return Ok(registered(state.revision, false));
         }
@@ -234,7 +230,8 @@ impl PostgresPluginRegistry {
         .map_err(unavailable)?;
         sqlx::query(
             "INSERT INTO plugin_deployments(deployment_id,plugin_id,plugin_version,manifest_digest,\
-             artifact_digest,grpc_authority) VALUES($1,$2,$3,$4,$5,$6)",
+             artifact_digest,grpc_authority,runtime_public_key,phase) \
+             VALUES($1,$2,$3,$4,$5,$6,$7,'running')",
         )
         .bind(&deployment.deployment_id)
         .bind(&deployment.plugin_id)
@@ -242,6 +239,7 @@ impl PostgresPluginRegistry {
         .bind(&deployment.manifest_digest)
         .bind(&deployment.artifact_digest)
         .bind(&deployment.grpc_authority)
+        .bind(&release.runtime_public_key)
         .execute(&mut *tx)
         .await
         .map_err(unavailable)?;

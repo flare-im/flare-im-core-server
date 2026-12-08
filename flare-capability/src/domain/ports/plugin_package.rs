@@ -60,4 +60,7 @@ pub struct PackageUpload {
 pub trait PackageStaging: Send + Sync {
     async fn prepare(&self, reference: &PackageReference) -> Result<PackageUpload, PackageError>;
     async fn read(&self, reference: &PackageReference) -> Result<Vec<u8>, PackageError>;
+    /// A short-lived GET of a registered package, for the runner that runs it. The runner checks
+    /// the bytes against the digest and the publisher signature itself.
+    async fn download_url(&self, sha256: &str) -> Result<String, PackageError>;
 }

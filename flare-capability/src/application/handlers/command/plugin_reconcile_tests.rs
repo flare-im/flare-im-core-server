@@ -1,5 +1,6 @@
 //! The worker's own rules; the per-binding rules are in `domain::aggregate::plugin::reconcile`.
 use super::*;
+use crate::domain::aggregate::plugin::{DeploymentDesired, DeploymentPhase};
 
 fn deployment() -> PluginDeploymentRecord {
     PluginDeploymentRecord {
@@ -8,7 +9,14 @@ fn deployment() -> PluginDeploymentRecord {
         plugin_version: "1.0.0".into(),
         manifest_digest: "sha256:m".into(),
         artifact_digest: "sha256:a".into(),
-        grpc_authority: "http://127.0.0.1:7902".into(),
+        pool: Some("default".into()),
+        runner: Some("runner:default:host-1".into()),
+        desired: DeploymentDesired::Running,
+        phase: DeploymentPhase::Running,
+        failure: None,
+        grpc_authority: Some("http://127.0.0.1:7902".into()),
+        runtime_public_key: None,
+        reported_at: Some(1),
         healthy_until_ms: 0,
         last_error: None,
         created_at: 1,

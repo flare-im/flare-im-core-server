@@ -40,7 +40,7 @@ if [ "${1:-}" = "--prepare" ]; then
   fi
   (
     umask 077
-    for key in control call application publisher registry; do
+    for key in control call application publisher registry runtime; do
       openssl genpkey -algorithm Ed25519 -out "$dir/$key.pem" || exit 2
     done
   ) || exit 2
@@ -52,8 +52,10 @@ if [ "${1:-}" = "--prepare" ]; then
   control_public="$(openssl pkey -in "$dir/control.pem" -pubout 2>/dev/null)"
   # 调用票据的签名钥是 32 字节 Ed25519 种子（base64），即 PKCS#8 DER 的最后 32 字节。
   call_seed="$(openssl pkey -in "$dir/call.pem" -outform DER 2>/dev/null | tail -c 32 | openssl base64 -A)"
-  openssl pkey -in "$dir/publisher.pem" -pubout -outform DER | tail -c 32 |
-    openssl base64 -A > "$dir/publisher.b64" || exit 2
+  for key in publisher runtime; do
+    openssl pkey -in "$dir/$key.pem" -pubout -outform DER | tail -c 32 |
+      openssl base64 -A > "$dir/$key.b64" || exit 2
+  done
   # Capability accepts an SPKI document encoded in base64 for each named staff key.
   registry_public="$(openssl pkey -in "$dir/registry.pem" -pubout -outform DER | openssl base64 -A)"
   [ -n "$registry_public" ] || exit 2
@@ -65,7 +67,7 @@ if [ "${1:-}" = "--prepare" ]; then
     umask 077
     {
       printf "FLARE_CORE_CONTROL_ISSUER_PUBLIC_KEY='%s'\n" "$control_public"
-      printf "FLARE_CORE__SERVICES__CAPABILITY__CONTROL_ISSUERS='%s'\n" '[{issuer="local-control",public_key="env:FLARE_CORE_CONTROL_ISSUER_PUBLIC_KEY",grants=[{subject="plugin-projector",audience="flare-core-projection",operations=["/flare.control.v1.AppProjectionService/UpsertPlugins"],apps=["*"]},{subject="smoke-provisioner",audience="flare-core-projection",operations=["/flare.control.v1.AppProjectionService/UpsertApp"],apps=["0"]},{subject="smoke-provisioner",audience="flare-core-application-token-publisher",operations=["/flare.control.v1.ApplicationTokenProjectionService/RegisterVerificationKey"],apps=["0"]}]}]'
+      printf "FLARE_CORE__SERVICES__CAPABILITY__CONTROL_ISSUERS='%s'\n" '[{issuer="local-control",public_key="env:FLARE_CORE_CONTROL_ISSUER_PUBLIC_KEY",grants=[{subject="plugin-projector",audience="flare-core-projection",operations=["/flare.control.v1.AppProjectionService/UpsertPlugins"],apps=["*"]},{subject="smoke-provisioner",audience="flare-core-projection",operations=["/flare.control.v1.AppProjectionService/UpsertApp"],apps=["0"]},{subject="smoke-provisioner",audience="flare-core-application-token-publisher",operations=["/flare.control.v1.ApplicationTokenProjectionService/RegisterVerificationKey"],apps=["0"]},{subject="runner:smoke:local",audience="flare-core-projection",operations=["flare.extension.v1.plugin_runner.list_assignments","flare.extension.v1.plugin_runner.report_deployment"],apps=["*"],deployment_scope=true}]}]'
       printf "FLARE_CORE__SERVICES__CAPABILITY__PLUGIN__CALL_KEY_ID='%s'\n" "$CALL_KEY_ID"
       printf "FLARE_CORE_PLUGIN_CALL_SIGNING_KEY='%s'\n" "$call_seed"
       printf "FLARE_CORE_PLUGIN_PUBLISHER_KEYS='[{\"key_id\":\"%s\",\"publisher_id\":\"%s\",\"public_key_base64\":\"%s\"}]'\n" \
@@ -196,7 +198,7 @@ dispatched_by_plugin() {
 
 echo -e "${YELLOW}能力插件生命周期冒烟（$TOTAL 步，应用 ${APP}）${NC}"
 
-# ---- 1. 起插件，部署由运维登记，进程自己不登记 ------------------------------------
+# ---- 1. 起插件，部署由运维放进运行池，样例扮演运行器回报地址，进程自己不登记 ----------
 
 call_public="$(openssl pkey -in "$DIR/call.pem" -pubout -outform DER 2>/dev/null | tail -c 32 | openssl base64 -A)"
 FLARE_PLUGIN_ECHO__SERVICES__ECHO__LISTEN="$PLUGIN_ADDR" \
@@ -218,10 +220,11 @@ for _ in $(seq 1 "$STEP_TIMEOUT"); do
 done
 if nc -z "${PLUGIN_ADDR%:*}" "${PLUGIN_ADDR##*:}" 2>/dev/null; then
   registration="$(control register --capability "$CAPABILITY_URL" --registry-key "$DIR/registry.pem" \
-    --manifest "$MANIFEST" --publisher-kid "$PUBLISHER_KID" --signature "$DIR/signature.b64" \
-    --app "$APP" --address "$PLUGIN_URL" --deployment "$DEPLOYMENT_ID" --staging "$STAGING")" ||
-    abort "签名包、部署或应用配置登记失败" "$registration"
-  note_pass "插件在监听，签名包、部署和应用配置已登记"
+    --manifest "$MANIFEST" --server "$PLUGIN_BIN" --publisher-kid "$PUBLISHER_KID" --signature "$DIR/signature.b64" \
+    --app "$APP" --address "$PLUGIN_URL" --deployment "$DEPLOYMENT_ID" --staging "$STAGING" \
+    --control-key "$DIR/control.pem" --runtime-public-key "$DIR/runtime.b64")" ||
+    abort "签名包、部署、运行器回报或应用配置登记失败" "$registration"
+  note_pass "插件在监听，签名包、部署和应用配置已登记，运行器已回报地址"
 else
   note_fail "插件未能在 ${STEP_TIMEOUT}s 内监听" "插件日志：$(tail -2 "$LOG_DIR/plugin.log" 2>/dev/null)"
   echo -e "\n${RED}❌ 后续步骤依赖插件在线，中止${NC}"

@@ -26,7 +26,7 @@ use serde::{Deserialize, Serialize};
 
 use super::{
     AppPluginState, ApprovedGrant, NewPluginVersion, PluginRegistryError, RegistryResult,
-    StateLifecycle, valid_deployment_id,
+    StateLifecycle, valid_deployment_id, valid_public_key,
 };
 
 /// Stands in for the key id and the signature of a signed version.
@@ -48,6 +48,10 @@ pub struct DevRegistration {
     pub manifest_json: String,
     pub deployment_id: String,
     pub grpc_authority: String,
+    /// Base64 of the Ed25519 public key the local process signs its resource calls with; the key
+    /// id is the deployment id. Without it the process has no runtime credential.
+    #[serde(default)]
+    pub runtime_public_key: Option<String>,
     #[serde(default = "JsonDocument::empty_object")]
     pub configuration: JsonDocument,
 }
@@ -59,6 +63,7 @@ pub struct DevRelease {
     pub binding_id: String,
     pub version: NewPluginVersion,
     pub deployment: PluginDeployment,
+    pub runtime_public_key: Option<String>,
     pub configuration: JsonDocument,
 }
 
@@ -91,6 +96,15 @@ impl DevRegistration {
         })?;
         configuration_digest(&self.configuration.value())
             .map_err(|_| invalid("invalid configuration"))?;
+        if self
+            .runtime_public_key
+            .as_deref()
+            .is_some_and(|key| !valid_public_key(key) || deployment.deployment_id.contains(':'))
+        {
+            return Err(invalid(
+                "a runtime key is 32 bytes of base64, for a deployment id without `:`",
+            ));
+        }
         Ok(DevRelease {
             app_id: self.app_id,
             binding_id: binding_id(&manifest.plugin_id),
@@ -113,6 +127,7 @@ impl DevRegistration {
                 assets: Vec::new(),
             },
             deployment,
+            runtime_public_key: self.runtime_public_key,
             configuration: self.configuration,
         })
     }
@@ -254,6 +269,7 @@ mod tests {
             manifest_json: "{}".into(),
             deployment_id: deployment_id.into(),
             grpc_authority: "http://127.0.0.1:7900".into(),
+            runtime_public_key: None,
             configuration: JsonDocument::empty_object(),
         }
     }

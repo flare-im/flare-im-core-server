@@ -23,7 +23,9 @@ pub use app_state::{
     AppPluginState, ApprovedGrant, DesiredAppState, PresentedAppState, RuntimePatch, StateLifecycle,
 };
 pub use deployment::{
-    DeploymentFilter, DeploymentRegistration, PluginDeploymentRecord, valid_deployment_id,
+    DeploymentDesired, DeploymentFilter, DeploymentPhase, DeploymentRegistration, DeploymentReport,
+    PluginDeploymentRecord, RunnerAssignment, RunnerIdentity, valid_deployment_id,
+    valid_public_key,
 };
 pub use development::{
     DevAppFlag, DevBinding, DevRegistered, DevRegistration, DevRelease, with_development,

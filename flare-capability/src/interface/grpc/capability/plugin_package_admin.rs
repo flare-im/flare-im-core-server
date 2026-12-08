@@ -285,6 +285,7 @@ impl PluginPackageAdminService for CapabilityGrpcServer {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::domain::ports::plugin_package::MAX_PACKAGE_BYTES;
 
     #[test]
     fn registration_and_staging_have_distinct_unavailable_reasons() {
@@ -309,7 +310,7 @@ mod tests {
             ("../plugins".into(), 1),
             ("Z".repeat(64), 1),
             ("a".repeat(64), 0),
-            ("a".repeat(64), 32 * 1024 * 1024 + 1),
+            ("a".repeat(64), MAX_PACKAGE_BYTES + 1),
         ] {
             assert_eq!(
                 reference(PluginPackageReference { sha256, size_bytes })

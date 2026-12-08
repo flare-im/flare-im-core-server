@@ -54,7 +54,11 @@ impl S3PackageStaging {
     }
 
     fn key(reference: &PackageReference) -> String {
-        format!("plugin-packages/{}", reference.sha256())
+        Self::key_of(reference.sha256())
+    }
+
+    fn key_of(sha256: &str) -> String {
+        format!("plugin-packages/{sha256}")
     }
 }
 
@@ -85,6 +89,21 @@ impl PackageStaging for S3PackageStaging {
             url: signed.uri().to_string(),
             headers,
         })
+    }
+
+    async fn download_url(&self, sha256: &str) -> Result<String, PackageError> {
+        let config =
+            PresigningConfig::expires_in(Duration::from_secs(u64::from(UPLOAD_TTL_SECONDS)))
+                .map_err(|_| PackageError::Unavailable)?;
+        let signed = self
+            .signing_client
+            .get_object()
+            .bucket(&self.bucket)
+            .key(Self::key_of(sha256))
+            .presigned(config)
+            .await
+            .map_err(|_| PackageError::Unavailable)?;
+        Ok(signed.uri().to_string())
     }
 
     async fn read(&self, reference: &PackageReference) -> Result<Vec<u8>, PackageError> {

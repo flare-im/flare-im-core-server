@@ -1221,6 +1221,8 @@ CREATE TABLE IF NOT EXISTS plugin_versions (
  suspended boolean NOT NULL DEFAULT false,
  -- 开发版本未签名，所有正式路径都排除它。
  development boolean NOT NULL DEFAULT false,
+ -- 登记时的整包摘要：包留在暂存位置 plugin-packages/<sha256>，运行器凭预签名地址取。开发版本没有包。
+ package_sha256 text CHECK(package_sha256 ~ '^[0-9a-f]{64}$'),
  created_at bigint NOT NULL DEFAULT (extract(epoch FROM clock_timestamp())*1000)::bigint,
  updated_at bigint NOT NULL DEFAULT (extract(epoch FROM clock_timestamp())*1000)::bigint,
  PRIMARY KEY(plugin_id,plugin_version),
@@ -1256,18 +1258,31 @@ CREATE TABLE IF NOT EXISTS plugin_version_assets (
  PRIMARY KEY(plugin_id,plugin_version,path),
  FOREIGN KEY(plugin_id,plugin_version) REFERENCES plugin_versions(plugin_id,plugin_version)
 );
+-- 部署：身份列（ID、版本、两个摘要）不可变。正式部署由员工指定运行池 pool，池里的运行器第一次拉取时认领
+-- （runner），再回报阶段、地址和运行时公钥；desired 是员工的期望。开发部署没有 pool，地址和公钥由开发者登记。
 CREATE TABLE IF NOT EXISTS plugin_deployments (
  deployment_id varchar(128) PRIMARY KEY,
  plugin_id varchar(128) NOT NULL,
  plugin_version varchar(64) NOT NULL,
  manifest_digest text NOT NULL,
  artifact_digest text NOT NULL CHECK(artifact_digest ~ '^sha256:[0-9a-f]{64}$'),
- grpc_authority text NOT NULL CHECK(octet_length(grpc_authority)<=512),
+ pool varchar(64) CHECK(pool ~ '^[a-z0-9][a-z0-9-]{0,63}$'),
+ runner varchar(160),
+ desired text NOT NULL DEFAULT 'running' CHECK(desired IN('running','stopped')),
+ phase text NOT NULL DEFAULT 'pending' CHECK(phase IN('pending','fetching','provisioning','migrating','starting','running','draining','stopped','failed')),
+ failure text CHECK(octet_length(failure)<=2048),
+ grpc_authority text CHECK(octet_length(grpc_authority)<=512),
+ -- 运行时 Ed25519 公钥（32 字节的 base64），key_id 就是 deployment_id。
+ runtime_public_key text CHECK(octet_length(runtime_public_key)<=64),
+ reported_at bigint,
  healthy_until_ms bigint NOT NULL DEFAULT 0,
  last_error text,
  created_at bigint NOT NULL DEFAULT (extract(epoch FROM clock_timestamp())*1000)::bigint,
- FOREIGN KEY(plugin_id,plugin_version,manifest_digest) REFERENCES plugin_versions(plugin_id,plugin_version,manifest_digest)
+ FOREIGN KEY(plugin_id,plugin_version,manifest_digest) REFERENCES plugin_versions(plugin_id,plugin_version,manifest_digest),
+ CHECK(pool IS NOT NULL OR grpc_authority IS NOT NULL),
+ CHECK(runner IS NULL OR pool IS NOT NULL)
 );
+CREATE INDEX IF NOT EXISTS idx_plugin_deployments_pool ON plugin_deployments(pool,runner,deployment_id) WHERE pool IS NOT NULL;
 CREATE INDEX IF NOT EXISTS idx_plugin_deployments_release ON plugin_deployments(plugin_id,plugin_version,manifest_digest,created_at);
 -- binding_id 是业务层的绑定 ID，也是 grant_id。一个应用的同一插件可以有多行（升级期间两个版本）。
 CREATE TABLE IF NOT EXISTS plugin_app_states (

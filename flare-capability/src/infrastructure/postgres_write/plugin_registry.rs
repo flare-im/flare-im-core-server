@@ -2,6 +2,7 @@
 //! `plugin_version_assets`, `plugin_deployments`, `plugin_app_states`,
 //! `plugin_registry_revisions`).
 mod package_registration;
+mod runner_commands;
 mod staff_commands;
 
 use std::sync::Arc;
@@ -9,6 +10,7 @@ use std::sync::Arc;
 use crate::domain::aggregate::JsonDocument;
 use flare_im_core_capability_core::plugin::PluginManifest;
 use flare_im_core_capability_core::plugin::configuration::restore_secrets;
+use flare_im_core_capability_core::plugin::manifest::PluginRuntime;
 use flare_im_core_capability_core::plugin::runtime::{
     ManifestCache, PluginDeployment, PluginProjection,
 };
@@ -16,10 +18,11 @@ use sqlx::postgres::PgRow;
 use sqlx::{PgConnection, PgPool, Row};
 
 use crate::domain::aggregate::plugin::{
-    AppPluginState, DeploymentFilter, DeploymentRegistration, DesiredAppState, DevRegistered,
-    DevRelease, NewPluginVersion, PluginAssetContent, PluginAssetRef, PluginDeploymentRecord,
-    PluginRegistryError, PluginVersion, PluginVersionDetail, ReconcileRow, RegistryResult,
-    RuntimePatch, StateLifecycle, VersionFilter, VersionKey, VersionStateChange, WebBundleApproval,
+    AppPluginState, DeploymentDesired, DeploymentFilter, DeploymentPhase, DeploymentRegistration,
+    DeploymentReport, DesiredAppState, DevRegistered, DevRelease, NewPluginVersion,
+    PluginAssetContent, PluginAssetRef, PluginDeploymentRecord, PluginRegistryError, PluginVersion,
+    PluginVersionDetail, ReconcileRow, RegistryResult, RunnerIdentity, RuntimePatch,
+    StateLifecycle, VersionFilter, VersionKey, VersionStateChange, WebBundleApproval,
     WebBundleAttachment, WebBundleFilter, WebBundleRef, namespace_conflict,
 };
 use crate::domain::ports::plugin_package::{PackageReference, RegistrationEvidence};
@@ -30,7 +33,7 @@ use crate::domain::write_repo::plugin_registry::{
 use crate::infrastructure::adapters::plugin_config_cipher_aes::PluginConfigCipher;
 
 const VERSION_COLUMNS: &str = "plugin_id,plugin_version,display_name,publisher_id,manifest_digest,kind,published,revoked,suspended,created_at,updated_at";
-const DEPLOYMENT_COLUMNS: &str = "deployment_id,plugin_id,plugin_version,manifest_digest,artifact_digest,grpc_authority,healthy_until_ms,last_error,created_at";
+const DEPLOYMENT_COLUMNS: &str = "deployment_id,plugin_id,plugin_version,manifest_digest,artifact_digest,pool,runner,desired,phase,failure,grpc_authority,runtime_public_key,reported_at,healthy_until_ms,last_error,created_at";
 const STATE_COLUMNS: &str = "app_id,binding_id,plugin_id,plugin_version,manifest_digest,revision,enabled,configured,configuration,deployment_id,runtime_revision,runtime_configuration_digest,runtime_enabled,runtime_healthy_until_ms,runtime_error,runtime_error_detail,runtime_configuration,runtime_attempts,runtime_next_attempt_ms,runtime_enabled_digest,tenant_id,lifecycle,suspended,owned,offline_hold,export_until_ms,approved,features,projected_revision,updated_at";
 const NOW_MS: &str = "(extract(epoch FROM clock_timestamp())*1000)::bigint";
 const WEB_BUNDLE_COLUMNS: &str =
@@ -112,7 +115,16 @@ pub(in crate::infrastructure) fn deployment_row(
         plugin_version: row.try_get("plugin_version")?,
         manifest_digest: row.try_get("manifest_digest")?,
         artifact_digest: row.try_get("artifact_digest")?,
+        pool: row.try_get("pool")?,
+        runner: row.try_get("runner")?,
+        desired: DeploymentDesired::parse(row.try_get("desired")?)
+            .ok_or_else(|| sqlx::Error::Decode("unknown deployment desired state".into()))?,
+        phase: DeploymentPhase::parse(row.try_get("phase")?)
+            .ok_or_else(|| sqlx::Error::Decode("unknown deployment phase".into()))?,
+        failure: row.try_get("failure")?,
         grpc_authority: row.try_get("grpc_authority")?,
+        runtime_public_key: row.try_get("runtime_public_key")?,
+        reported_at: row.try_get("reported_at")?,
         healthy_until_ms: row.try_get("healthy_until_ms")?,
         last_error: row.try_get("last_error")?,
         created_at: row.try_get("created_at")?,
@@ -457,10 +469,12 @@ impl PostgresPluginRegistry {
         self
     }
 
+    /// `runtime` reads what convergence may use: development rows too, and only deployments that
+    /// are wanted and serving somewhere.
     async fn deployments(
         &self,
         filter: &DeploymentFilter,
-        development: bool,
+        runtime: bool,
     ) -> RegistryResult<Vec<PluginDeploymentRecord>> {
         let rows = sqlx::query(sqlx::AssertSqlSafe(format!(
             "SELECT {DEPLOYMENT_COLUMNS} FROM plugin_deployments \
@@ -469,6 +483,7 @@ impl PostgresPluginRegistry {
              AND ($4::text IS NULL OR manifest_digest=$4) \
              AND ($6 OR NOT EXISTS(SELECT 1 FROM plugin_versions v \
              WHERE v.manifest_digest=plugin_deployments.manifest_digest AND v.development)) \
+             AND (NOT $6 OR (desired='running' AND grpc_authority IS NOT NULL)) \
              ORDER BY created_at DESC,deployment_id LIMIT $5"
         )))
         .bind(&filter.deployment_id)
@@ -476,7 +491,7 @@ impl PostgresPluginRegistry {
         .bind(&filter.plugin_version)
         .bind(&filter.manifest_digest)
         .bind(filter.limit.unwrap_or(200).clamp(1, 200))
-        .bind(development)
+        .bind(runtime)
         .fetch_all(self.pool.as_ref())
         .await
         .map_err(unavailable)?;
@@ -760,6 +775,53 @@ impl PluginRegistryRepository for PostgresPluginRegistry {
         filter: &DeploymentFilter,
     ) -> RegistryResult<Vec<PluginDeploymentRecord>> {
         self.deployments(filter, false).await
+    }
+
+    async fn stop_deployment(&self, deployment_id: &str) -> RegistryResult<PluginDeploymentRecord> {
+        let mut tx = self.pool.begin().await.map_err(unavailable)?;
+        let row = runner_commands::stop(&mut tx, deployment_id).await?;
+        tx.commit().await.map_err(unavailable)?;
+        Ok(row)
+    }
+
+    async fn runner_deployments(
+        &self,
+        runner: &RunnerIdentity,
+        after: Option<&str>,
+        limit: i64,
+    ) -> RegistryResult<Vec<(PluginDeploymentRecord, String)>> {
+        let mut tx = self.pool.begin().await.map_err(unavailable)?;
+        let rows = runner_commands::assigned(&mut tx, runner, after, limit).await?;
+        tx.commit().await.map_err(unavailable)?;
+        Ok(rows)
+    }
+
+    async fn report_deployment(
+        &self,
+        runner: &RunnerIdentity,
+        report: &DeploymentReport,
+    ) -> RegistryResult<PluginDeploymentRecord> {
+        let mut tx = self.pool.begin().await.map_err(unavailable)?;
+        let current = runner_commands::held(&mut tx, runner, &report.deployment_id).await?;
+        if let (DeploymentPhase::Running, Some(authority)) = (report.phase, &report.grpc_authority)
+        {
+            let manifest = self.cached_manifest(&current.manifest_digest).await?;
+            PluginDeployment {
+                deployment_id: current.deployment_id.clone(),
+                plugin_id: current.plugin_id.clone(),
+                plugin_version: current.plugin_version.clone(),
+                manifest_digest: current.manifest_digest.clone(),
+                artifact_digest: current.artifact_digest.clone(),
+                grpc_authority: authority.clone(),
+            }
+            .validate(&manifest, &current.manifest_digest)
+            .map_err(|_| {
+                PluginRegistryError::Invalid("the report does not match the signed release".into())
+            })?;
+        }
+        let row = runner_commands::record(&mut tx, &current, report).await?;
+        tx.commit().await.map_err(unavailable)?;
+        Ok(row)
     }
 
     async fn runtime_deployments(

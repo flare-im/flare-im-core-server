@@ -77,7 +77,7 @@ pub(super) async fn register(
     let outcome = command_idempotency::run(
         pool, key(evidence), fingerprint(reference, evidence), RETENTION,
         async |tx| {
-            let detail = store_version(tx, version).await?;
+            let detail = store_version(tx, version, reference.sha256()).await?;
             sqlx::query(
                 "INSERT INTO capability_audit_log(action,app_id,actor_id,capability_id,detail)
                  VALUES ('plugin_registry',$1,$2,$3,$4)",
@@ -120,6 +120,7 @@ async fn registration_detail(
 async fn store_version(
     tx: &mut PgConnection,
     version: &NewPluginVersion,
+    package_sha256: &str,
 ) -> RegistryResult<PluginVersionDetail> {
     registry_lock(tx).await?;
     let owner: Option<String> = sqlx::query_scalar(
@@ -183,8 +184,8 @@ async fn store_version(
     }
     sqlx::query(
         "INSERT INTO plugin_versions(plugin_id,plugin_version,display_name,publisher_id,\
-         manifest_json,manifest_digest,key_id,signature,kind,readme,changelog) \
-         VALUES($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11)",
+         manifest_json,manifest_digest,key_id,signature,kind,readme,changelog,package_sha256) \
+         VALUES($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12)",
     )
     .bind(&version.plugin_id)
     .bind(&version.plugin_version)
@@ -197,6 +198,7 @@ async fn store_version(
     .bind(version.kind)
     .bind(&version.readme)
     .bind(&version.changelog)
+    .bind(package_sha256)
     .execute(&mut *tx)
     .await
     .map_err(unavailable)?;

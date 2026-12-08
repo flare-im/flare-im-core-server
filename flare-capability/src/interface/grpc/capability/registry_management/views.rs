@@ -33,6 +33,12 @@ pub(super) fn deployment_view(row: PluginDeploymentRecord) -> RegistryDeployment
         healthy_until_ms: row.healthy_until_ms,
         last_error: row.last_error,
         created_at: row.created_at,
+        pool: row.pool,
+        runner: row.runner,
+        desired: row.desired.as_str().to_owned(),
+        phase: row.phase.as_str().to_owned(),
+        failure: row.failure,
+        reported_at: row.reported_at,
     }
 }
 

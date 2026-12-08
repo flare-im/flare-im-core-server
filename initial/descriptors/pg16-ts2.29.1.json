@@ -1,5 +1,5 @@
 {
-  "bundleSha256": "9eb31b928e70f722e77eb657385c698aad36ee868ade9cdd86b5ae990bc15e19",
+  "bundleSha256": "7fbfd02bab8821832def6afe6fbacf9a5121dcb306cc79e22784df4f97bc6bdb",
   "environment": {
     "postgresMajor": 16,
     "timescaledb": "2.29.1"
@@ -12264,6 +12264,17 @@
       "type": "text"
     },
     {
+      "collation": "default",
+      "default": "'running'::text",
+      "generated": "",
+      "identity": "",
+      "kind": "column",
+      "name": "desired",
+      "not_null": true,
+      "table": "plugin_deployments",
+      "type": "text"
+    },
+    {
       "collation": null,
       "default": null,
       "generated": "",
@@ -13111,6 +13122,17 @@
       "type": "timestamp with time zone"
     },
     {
+      "collation": "default",
+      "default": null,
+      "generated": "",
+      "identity": "",
+      "kind": "column",
+      "name": "failure",
+      "not_null": false,
+      "table": "plugin_deployments",
+      "type": "text"
+    },
+    {
       "collation": null,
       "default": "'{}'::jsonb",
       "generated": "",
@@ -13260,7 +13282,7 @@
       "identity": "",
       "kind": "column",
       "name": "grpc_authority",
-      "not_null": true,
+      "not_null": false,
       "table": "plugin_deployments",
       "type": "text"
     },
@@ -14596,6 +14618,17 @@
       "type": "text"
     },
     {
+      "collation": "default",
+      "default": null,
+      "generated": "",
+      "identity": "",
+      "kind": "column",
+      "name": "package_sha256",
+      "not_null": false,
+      "table": "plugin_versions",
+      "type": "text"
+    },
+    {
       "collation": null,
       "default": "0",
       "generated": "",
@@ -14660,6 +14693,17 @@
       "not_null": false,
       "table": "messages",
       "type": "timestamp with time zone"
+    },
+    {
+      "collation": "default",
+      "default": "'pending'::text",
+      "generated": "",
+      "identity": "",
+      "kind": "column",
+      "name": "phase",
+      "not_null": true,
+      "table": "plugin_deployments",
+      "type": "text"
     },
     {
       "collation": "default",
@@ -14880,6 +14924,17 @@
       "not_null": false,
       "table": "conversations",
       "type": "jsonb"
+    },
+    {
+      "collation": "default",
+      "default": null,
+      "generated": "",
+      "identity": "",
+      "kind": "column",
+      "name": "pool",
+      "not_null": false,
+      "table": "plugin_deployments",
+      "type": "character varying(64)"
     },
     {
       "collation": null,
@@ -15168,6 +15223,17 @@
       "type": "integer"
     },
     {
+      "collation": null,
+      "default": null,
+      "generated": "",
+      "identity": "",
+      "kind": "column",
+      "name": "reported_at",
+      "not_null": false,
+      "table": "plugin_deployments",
+      "type": "bigint"
+    },
+    {
       "collation": "default",
       "default": null,
       "generated": "",
@@ -15366,6 +15432,17 @@
       "type": "text"
     },
     {
+      "collation": "default",
+      "default": null,
+      "generated": "",
+      "identity": "",
+      "kind": "column",
+      "name": "runner",
+      "not_null": false,
+      "table": "plugin_deployments",
+      "type": "character varying(160)"
+    },
+    {
       "collation": null,
       "default": "0",
       "generated": "",
@@ -15463,6 +15540,17 @@
       "not_null": true,
       "table": "plugin_app_states",
       "type": "bigint"
+    },
+    {
+      "collation": "default",
+      "default": null,
+      "generated": "",
+      "identity": "",
+      "kind": "column",
+      "name": "runtime_public_key",
+      "not_null": false,
+      "table": "plugin_deployments",
+      "type": "text"
     },
     {
       "collation": null,
@@ -19084,9 +19172,59 @@
     {
       "deferrable": false,
       "deferred": false,
+      "definition": "CHECK (((pool IS NOT NULL) OR (grpc_authority IS NOT NULL)))",
+      "kind": "constraint",
+      "name": "plugin_deployments_check",
+      "table": "plugin_deployments",
+      "type": "c",
+      "validated": true
+    },
+    {
+      "deferrable": false,
+      "deferred": false,
+      "definition": "CHECK (((runner IS NULL) OR (pool IS NOT NULL)))",
+      "kind": "constraint",
+      "name": "plugin_deployments_check1",
+      "table": "plugin_deployments",
+      "type": "c",
+      "validated": true
+    },
+    {
+      "deferrable": false,
+      "deferred": false,
+      "definition": "CHECK ((desired = ANY (ARRAY['running'::text, 'stopped'::text])))",
+      "kind": "constraint",
+      "name": "plugin_deployments_desired_check",
+      "table": "plugin_deployments",
+      "type": "c",
+      "validated": true
+    },
+    {
+      "deferrable": false,
+      "deferred": false,
+      "definition": "CHECK ((octet_length(failure) <= 2048))",
+      "kind": "constraint",
+      "name": "plugin_deployments_failure_check",
+      "table": "plugin_deployments",
+      "type": "c",
+      "validated": true
+    },
+    {
+      "deferrable": false,
+      "deferred": false,
       "definition": "CHECK ((octet_length(grpc_authority) <= 512))",
       "kind": "constraint",
       "name": "plugin_deployments_grpc_authority_check",
+      "table": "plugin_deployments",
+      "type": "c",
+      "validated": true
+    },
+    {
+      "deferrable": false,
+      "deferred": false,
+      "definition": "CHECK ((phase = ANY (ARRAY['pending'::text, 'fetching'::text, 'provisioning'::text, 'migrating'::text, 'starting'::text, 'running'::text, 'draining'::text, 'stopped'::text, 'failed'::text])))",
+      "kind": "constraint",
+      "name": "plugin_deployments_phase_check",
       "table": "plugin_deployments",
       "type": "c",
       "validated": true
@@ -19109,6 +19247,26 @@
       "name": "plugin_deployments_plugin_id_plugin_version_manifest_diges_fkey",
       "table": "plugin_deployments",
       "type": "f",
+      "validated": true
+    },
+    {
+      "deferrable": false,
+      "deferred": false,
+      "definition": "CHECK (((pool)::text ~ '^[a-z0-9][a-z0-9-]{0,63}$'::text))",
+      "kind": "constraint",
+      "name": "plugin_deployments_pool_check",
+      "table": "plugin_deployments",
+      "type": "c",
+      "validated": true
+    },
+    {
+      "deferrable": false,
+      "deferred": false,
+      "definition": "CHECK ((octet_length(runtime_public_key) <= 64))",
+      "kind": "constraint",
+      "name": "plugin_deployments_runtime_public_key_check",
+      "table": "plugin_deployments",
+      "type": "c",
       "validated": true
     },
     {
@@ -19437,6 +19595,16 @@
       "definition": "CHECK ((octet_length(manifest_json) <= 1048576))",
       "kind": "constraint",
       "name": "plugin_versions_manifest_json_check",
+      "table": "plugin_versions",
+      "type": "c",
+      "validated": true
+    },
+    {
+      "deferrable": false,
+      "deferred": false,
+      "definition": "CHECK ((package_sha256 ~ '^[0-9a-f]{64}$'::text))",
+      "kind": "constraint",
+      "name": "plugin_versions_package_sha256_check",
       "table": "plugin_versions",
       "type": "c",
       "validated": true
@@ -20605,6 +20773,16 @@
       "ready": true,
       "replica_identity": false,
       "table": "plugin_app_states",
+      "valid": true
+    },
+    {
+      "clustered": false,
+      "definition": "CREATE INDEX idx_plugin_deployments_pool ON public.plugin_deployments USING btree (pool, runner, deployment_id) WHERE (pool IS NOT NULL)",
+      "kind": "index",
+      "name": "idx_plugin_deployments_pool",
+      "ready": true,
+      "replica_identity": false,
+      "table": "plugin_deployments",
       "valid": true
     },
     {
@@ -23122,7 +23300,7 @@
     "initial/catalog.sql": "cd270e141fe5d1cbf51cde3ac3fcb580de1e60d408372ee2c7e51ccc820cb0fd",
     "initial/database.sql": "8f16ea0bd02305b05a7d18035d555900f5ac3eb097d32b161fbf2f4db9df803d",
     "initial/roles.sql": "00eb565dfb2df61632c2322abbb46566cb946b67fd2fb462aad55f1b8e0675e1",
-    "initial/schema.sql": "07c24d0b431e4e2a32203b176e375b773a65a0addd1b1882619197b5c772a56a",
+    "initial/schema.sql": "6682df83b4f92044e3fac452e8cd5eb8161235a8ae49afa802a5d0542aff77b5",
     "initial/seeds.sql": "168fa7dd8b4efa8a1694774c7bbe53754a135cf3bccb70e359d44f42a75488db"
   },
   "version": 1

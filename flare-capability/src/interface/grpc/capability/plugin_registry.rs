@@ -19,9 +19,9 @@ use crate::application::handlers::command::plugin_registry::{
     PluginRegistryHandler, RegistryWriteRecord,
 };
 use crate::domain::aggregate::plugin::{
-    DeploymentFilter, DeploymentRegistration, DesiredAppState, DevAppFlag, DevRegistration,
-    PluginRegistryError, VersionFilter, VersionKey, VersionStateChange, WebBundleApproval,
-    WebBundleFilter, WebBundleRef,
+    DeploymentFilter, DeploymentRegistration, DeploymentReport, DesiredAppState, DevAppFlag,
+    DevRegistration, PluginRegistryError, RunnerIdentity, VersionFilter, VersionKey,
+    VersionStateChange, WebBundleApproval, WebBundleFilter, WebBundleRef,
 };
 
 const VERSION_SET_STATE: &str = "flare.extension.v1.plugin_version.set_state";
@@ -35,6 +35,12 @@ const WEB_BUNDLE_WITHDRAW: &str = "flare.extension.v1.plugin_web_bundle.withdraw
 const WEB_BUNDLE_LIST: &str = "flare.extension.v1.plugin_web_bundle.list";
 const DEPLOYMENT_REGISTER: &str = "flare.extension.v1.plugin_deployment.register";
 const DEPLOYMENT_LIST: &str = "flare.extension.v1.plugin_deployment.list";
+/// The platform no longer wants a deployment; its runner drains and stops it.
+const DEPLOYMENT_STOP: &str = "flare.extension.v1.plugin_deployment.stop";
+/// A runner's deployments; the first page claims the unclaimed ones of its pool.
+const RUNNER_ASSIGNMENTS: &str = "flare.extension.v1.plugin_runner.list_assignments";
+/// What a runner learned about one of its deployments.
+const RUNNER_REPORT: &str = "flare.extension.v1.plugin_runner.report_deployment";
 const CONFIG_PREPARE: &str = "flare.extension.v1.plugin_config.prepare";
 const CONFIG_PUT: &str = "flare.extension.v1.plugin_config.put";
 const CONFIG_GET: &str = "flare.extension.v1.plugin_config.get";
@@ -49,6 +55,7 @@ const DEV_FLAG_APP: &str = "flare.extension.v1.plugin_dev.flag_app";
 /// Token app of a deployment-scope assertion.
 const ANY_APP: &str = "*";
 const DEFAULT_VERSION_PAGE: i64 = 200;
+const RUNNER_PAGE: i64 = 100;
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 enum Access {
@@ -73,8 +80,10 @@ pub(super) struct OperationSpec {
 
 pub(super) fn spec_of(operation: &str) -> Option<OperationSpec> {
     let (access, scope, machine_only) = match operation {
-        VERSION_SET_STATE | DEPLOYMENT_REGISTER | DEV_FLAG_APP | WEB_BUNDLE_ATTACH
-        | WEB_BUNDLE_WITHDRAW => (Access::Write, Scope::Deployment, false),
+        VERSION_SET_STATE | DEPLOYMENT_REGISTER | DEPLOYMENT_STOP | DEV_FLAG_APP
+        | WEB_BUNDLE_ATTACH | WEB_BUNDLE_WITHDRAW => (Access::Write, Scope::Deployment, false),
+        // Runners poll and report all the time; the deployment rows are their record.
+        RUNNER_ASSIGNMENTS | RUNNER_REPORT => (Access::Write, Scope::Deployment, true),
         VERSION_LIST | VERSION_GET | VERSION_ASSET | DEPLOYMENT_LIST | WEB_BUNDLE_LIST => {
             (Access::Read, Scope::Deployment, false)
         }
@@ -109,6 +118,14 @@ impl Caller {
         deployment
             .then_some(())
             .ok_or_else(|| Status::permission_denied("deployment workload required"))
+    }
+
+    /// The runner the operator named in this caller's grant.
+    fn runner(&self) -> Result<RunnerIdentity, Status> {
+        match self {
+            Self::Worker { subject, .. } => RunnerIdentity::from_subject(subject)
+                .ok_or_else(|| Status::permission_denied("plugin runner required")),
+        }
     }
 
     fn require_application(&self, app_id: &str) -> Result<(), Status> {
@@ -218,6 +235,19 @@ struct GetStatus {
 
 #[derive(Deserialize)]
 #[serde(rename_all = "camelCase", deny_unknown_fields)]
+struct DeploymentRef {
+    deployment_id: String,
+}
+
+#[derive(Deserialize)]
+#[serde(rename_all = "camelCase", deny_unknown_fields)]
+struct RunnerPage {
+    #[serde(default)]
+    cursor: Option<String>,
+}
+
+#[derive(Deserialize)]
+#[serde(rename_all = "camelCase", deny_unknown_fields)]
 struct ApplyRuntime {
     app_id: String,
     binding_id: String,
@@ -311,7 +341,12 @@ async fn run(
             run_version(registry, operation, payload).await
         }
         WEB_BUNDLE_ATTACH | WEB_BUNDLE_WITHDRAW | WEB_BUNDLE_LIST | DEPLOYMENT_REGISTER
-        | DEPLOYMENT_LIST | DEV_FLAG_APP => run_distribution(registry, operation, payload).await,
+        | DEPLOYMENT_LIST | DEPLOYMENT_STOP | DEV_FLAG_APP => {
+            run_distribution(registry, operation, payload).await
+        }
+        RUNNER_ASSIGNMENTS | RUNNER_REPORT => {
+            run_runner(registry, caller.runner()?, operation, payload).await
+        }
         CONFIG_PREPARE | CONFIG_PUT | CONFIG_GET | STATUS_GET | RUNTIME_APPLY | DATA_CALL
         | DEV_REGISTER => run_application(registry, caller, operation, payload).await,
         _ => Err(Status::unimplemented("unknown plugin registry operation")),
@@ -431,6 +466,15 @@ async fn run_distribution(
                 .map_err(into_status)?;
             Ok((deployment, value(serde_json::to_value(row))?))
         }
+        DEPLOYMENT_STOP => {
+            let input: DeploymentRef = parse(&payload)?;
+            let row = registry
+                .commands
+                .stop_deployment(&input.deployment_id)
+                .await
+                .map_err(into_status)?;
+            Ok((deployment, value(serde_json::to_value(row))?))
+        }
         DEPLOYMENT_LIST => {
             let input: DeploymentFilter = parse(&payload)?;
             let items = registry
@@ -448,6 +492,42 @@ async fn run_distribution(
                 .await
                 .map_err(into_status)?;
             Ok((deployment, json!({})))
+        }
+        _ => Err(Status::unimplemented("unknown plugin registry operation")),
+    }
+}
+
+async fn run_runner(
+    registry: &PluginRegistryHandler,
+    runner: RunnerIdentity,
+    operation: &str,
+    payload: Vec<u8>,
+) -> Result<(String, Value), Status> {
+    let deployment = DEPLOYMENT_SCOPE_APP.to_owned();
+    match operation {
+        RUNNER_ASSIGNMENTS => {
+            let input: RunnerPage = parse(&payload)?;
+            let items = registry
+                .commands
+                .runner_assignments(&runner, input.cursor.as_deref(), RUNNER_PAGE)
+                .await
+                .map_err(into_status)?;
+            let cursor = (items.len() as i64 == RUNNER_PAGE)
+                .then(|| items.last().map(|item| item.deployment_id.clone()))
+                .flatten();
+            Ok((deployment, json!({"items": items, "cursor": cursor})))
+        }
+        RUNNER_REPORT => {
+            let input: DeploymentReport = parse(&payload)?;
+            let row = registry
+                .commands
+                .report_deployment(&runner, &input)
+                .await
+                .map_err(into_status)?;
+            Ok((
+                deployment,
+                json!({"deploymentId": row.deployment_id, "desired": row.desired}),
+            ))
         }
         _ => Err(Status::unimplemented("unknown plugin registry operation")),
     }
@@ -573,6 +653,9 @@ mod tests {
             WEB_BUNDLE_LIST,
             DEPLOYMENT_REGISTER,
             DEPLOYMENT_LIST,
+            DEPLOYMENT_STOP,
+            RUNNER_ASSIGNMENTS,
+            RUNNER_REPORT,
             DEV_FLAG_APP,
         ] {
             assert_eq!(spec_of(operation).unwrap().scope, Scope::Deployment);
@@ -589,6 +672,9 @@ mod tests {
         }
         assert!(spec_of(RUNTIME_APPLY).unwrap().machine_only);
         assert!(spec_of(DATA_CALL).unwrap().machine_only);
+        assert!(spec_of(RUNNER_ASSIGNMENTS).unwrap().machine_only);
+        assert!(spec_of(RUNNER_REPORT).unwrap().machine_only);
+        assert!(!spec_of(DEPLOYMENT_STOP).unwrap().machine_only);
         assert!(!spec_of(CONFIG_PUT).unwrap().machine_only);
         assert!(spec_of("flare.extension.v1.hook_config.get").is_none());
     }
@@ -598,5 +684,23 @@ mod tests {
         assert!(spec_of(DEV_REGISTER).unwrap().development);
         assert!(spec_of(DEV_FLAG_APP).unwrap().development);
         assert!(!spec_of(CONFIG_PUT).unwrap().development);
+    }
+}
+
+#[cfg(test)]
+mod runner_tests {
+    use super::*;
+
+    #[test]
+    fn only_a_runner_named_by_its_grant_reaches_the_runner_operations() {
+        let worker = |subject: &str| Caller::Worker {
+            subject: subject.into(),
+            app: ANY_APP.into(),
+        };
+        assert_eq!(
+            worker("runner:default:host-1").runner().unwrap().pool,
+            "default"
+        );
+        assert!(worker("flare-im-console").runner().is_err());
     }
 }

@@ -4,7 +4,6 @@
 //! Hook 配置本身在 `hook_configs`，由 Ingest 热加载，这里不读。
 
 use std::net::SocketAddr;
-use std::path::PathBuf;
 
 use flare_im_core_service_kit::config::{
     CoreProduct, JetStreamTopologySpec, PostgresInstanceConfig, ServiceMetrics,
@@ -120,12 +119,6 @@ pub struct PluginSettings {
     /// 资源桥额外接受的调用票据公钥：JSON。
     #[serde(default)]
     pub call_public_keys: Option<Secret>,
-    /// 插件部署运行时凭据公钥：JSON `[{"key_id","deployment_id","public_key_base64"}]`。
-    #[serde(default)]
-    pub runtime_public_keys: Option<Secret>,
-    /// 同上，从文件读并每 2 秒重读（与 `runtime_public_keys` 二选一）。
-    #[serde(default)]
-    pub runtime_public_keys_file: Option<PathBuf>,
     /// Capability 自己的上下文私钥（`kid=capability`）：卡片代发与共享状态发布。不能是 Cell 私钥。
     #[serde(default)]
     pub ctx_private_key: Option<Secret>,
@@ -164,8 +157,6 @@ impl Default for PluginSettings {
             call_signing_key: None,
             call_key_id: None,
             call_public_keys: None,
-            runtime_public_keys: None,
-            runtime_public_keys_file: None,
             ctx_private_key: None,
             card_ingest_url: None,
             state_event_url: None,
@@ -222,12 +213,6 @@ impl Validate for PluginSettings {
                 .is_none_or(|id| id.trim().is_empty())
         {
             out.push("call_key_id", "is required with call_signing_key");
-        }
-        if self.runtime_public_keys.is_some() && self.runtime_public_keys_file.is_some() {
-            out.push(
-                "runtime_public_keys_file",
-                "conflicts with runtime_public_keys: set one",
-            );
         }
         for (key, value) in [
             ("card_ingest_url", &self.card_ingest_url),

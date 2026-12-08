@@ -53,7 +53,10 @@ async fn channel(
     deployment: &PluginDeploymentRecord,
     timeout: Duration,
 ) -> Result<Channel, RuntimeFailure> {
-    Endpoint::from_shared(deployment.grpc_authority.clone())
+    let authority = deployment
+        .serving_authority()
+        .ok_or(RuntimeFailure::Unavailable)?;
+    Endpoint::from_shared(authority.to_owned())
         .map_err(|_| RuntimeFailure::Refused("invalid plugin deployment address".into()))?
         .connect_timeout(CONNECT_TIMEOUT)
         .timeout(timeout)

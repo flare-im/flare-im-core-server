@@ -1,11 +1,11 @@
 //! The registry's persistence port. Every write that changes what a runtime may do raises the
 //! matching revision in the same transaction, so a resolved snapshot cannot outlive it.
 use crate::domain::aggregate::plugin::{
-    AppPluginState, DeploymentFilter, DeploymentRegistration, DesiredAppState, DevRegistered,
-    DevRelease, NewPluginVersion, PluginAssetContent, PluginDeploymentRecord, PluginVersion,
-    PluginVersionDetail, PresentedAppState, ReconcileRow, RegistryResult, RuntimePatch,
-    VersionFilter, VersionKey, VersionStateChange, WebBundleApproval, WebBundleAttachment,
-    WebBundleFilter, WebBundleRef,
+    AppPluginState, DeploymentFilter, DeploymentRegistration, DeploymentReport, DesiredAppState,
+    DevRegistered, DevRelease, NewPluginVersion, PluginAssetContent, PluginDeploymentRecord,
+    PluginVersion, PluginVersionDetail, PresentedAppState, ReconcileRow, RegistryResult,
+    RunnerIdentity, RuntimePatch, VersionFilter, VersionKey, VersionStateChange, WebBundleApproval,
+    WebBundleAttachment, WebBundleFilter, WebBundleRef,
 };
 use crate::domain::ports::plugin_package::{PackageReference, RegistrationEvidence};
 use flare_im_core_capability_core::plugin::PluginManifest;
@@ -95,10 +95,33 @@ pub trait PluginRegistryRepository: Send + Sync {
         path: &str,
     ) -> RegistryResult<PluginAssetContent>;
 
-    /// Checks the binding against the signed manifest; an existing id must be identical.
+    /// Places a signed version with a packaged program on a runner pool; an existing id must be
+    /// identical.
     async fn register_deployment(
         &self,
         registration: &DeploymentRegistration,
+    ) -> RegistryResult<PluginDeploymentRecord>;
+
+    /// The platform no longer wants it: Core stops routing to it from the next read, and its
+    /// runner drains and stops it. Final.
+    async fn stop_deployment(&self, deployment_id: &str) -> RegistryResult<PluginDeploymentRecord>;
+
+    /// A runner's deployments after `after` by id, each with its version's package digest. The
+    /// first page first claims the unclaimed deployments of the runner's pool. A deployment
+    /// stopped and reported stopped is left out: the runner removes what it no longer sees.
+    async fn runner_deployments(
+        &self,
+        runner: &RunnerIdentity,
+        after: Option<&str>,
+        limit: i64,
+    ) -> RegistryResult<Vec<(PluginDeploymentRecord, String)>>;
+
+    /// What a runner reports on a deployment it holds; the address must match the signed
+    /// release. Raises the global revision when where or whether it serves changes.
+    async fn report_deployment(
+        &self,
+        runner: &RunnerIdentity,
+        report: &DeploymentReport,
     ) -> RegistryResult<PluginDeploymentRecord>;
 
     async fn list_deployments(
