@@ -13,11 +13,6 @@ use flare_im_core_service_kit::{
     service_names::{API_GATEWAY, CAPABILITY},
 };
 use flare_im_core_usage::UsageRecorder;
-use flare_im_server_runtime::{
-    SignedContextIdentity, SignedContextSigner, TokenService,
-    auth::{api_key::ApiKeyPepper, trusted_proxy::TrustedProxyChain},
-    error::{FlareError, Result},
-};
 use flare_im_server_runtime::config::Registry;
 use flare_im_server_runtime::gateway::{
     AudienceConfig, Gateway,
@@ -26,6 +21,11 @@ use flare_im_server_runtime::gateway::{
     errors::GatewayError,
     routes::{Routes, descriptor_digest},
     snapshot::{Snapshot, SnapshotUpdater},
+};
+use flare_im_server_runtime::{
+    SignedContextIdentity, SignedContextSigner, TokenService,
+    auth::{api_key::ApiKeyPepper, trusted_proxy::TrustedProxyChain},
+    error::{FlareError, Result},
 };
 use tonic::transport::Channel;
 

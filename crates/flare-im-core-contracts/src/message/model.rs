@@ -69,8 +69,7 @@ pub struct Message {
 impl Message {
     /// 单聊时对方 user_id（= channel_id）；群聊/频道返回空。proto 无 receiver_id，以此替代。
     pub fn single_chat_receiver(&self) -> &str {
-        if self.conversation_type
-            == flare_im_core_protocol::common::ConversationType::Single as i32
+        if self.conversation_type == flare_im_core_protocol::common::ConversationType::Single as i32
         {
             self.channel_id.as_str()
         } else {

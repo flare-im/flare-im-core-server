@@ -225,8 +225,7 @@ async fn handler(hook: Option<AppRewritingHook>) -> MessageIngestHandler {
 fn command() -> SendMessageCommand {
     let message = flare_im_core_protocol::common::Message {
         conversation_id: "group-1".to_string(),
-        conversation_type: flare_im_core_protocol::common::ConversationType::Group
-            as i32,
+        conversation_type: flare_im_core_protocol::common::ConversationType::Group as i32,
         sender_id: "alice".to_string(),
         client_msg_id: "client-1".to_string(),
         content: Some(MessageContent {

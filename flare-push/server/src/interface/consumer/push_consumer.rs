@@ -192,15 +192,15 @@ mod tests {
             target_device_ids: Vec::new(),
             payload_kind: PushPayloadKind::Ack as i32,
             options: None,
-            payload: Some(
-                flare_im_core_protocol::push_envelope::Payload::Ack(AckPayload {
+            payload: Some(flare_im_core_protocol::push_envelope::Payload::Ack(
+                AckPayload {
                     message_id: "msg-123".to_string(),
                     conversation_id: "conv-123".to_string(),
                     seq: 100,
                     ack_type: "received".to_string(),
                     ack_at: 1234567890,
-                }),
-            ),
+                },
+            )),
             headers: std::collections::HashMap::new(),
         };
 

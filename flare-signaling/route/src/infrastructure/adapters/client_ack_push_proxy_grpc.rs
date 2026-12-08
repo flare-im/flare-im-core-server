@@ -209,9 +209,7 @@ mod tests {
         assert_eq!(event.r#type, EventType::EventReadReceipt as i32);
         assert_eq!(event.request_id.as_deref(), Some("req-read-1"));
 
-        let Some(flare_im_core_protocol::common::event::Payload::Read(read)) =
-            event.payload
-        else {
+        let Some(flare_im_core_protocol::common::event::Payload::Read(read)) = event.payload else {
             panic!("expected read receipt payload");
         };
         assert_eq!(read.conversation_id, "c1");

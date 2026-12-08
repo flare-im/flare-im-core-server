@@ -180,13 +180,12 @@ impl RedisWalRepository {
         })?;
 
         let message =
-            flare_im_core_protocol::common::Message::decode(&payload_bytes[..])
-                .map_err(|e| {
-                    flare_im_server_runtime::error::FlareError::system(format!(
-                        "Failed to decode Message from WAL: {}",
-                        e
-                    ))
-                })?;
+            flare_im_core_protocol::common::Message::decode(&payload_bytes[..]).map_err(|e| {
+                flare_im_server_runtime::error::FlareError::system(format!(
+                    "Failed to decode Message from WAL: {}",
+                    e
+                ))
+            })?;
         tracing::trace!(
             message_id = %message_id,
             sender_id = %message.sender_id,

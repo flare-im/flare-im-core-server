@@ -109,14 +109,12 @@ mod tests {
     fn authoritative_edit_and_reaction_versions_survive_message_boundaries() {
         let wire = flare_im_core_protocol::common::Message {
             last_edit_seq: 42,
-            reaction_states: vec![
-                flare_im_core_protocol::common::MessageReactionState {
-                    user_id: "u".into(),
-                    emoji: "👍".into(),
-                    event_seq: 20,
-                    active: false,
-                },
-            ],
+            reaction_states: vec![flare_im_core_protocol::common::MessageReactionState {
+                user_id: "u".into(),
+                emoji: "👍".into(),
+                event_seq: 20,
+                active: false,
+            }],
             ..Default::default()
         };
         let domain = message_from_proto(&wire);

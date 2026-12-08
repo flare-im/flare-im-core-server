@@ -75,9 +75,7 @@ impl MessageTemporaryService {
         let mut user_ids = Vec::new();
 
         if let Ok(flare_im_core_protocol::common::ConversationType::Single) =
-            flare_im_core_protocol::common::ConversationType::try_from(
-                message.conversation_type,
-            )
+            flare_im_core_protocol::common::ConversationType::try_from(message.conversation_type)
             && !message.channel_id.is_empty()
         {
             user_ids.push(message.channel_id.clone());

@@ -248,31 +248,29 @@ impl PushEnvelopeBuilder {
 
         // 构建 payload oneof
         let payload = match self.payload_kind {
-            PushPayloadKind::Ack => Some(
-                flare_im_core_protocol::push_envelope::Payload::Ack(
-                    self.ack.ok_or(E::MissingPayload("Ack"))?,
-                ),
-            ),
+            PushPayloadKind::Ack => Some(flare_im_core_protocol::push_envelope::Payload::Ack(
+                self.ack.ok_or(E::MissingPayload("Ack"))?,
+            )),
             PushPayloadKind::Notification => Some(
                 flare_im_core_protocol::push_envelope::Payload::Notification(
                     self.notification.ok_or(E::MissingPayload("Notification"))?,
                 ),
             ),
-            PushPayloadKind::Custom => Some(
-                flare_im_core_protocol::push_envelope::Payload::Custom(
+            PushPayloadKind::Custom => {
+                Some(flare_im_core_protocol::push_envelope::Payload::Custom(
                     self.custom.ok_or(E::MissingPayload("Custom"))?,
-                ),
-            ),
-            PushPayloadKind::System => Some(
-                flare_im_core_protocol::push_envelope::Payload::System(
+                ))
+            }
+            PushPayloadKind::System => {
+                Some(flare_im_core_protocol::push_envelope::Payload::System(
                     self.system.ok_or(E::MissingPayload("System"))?,
-                ),
-            ),
-            PushPayloadKind::Capability => Some(
-                flare_im_core_protocol::push_envelope::Payload::Capability(
+                ))
+            }
+            PushPayloadKind::Capability => {
+                Some(flare_im_core_protocol::push_envelope::Payload::Capability(
                     self.capability.ok_or(E::MissingPayload("Capability"))?,
-                ),
-            ),
+                ))
+            }
             PushPayloadKind::Unspecified => return Err(E::UnspecifiedKind),
         };
 

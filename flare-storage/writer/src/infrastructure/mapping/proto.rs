@@ -63,8 +63,7 @@ fn event_payload_to_proto(
         }),
         EventPayload::Edit(e) => P::Edit(common::MessageEditEvent {
             server_msg_id: e.server_msg_id.clone(),
-            new_content: flare_im_core_protocol::decode_message_content(&e.new_content)
-                .ok(),
+            new_content: flare_im_core_protocol::decode_message_content(&e.new_content).ok(),
             reason: e.reason.clone(),
             show_edited_mark: e.show_edited_mark,
         }),

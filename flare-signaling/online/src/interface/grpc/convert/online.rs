@@ -2,14 +2,14 @@
 
 use std::collections::HashMap;
 
+use flare_im_core_protocol::common::{
+    DeviceAppState as ProtoDeviceAppState, DeviceAttention as ProtoDeviceAttention,
+};
 use flare_im_core_protocol_grpc::signaling::online::{
     DeviceConflictStrategy as ProtoStrategy, DeviceInfo, GetOnlineStatusRequest,
     GetOnlineStatusResponse, HeartbeatRequest, KickAppRequest, KickAppResponse, KickDeviceRequest,
     LoginRequest, LoginResponse, LogoutRequest, OnlineStatus, ReportDeviceStateRequest,
     UserPresence as ProtoUserPresence, UserPresenceEvent,
-};
-use flare_im_core_protocol::common::{
-    DeviceAppState as ProtoDeviceAppState, DeviceAttention as ProtoDeviceAttention,
 };
 
 use crate::application::commands::{

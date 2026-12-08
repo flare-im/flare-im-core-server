@@ -1082,8 +1082,7 @@ fn snapshot_summary_single_chat_channel_uses_bootstrap_peer_hint() {
     let message = Message {
         server_id: "m1".to_string(),
         conversation_seq: 10,
-        conversation_type: flare_im_core_protocol::common::ConversationType::Single
-            as i32,
+        conversation_type: flare_im_core_protocol::common::ConversationType::Single as i32,
         channel_id: "22".to_string(),
         ..Default::default()
     };
@@ -1095,8 +1094,7 @@ fn snapshot_summary_single_chat_channel_uses_bootstrap_peer_hint() {
     };
     let hint = ConversationSyncRoutingHint {
         channel_id: "flare1".to_string(),
-        conversation_type: flare_im_core_protocol::common::ConversationType::Single
-            as i32,
+        conversation_type: flare_im_core_protocol::common::ConversationType::Single as i32,
         ..Default::default()
     };
 
@@ -1130,8 +1128,7 @@ fn snapshot_summary_emits_canonical_conversation_type_name() {
     let message = Message {
         server_id: "m1".to_string(),
         conversation_seq: 10,
-        conversation_type: flare_im_core_protocol::common::ConversationType::Single
-            as i32,
+        conversation_type: flare_im_core_protocol::common::ConversationType::Single as i32,
         ..Default::default()
     };
     let item = SnapshotConversationRow {

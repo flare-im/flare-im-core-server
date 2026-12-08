@@ -36,8 +36,7 @@ fn missing_and_unsupported_payloads_are_invalid_parameters() {
 fn replay_preset_maps_known_values_and_rejects_unknown_ones() {
     let request = SyncRequest::try_from(sync(Some(Payload::QueryEvents(QueryEventsSync {
         conversation_id: "c1".to_string(),
-        replay_preset: flare_im_core_protocol::common::EventReplayPreset::AllPersisted
-            as i32,
+        replay_preset: flare_im_core_protocol::common::EventReplayPreset::AllPersisted as i32,
         ..Default::default()
     }))))
     .unwrap();

@@ -6,9 +6,7 @@ use ed25519_dalek::{
     SigningKey,
     pkcs8::{EncodePrivateKey, EncodePublicKey},
 };
-use flare_im_core_protocol::common::{
-    MessageContent, SystemContent, message_content::Content,
-};
+use flare_im_core_protocol::common::{MessageContent, SystemContent, message_content::Content};
 use flare_im_core_service_kit::audit_effects::write_proof::{HEADER, ProofSigner, ProofVerifier};
 use flare_im_core_service_kit::platform_send::{PLATFORM_API_KID, SYSTEM_MESSAGE_SCOPE};
 use flare_im_server_runtime::context::Context;

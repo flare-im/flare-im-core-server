@@ -457,37 +457,31 @@ mod tests {
         };
         let receipt = event(
             EventType::EventReadReceipt,
-            Payload::Read(
-                flare_im_core_protocol::common::ReadReceiptEvent {
-                    read_seq: 3,
-                    ..Default::default()
-                },
-            ),
+            Payload::Read(flare_im_core_protocol::common::ReadReceiptEvent {
+                read_seq: 3,
+                ..Default::default()
+            }),
         );
         let writes = [
             event(
                 EventType::EventMessageEdit,
-                Payload::Edit(
-                    flare_im_core_protocol::common::MessageEditEvent {
-                        server_msg_id: "m1".into(),
-                        new_content: Some(MessageContent {
-                            content: Some(Content::Text(TextContent {
-                                text: "abuse".into(),
-                                mentions: vec![],
-                            })),
-                        }),
-                        ..Default::default()
-                    },
-                ),
+                Payload::Edit(flare_im_core_protocol::common::MessageEditEvent {
+                    server_msg_id: "m1".into(),
+                    new_content: Some(MessageContent {
+                        content: Some(Content::Text(TextContent {
+                            text: "abuse".into(),
+                            mentions: vec![],
+                        })),
+                    }),
+                    ..Default::default()
+                }),
             ),
             event(
                 EventType::EventMessageRecall,
-                Payload::Recall(
-                    flare_im_core_protocol::common::MessageRecallEvent {
-                        server_msg_id: "m1".into(),
-                        ..Default::default()
-                    },
-                ),
+                Payload::Recall(flare_im_core_protocol::common::MessageRecallEvent {
+                    server_msg_id: "m1".into(),
+                    ..Default::default()
+                }),
             ),
             event(
                 EventType::EventPin,

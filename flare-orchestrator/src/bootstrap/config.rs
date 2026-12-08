@@ -8,13 +8,13 @@ use flare_im_core_contracts::constants::topics::{
     TOPIC_MESSAGE_MAIN_DLQ, TOPIC_MESSAGE_MAIN_RETRY_5S,
 };
 use flare_im_core_service_kit::config::{CoreProduct, ServiceMetrics, problem};
-use flare_im_server_runtime::mq::kafka::{KafkaConsumerConfig, KafkaProducerConfig};
-use flare_im_server_runtime::mq::nats::{
-    NatsConsumerConfig, NatsProducerConfig, NatsStreamSpec, default_stream_specs,
-};
 use flare_im_server_runtime::config::{
     ConfigError, ConfigTree, Problems, Redis, Registry, ResourceRef, Secret, ServiceSection,
     Validate, ValidateContext, collect,
+};
+use flare_im_server_runtime::mq::kafka::{KafkaConsumerConfig, KafkaProducerConfig};
+use flare_im_server_runtime::mq::nats::{
+    NatsConsumerConfig, NatsProducerConfig, NatsStreamSpec, default_stream_specs,
 };
 use serde::Deserialize;
 

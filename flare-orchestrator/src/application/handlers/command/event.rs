@@ -796,18 +796,22 @@ mod read_ack_admission_tests {
             conversation_id: SINGLE_CHAT.to_string(),
             r#type: EventType::EventMessageEdit as i32,
             event_id: uuid::Uuid::new_v4().to_string(),
-            payload: Some(Payload::Edit(flare_im_core_protocol::common::MessageEditEvent {
-                server_msg_id: "m-reader".into(),
-                new_content: Some(flare_im_core_protocol::common::MessageContent {
-                    content: Some(flare_im_core_protocol::common::message_content::Content::Text(
-                        flare_im_core_protocol::common::TextContent {
-                            text: "forged".into(),
-                            mentions: vec![],
-                        },
-                    )),
-                }),
-                ..Default::default()
-            })),
+            payload: Some(Payload::Edit(
+                flare_im_core_protocol::common::MessageEditEvent {
+                    server_msg_id: "m-reader".into(),
+                    new_content: Some(flare_im_core_protocol::common::MessageContent {
+                        content: Some(
+                            flare_im_core_protocol::common::message_content::Content::Text(
+                                flare_im_core_protocol::common::TextContent {
+                                    text: "forged".into(),
+                                    mentions: vec![],
+                                },
+                            ),
+                        ),
+                    }),
+                    ..Default::default()
+                },
+            )),
             ..Default::default()
         };
         for forged in [recall(), edit] {
@@ -870,12 +874,10 @@ mod read_ack_admission_tests {
         let pin = Event {
             r#type: EventType::EventPin as i32,
             event_id: uuid::Uuid::new_v4().to_string(),
-            payload: Some(Payload::Pin(
-                flare_im_core_protocol::common::PinEvent {
-                    server_msg_id: "m-here".into(),
-                    ..Default::default()
-                },
-            )),
+            payload: Some(Payload::Pin(flare_im_core_protocol::common::PinEvent {
+                server_msg_id: "m-here".into(),
+                ..Default::default()
+            })),
             ..reaction.clone()
         };
         for forged in [reaction.clone(), pin, read_ack_event("", 3420)] {

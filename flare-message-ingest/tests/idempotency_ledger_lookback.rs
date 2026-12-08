@@ -395,8 +395,7 @@ fn now_ms() -> i64 {
 fn text(client_msg_id: &str, created_at: i64) -> SendMessageCommand {
     let message = Message {
         conversation_id: GROUP.to_string(),
-        conversation_type: flare_im_core_protocol::common::ConversationType::Group
-            as i32,
+        conversation_type: flare_im_core_protocol::common::ConversationType::Group as i32,
         sender_id: SENDER.to_string(),
         client_msg_id: client_msg_id.to_string(),
         source: MessageSource::User as i32,

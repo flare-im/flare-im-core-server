@@ -13,9 +13,7 @@ use std::sync::Arc;
 
 use flare_im_core_contracts::Ctx;
 use flare_im_core_message_pipeline::{MqPushRepository, PushRepository};
-use flare_im_core_protocol::common::{
-    DeleteType as ProtoDeleteType, MarkType, ReactionAction,
-};
+use flare_im_core_protocol::common::{DeleteType as ProtoDeleteType, MarkType, ReactionAction};
 use flare_im_core_seq::SequenceAllocator;
 use tracing::instrument;
 

@@ -414,8 +414,7 @@ fn card_post_ctx(card: &Message) -> Ctx {
 fn text(client_msg_id: &str) -> Message {
     Message {
         conversation_id: GROUP.to_string(),
-        conversation_type: flare_im_core_protocol::common::ConversationType::Group
-            as i32,
+        conversation_type: flare_im_core_protocol::common::ConversationType::Group as i32,
         sender_id: "alice".to_string(),
         client_msg_id: client_msg_id.to_string(),
         source: MessageSource::User as i32,
@@ -434,8 +433,7 @@ fn text(client_msg_id: &str) -> Message {
 fn platform_card(client_msg_id: &str, payload: &[u8]) -> Message {
     Message {
         conversation_id: GROUP.to_string(),
-        conversation_type: flare_im_core_protocol::common::ConversationType::Group
-            as i32,
+        conversation_type: flare_im_core_protocol::common::ConversationType::Group as i32,
         channel_id: GROUP.to_string(),
         sender_id: "alice".to_string(),
         client_msg_id: client_msg_id.to_string(),

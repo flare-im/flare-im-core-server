@@ -146,9 +146,7 @@ impl StorageReaderClient {
         Ok(StorageReaderServiceClient::new(self.channel().await?))
     }
 
-    fn last_timestamp(
-        messages: &[flare_im_core_protocol::common::Message],
-    ) -> Option<i64> {
+    fn last_timestamp(messages: &[flare_im_core_protocol::common::Message]) -> Option<i64> {
         messages
             .last()
             .map(|msg| msg.created_at)

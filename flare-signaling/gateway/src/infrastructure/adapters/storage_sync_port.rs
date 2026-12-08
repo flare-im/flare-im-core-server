@@ -127,12 +127,10 @@ mod tests {
         let user = SyncRes {
             payload: Some(SyncResPayload::UserNotificationSettings(
                 flare_im_core_protocol::common::UserNotificationSettingsSyncRes {
-                    settings: Some(
-                        flare_im_core_protocol::common::UserNotificationSettings {
-                            settings_version: 6,
-                            ..Default::default()
-                        },
-                    ),
+                    settings: Some(flare_im_core_protocol::common::UserNotificationSettings {
+                        settings_version: 6,
+                        ..Default::default()
+                    }),
                 },
             )),
         };
@@ -143,13 +141,11 @@ mod tests {
         let conversation = SyncRes {
             payload: Some(SyncResPayload::ConversationUserSettings(
                 flare_im_core_protocol::common::ConversationUserSettingsSyncRes {
-                    settings: Some(
-                        flare_im_core_protocol::common::ConversationUserSettings {
-                            settings_version: 9,
-                            notify_all: true,
-                            ..Default::default()
-                        },
-                    ),
+                    settings: Some(flare_im_core_protocol::common::ConversationUserSettings {
+                        settings_version: 9,
+                        notify_all: true,
+                        ..Default::default()
+                    }),
                 },
             )),
         };
@@ -162,9 +158,7 @@ mod tests {
         );
         let without_settings = SyncRes {
             payload: Some(SyncResPayload::UserNotificationSettings(
-                flare_im_core_protocol::common::UserNotificationSettingsSyncRes {
-                    settings: None,
-                },
+                flare_im_core_protocol::common::UserNotificationSettingsSyncRes { settings: None },
             )),
         };
         assert_eq!(settings_written(&without_settings), None);

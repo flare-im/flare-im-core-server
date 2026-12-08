@@ -9,13 +9,13 @@ use flare_im_core_contracts::constants::topics::{
 };
 use flare_im_core_service_kit::config::{self as kit, CoreProduct, ServiceMetrics};
 use flare_im_core_service_kit::redis_connection::RedisConnectionLimits;
-use flare_im_server_runtime::mq::kafka::{KafkaConsumerConfig, KafkaProducerConfig};
-use flare_im_server_runtime::mq::nats::{
-    NatsConsumerConfig, NatsProducerConfig, NatsStreamSpec, default_stream_specs,
-};
 use flare_im_server_runtime::config::{
     ConfigError, ConfigTree, Nats, Postgres, Problems, Redis, ResourceRef, Secret, ServiceSection,
     Validate, ValidateContext, collect,
+};
+use flare_im_server_runtime::mq::kafka::{KafkaConsumerConfig, KafkaProducerConfig};
+use flare_im_server_runtime::mq::nats::{
+    NatsConsumerConfig, NatsProducerConfig, NatsStreamSpec, default_stream_specs,
 };
 use serde::Deserialize;
 use std::collections::HashMap;

@@ -58,9 +58,7 @@ use std::sync::Arc;
 use flare_im_core_contracts::Ctx;
 use flare_im_core_protocol::common::event::Payload;
 use flare_im_core_protocol::common::message_content::Content;
-use flare_im_core_protocol::common::{
-    Event, EventType, Message, MessageContent, MessageStatus,
-};
+use flare_im_core_protocol::common::{Event, EventType, Message, MessageContent, MessageStatus};
 use flare_im_core_service_kit::plugin_platform;
 use flare_im_core_service_kit::trusted_integration::TrustedIntegrationPrincipals;
 use flare_im_server_runtime::VerifiedContext;
@@ -580,15 +578,14 @@ impl MessageOperationPolicy {
         operator: &Operator,
         delete: &mut flare_im_core_protocol::common::MessageDeleteEvent,
     ) -> Result<()> {
-        let hard = delete.delete_type
-            == Some(flare_im_core_protocol::common::DeleteType::Hard as i32);
-        let global =
-            match delete.scope {
-                Some(scope) => scope
-                    == flare_im_core_protocol::common::DeleteScope::ConversationGlobal
-                        as i32,
-                None => hard,
-            };
+        let hard =
+            delete.delete_type == Some(flare_im_core_protocol::common::DeleteType::Hard as i32);
+        let global = match delete.scope {
+            Some(scope) => {
+                scope == flare_im_core_protocol::common::DeleteScope::ConversationGlobal as i32
+            }
+            None => hard,
+        };
         if hard && !matches!(operator, Operator::Trusted(_)) {
             return Err(denied(
                 reason::FORBIDDEN,

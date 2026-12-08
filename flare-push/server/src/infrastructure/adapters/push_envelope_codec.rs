@@ -3,12 +3,12 @@
 use std::collections::HashMap;
 
 use flare_im_core_contracts::domain::push_task::PushTaskPayloadKind;
-use flare_im_core_protocol_grpc::access_gateway;
 use flare_im_core_protocol::common::{
     Ack, AckPayload, CustomData, CustomPayload, NotificationKind, NotificationMessage,
     NotificationPayload, NotificationPriority, PushAck, PushOptions, SystemPayload, ack,
     notification_message, push_envelope,
 };
+use flare_im_core_protocol_grpc::access_gateway;
 use prost::Message as _;
 
 use crate::domain::aggregate::{PushEnvelope, PushEnvelopeContent, PushTargetType};

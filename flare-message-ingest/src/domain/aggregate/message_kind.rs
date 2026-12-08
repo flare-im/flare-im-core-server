@@ -39,56 +39,52 @@ fn content_type_label(message: &StorageMessage) -> Option<String> {
             Some(flare_im_core_protocol::common::message_content::Content::File(_)) => {
                 Some("file".to_string())
             }
-            Some(
-                flare_im_core_protocol::common::message_content::Content::Location(_),
-            ) => Some("location".to_string()),
+            Some(flare_im_core_protocol::common::message_content::Content::Location(_)) => {
+                Some("location".to_string())
+            }
             Some(flare_im_core_protocol::common::message_content::Content::Card(_)) => {
                 Some("card".to_string())
             }
-            Some(
-                flare_im_core_protocol::common::message_content::Content::Notification(
-                    _,
-                ),
-            ) => Some("notification".to_string()),
-            Some(flare_im_core_protocol::common::message_content::Content::Custom(
-                custom,
-            )) => {
+            Some(flare_im_core_protocol::common::message_content::Content::Notification(_)) => {
+                Some("notification".to_string())
+            }
+            Some(flare_im_core_protocol::common::message_content::Content::Custom(custom)) => {
                 if custom.r#type.is_empty() {
                     Some("custom".to_string())
                 } else {
                     Some(custom.r#type.clone())
                 }
             }
-            Some(flare_im_core_protocol::common::message_content::Content::Forward(
-                _,
-            )) => Some("forward".to_string()),
-            Some(flare_im_core_protocol::common::message_content::Content::Thread(
-                _,
-            )) => Some("thread".to_string()),
-            Some(
-                flare_im_core_protocol::common::message_content::Content::LinkCard(_),
-            ) => Some("link_card".to_string()),
-            Some(flare_im_core_protocol::common::message_content::Content::AppCard(
-                _,
-            )) => Some("app_card".to_string()),
-            Some(
-                flare_im_core_protocol::common::message_content::Content::RichText(_),
-            ) => Some("rich_text".to_string()),
-            Some(
-                flare_im_core_protocol::common::message_content::Content::ImageGroup(_),
-            ) => Some("image_group".to_string()),
-            Some(flare_im_core_protocol::common::message_content::Content::Sticker(
-                _,
-            )) => Some("sticker".to_string()),
+            Some(flare_im_core_protocol::common::message_content::Content::Forward(_)) => {
+                Some("forward".to_string())
+            }
+            Some(flare_im_core_protocol::common::message_content::Content::Thread(_)) => {
+                Some("thread".to_string())
+            }
+            Some(flare_im_core_protocol::common::message_content::Content::LinkCard(_)) => {
+                Some("link_card".to_string())
+            }
+            Some(flare_im_core_protocol::common::message_content::Content::AppCard(_)) => {
+                Some("app_card".to_string())
+            }
+            Some(flare_im_core_protocol::common::message_content::Content::RichText(_)) => {
+                Some("rich_text".to_string())
+            }
+            Some(flare_im_core_protocol::common::message_content::Content::ImageGroup(_)) => {
+                Some("image_group".to_string())
+            }
+            Some(flare_im_core_protocol::common::message_content::Content::Sticker(_)) => {
+                Some("sticker".to_string())
+            }
             Some(flare_im_core_protocol::common::message_content::Content::Emoji(_)) => {
                 Some("emoji".to_string())
             }
             Some(flare_im_core_protocol::common::message_content::Content::Quote(_)) => {
                 Some("quote".to_string())
             }
-            Some(
-                flare_im_core_protocol::common::message_content::Content::Placeholder(_),
-            ) => Some("placeholder".to_string()),
+            Some(flare_im_core_protocol::common::message_content::Content::Placeholder(_)) => {
+                Some("placeholder".to_string())
+            }
             None => None,
             _ => Some("custom".to_string()),
         }
@@ -262,12 +258,10 @@ mod tests {
         );
         let msg_content = MessageContent {
             content: Some(
-                flare_im_core_protocol::common::message_content::Content::Text(
-                    TextContent {
-                        text: "test".to_string(),
-                        mentions: vec![],
-                    },
-                ),
+                flare_im_core_protocol::common::message_content::Content::Text(TextContent {
+                    text: "test".to_string(),
+                    mentions: vec![],
+                }),
             ),
         };
         msg.content = Some(msg_content);

@@ -30,9 +30,7 @@ use flare_im_core_protocol_grpc::access_gateway::{
 // 文案模板与引擎共用一份，见 flare-im-notify-rules 的 text 模块。
 use flare_im_core_protocol::common::event::Payload as EventPayload;
 use flare_im_core_protocol::common::message_content::Content;
-use flare_im_core_protocol::common::{
-    ContentVisibility, ConversationType, MessageSource,
-};
+use flare_im_core_protocol::common::{ContentVisibility, ConversationType, MessageSource};
 use flare_im_notify_rules::text::{
     Lang, Phrase, count_prefix, digest_text, mentions_already, phrase,
 };
@@ -665,10 +663,7 @@ fn shown_content(envelope: &PushTask) -> Shown {
     }
 }
 
-fn message_shown(
-    message: &flare_im_core_protocol::common::Message,
-    envelope: &PushTask,
-) -> Shown {
+fn message_shown(message: &flare_im_core_protocol::common::Message, envelope: &PushTask) -> Shown {
     let content = message.content.as_ref().and_then(|c| c.content.as_ref());
     let kind = match content {
         Some(Content::Notification(_)) => CopyKind::Notice,

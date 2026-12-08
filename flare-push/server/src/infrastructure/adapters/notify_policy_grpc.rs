@@ -180,9 +180,7 @@ impl ConversationNotifyPolicy {
     }
 }
 
-fn preference_of(
-    p: &flare_im_core_protocol::common::ConversationParticipant,
-) -> NotifyPreference {
+fn preference_of(p: &flare_im_core_protocol::common::ConversationParticipant) -> NotifyPreference {
     NotifyPreference {
         muted: p.muted,
         mention_only: p.mention_only,

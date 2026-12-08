@@ -8,11 +8,11 @@ use flare_im_core_contracts::constants::topics::{TOPIC_CONVERSATION_ENSURE, TOPI
 use flare_im_core_service_kit::config::{
     self as kit, CoreProduct, PostgresInstanceConfig, ServiceMetrics,
 };
-use flare_im_server_runtime::mq::nats::{NatsStreamSpec, default_stream_specs};
 use flare_im_server_runtime::config::{
     ConfigError, ConfigTree, Postgres, Problems, Redis, Registry, ResourceRef, Secret,
     ServiceSection, Validate, ValidateContext, collect,
 };
+use flare_im_server_runtime::mq::nats::{NatsStreamSpec, default_stream_specs};
 use serde::Deserialize;
 use url::Url;
 

@@ -392,9 +392,9 @@ where
         let mut page: Vec<&mut dyn PluginCardCarrier> = events
             .iter_mut()
             .filter_map(|event| match event.payload.as_mut() {
-                Some(flare_im_core_protocol::common::event::Payload::Message(
-                    message,
-                )) => Some(message as &mut dyn PluginCardCarrier),
+                Some(flare_im_core_protocol::common::event::Payload::Message(message)) => {
+                    Some(message as &mut dyn PluginCardCarrier)
+                }
                 _ => None,
             })
             .collect();
@@ -404,9 +404,9 @@ where
             events
                 .iter_mut()
                 .filter_map(|event| match event.payload.as_mut() {
-                    Some(flare_im_core_protocol::common::event::Payload::Message(
-                        message,
-                    )) => Some(group_history::carrier(message)),
+                    Some(flare_im_core_protocol::common::event::Payload::Message(message)) => {
+                        Some(group_history::carrier(message))
+                    }
                     _ => None,
                 }),
         )

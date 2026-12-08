@@ -2,11 +2,11 @@
 //! operations, and application grants in deployment configuration.
 
 use flare_im_core_contracts::{app::normalize_app_id, domain::app::is_valid_app_id};
+use flare_im_server_runtime::config::Secret;
 use flare_im_server_runtime::{
     auth::workload::{VerifiedWorkload, WorkloadGrant, WorkloadIssuer, WorkloadRegistry},
     error::{FlareError, Result},
 };
-use flare_im_server_runtime::config::Secret;
 use serde::Deserialize;
 use tonic::{Request, Status};
 

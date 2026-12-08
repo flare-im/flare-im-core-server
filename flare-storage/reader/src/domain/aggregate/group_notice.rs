@@ -1,9 +1,7 @@
 //! 群通知的历史可见性：时间线上的群成员变动通知带着身份（谁进群、谁被移出、原始受众），
 //! 名单由业务系统管理的群里，未获准看完整名单的读者只看到去掉身份的占位通知。
 
-use flare_im_core_protocol::common::{
-    ConversationType, MessageContent, message_content::Content,
-};
+use flare_im_core_protocol::common::{ConversationType, MessageContent, message_content::Content};
 
 const GROUP_NOTICE_EVENT_ID: &str = "flare.im.event_id";
 const GROUP_NOTICE_EVENT_TYPE: &str = "flare.im.event_type";

@@ -9,11 +9,11 @@ use flare_im_server_runtime::SignedContextVerifier;
 use flare_im_server_runtime::auth::{KeySet, SignedContextClaims, kid};
 use flare_im_server_runtime::context::{Ctx, keys};
 use flare_im_server_runtime::error::{ErrorBuilder, ErrorCode, Result};
+pub use flare_im_server_runtime::gateway::context::RpcContextLayer;
 use flare_im_server_runtime::grpc::middleware::signed_context::verify_signed_context_metadata;
 use flare_im_server_runtime::{
     require_staff_permission, require_staff_permission_any, staff_claims,
 };
-pub use flare_im_server_runtime::gateway::context::RpcContextLayer;
 use std::sync::Arc;
 use tonic::metadata::MetadataMap;
 use tonic::{Request, Status};

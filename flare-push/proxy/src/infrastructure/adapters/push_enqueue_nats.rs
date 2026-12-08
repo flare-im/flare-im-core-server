@@ -8,13 +8,13 @@ use std::time::{SystemTime, UNIX_EPOCH};
 use flare_im_core_contracts::Ctx;
 use flare_im_core_contracts::constants::topics::TOPIC_PUSH_HANDOFF;
 use flare_im_core_contracts::event::mq_envelope_for_main_queue_message_with_headers;
-use flare_im_core_protocol_grpc::push::{
-    PushCapabilityRequest, PushCustomRequest, PushMessageRequest, PushNotificationRequest,
-    PushOptions as GrpcPushOptions,
-};
 use flare_im_core_protocol::common::{
     CustomPayload, NotificationPayload, PushEnvelope, PushOptions, PushPayloadKind, PushTargetType,
     push_envelope,
+};
+use flare_im_core_protocol_grpc::push::{
+    PushCapabilityRequest, PushCustomRequest, PushMessageRequest, PushNotificationRequest,
+    PushOptions as GrpcPushOptions,
 };
 use flare_im_server_runtime::context::keys;
 use flare_im_server_runtime::error::{ErrorBuilder, ErrorCode, Result};
@@ -472,10 +472,10 @@ mod tests {
     use super::*;
     use flare_im_core_contracts::domain::device_handoff::DeviceHandoffCause;
     use flare_im_core_contracts::domain::device_handoff::DeviceHandoffItem;
-    use flare_im_core_protocol_grpc::push::{Notification, PushOptions as GrpcPushOptions};
     use flare_im_core_protocol::common::{
         CustomData, Message, MqEnvelope, MqPayloadKind, mq_envelope,
     };
+    use flare_im_core_protocol_grpc::push::{Notification, PushOptions as GrpcPushOptions};
     use flare_im_server_runtime::Context;
 
     #[test]

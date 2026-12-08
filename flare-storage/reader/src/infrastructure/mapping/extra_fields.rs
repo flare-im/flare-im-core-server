@@ -76,13 +76,11 @@ pub fn parse_read_by_from_jsonb(
                     ) {
                         let read_at = timestamp_json_to_millis(read_at_opt).unwrap_or_default();
                         let burned_at = timestamp_json_to_millis(burned_at_opt);
-                        result.push(
-                            flare_im_core_protocol::common::MessageReadRecord {
-                                user_id: user_id.to_string(),
-                                read_at,
-                                retention_expired_at: burned_at,
-                            },
-                        );
+                        result.push(flare_im_core_protocol::common::MessageReadRecord {
+                            user_id: user_id.to_string(),
+                            read_at,
+                            retention_expired_at: burned_at,
+                        });
                     }
                 }
                 result

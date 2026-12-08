@@ -31,13 +31,13 @@ use flare_im_core_contracts::service_names::SIGNALING_ONLINE;
 use flare_im_core_service_kit::config::{CoreProduct, ServiceMetrics};
 use flare_im_core_service_kit::discovery::RegistryView;
 use flare_im_core_service_kit::push_trace::PushTraceConfig;
-use flare_im_server_runtime::mq::kafka::{KafkaConsumerConfig, KafkaProducerConfig};
-use flare_im_server_runtime::mq::nats::{
-    NatsConsumerConfig, NatsProducerConfig, NatsStreamSpec, default_stream_specs,
-};
 use flare_im_server_runtime::config::{
     ConfigError, ConfigTree, Problems, Redis, ResourceRef, Secret, ServiceSection, Validate,
     ValidateContext, collect,
+};
+use flare_im_server_runtime::mq::kafka::{KafkaConsumerConfig, KafkaProducerConfig};
+use flare_im_server_runtime::mq::nats::{
+    NatsConsumerConfig, NatsProducerConfig, NatsStreamSpec, default_stream_specs,
 };
 
 /// `services.push_server`。后台服务，不监听 gRPC。

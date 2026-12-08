@@ -197,9 +197,9 @@ mod tests {
     impl BurnEventSink for FakeSink {
         async fn publish_burn_event(&self, _ctx: &Ctx, event: Event) -> Result<()> {
             let message_id = match event.payload.as_ref() {
-                Some(
-                    flare_im_core_protocol::common::event::Payload::RetentionExpired(b),
-                ) => b.server_msg_id.clone(),
+                Some(flare_im_core_protocol::common::event::Payload::RetentionExpired(b)) => {
+                    b.server_msg_id.clone()
+                }
                 _ => String::new(),
             };
             if message_id == "fail" {
@@ -264,9 +264,9 @@ mod tests {
     impl BurnEventSink for AppSink {
         async fn publish_burn_event(&self, ctx: &Ctx, event: Event) -> Result<()> {
             let message_id = match event.payload.as_ref() {
-                Some(
-                    flare_im_core_protocol::common::event::Payload::RetentionExpired(b),
-                ) => b.server_msg_id.clone(),
+                Some(flare_im_core_protocol::common::event::Payload::RetentionExpired(b)) => {
+                    b.server_msg_id.clone()
+                }
                 _ => String::new(),
             };
             self.seen.lock().unwrap().push((

@@ -15,12 +15,12 @@ use flare_im_core_service_kit::config::{
     self as kit_config, ConfigError, ConfigTree, CoreProduct, PostgresInstanceConfig,
     ServiceMetrics, ServiceSection, Validate,
 };
+use flare_im_server_runtime::config::{
+    Nats, Postgres, Problems, Redis, Registry, ResourceRef, Secret, ValidateContext, collect,
+};
 use flare_im_server_runtime::mq::kafka::{KafkaConsumerConfig, KafkaProducerConfig};
 use flare_im_server_runtime::mq::nats::{
     NatsConsumerConfig, NatsProducerConfig, NatsStreamSpec, default_stream_specs,
-};
-use flare_im_server_runtime::config::{
-    Nats, Postgres, Problems, Redis, Registry, ResourceRef, Secret, ValidateContext, collect,
 };
 use serde::Deserialize;
 

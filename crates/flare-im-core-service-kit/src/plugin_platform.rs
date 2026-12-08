@@ -405,9 +405,7 @@ mod tests {
     /// cards nested in a forward, thread or quote are not top-level cards.
     #[test]
     fn custom_and_variant_plugin_cards_are_claimed_cards() {
-        use flare_im_core_protocol::common::{
-            CustomContent, QuoteContent, ThreadContent,
-        };
+        use flare_im_core_protocol::common::{CustomContent, QuoteContent, ThreadContent};
         let custom = |kind: &str| MessageContent {
             content: Some(Content::Custom(CustomContent {
                 r#type: kind.into(),

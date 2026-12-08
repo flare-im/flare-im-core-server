@@ -166,12 +166,8 @@ pub fn build_event_ack_operation_frame(message_id: &str, event_id: &str) -> Core
 pub fn build_data_error_frame(message_id: String, _kind: &str, err: &TransportError) -> Frame {
     let code = match err {
         TransportError::Localized { code, .. } => proto_data_error_code(*code),
-        TransportError::System(_) => {
-            flare_im_core_protocol::common::ErrorCode::Internal as i32
-        }
-        TransportError::Io(_) => {
-            flare_im_core_protocol::common::ErrorCode::Unavailable as i32
-        }
+        TransportError::System(_) => flare_im_core_protocol::common::ErrorCode::Internal as i32,
+        TransportError::Io(_) => flare_im_core_protocol::common::ErrorCode::Unavailable as i32,
     };
     let inner = CustomData {
         r#type: "error".to_string(),

@@ -154,9 +154,7 @@ fn collect_mentions(
 }
 
 /// 一条消息提到了谁。没有内容的消息按解析不出处理。
-fn mentions_of_message(
-    message: &flare_im_core_protocol::common::Message,
-) -> MentionTargets {
+fn mentions_of_message(message: &flare_im_core_protocol::common::Message) -> MentionTargets {
     let Some(content) = message.content.as_ref() else {
         return MentionTargets::unknown();
     };

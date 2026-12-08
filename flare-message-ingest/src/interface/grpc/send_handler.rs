@@ -7,13 +7,13 @@ use crate::application::commands::SendMessageOutcome;
 use crate::application::handlers::command::MessageIngestHandler;
 use flare_im_core_contracts::app::normalize_app_id;
 use flare_im_core_hooks::is_pre_send_rejection;
+use flare_im_core_protocol::common::{Message, MessageSource, MessageType};
 use flare_im_core_protocol_grpc::message::message_send_service_server::MessageSendService;
 use flare_im_core_protocol_grpc::message::{
     BatchSendMessageRequest, BatchSendMessageResponse, FailedMessage, SendAckRequest,
     SendAckResponse, SendCustomDataRequest, SendCustomDataResponse, SendMessageRequest,
     SendMessageResponse, SendSystemMessageRequest, SendSystemMessageResponse,
 };
-use flare_im_core_protocol::common::{Message, MessageSource, MessageType};
 use flare_im_core_service_kit::metrics::MessageOrchestratorMetrics;
 use flare_im_core_service_kit::plugin_platform;
 use flare_im_core_service_kit::trusted_integration::TrustedIntegrationPrincipals;
@@ -908,8 +908,7 @@ mod tests {
         forged.sender_id = "end-user".into();
         assert!(authorize_message_claims(&caller, &forged, true).is_err());
         if let Some(flare_im_core_protocol::common::MessageContent {
-            content:
-                Some(flare_im_core_protocol::common::message_content::Content::System(s)),
+            content: Some(flare_im_core_protocol::common::message_content::Content::System(s)),
         }) = &mut forged.content
         {
             s.event_kind = "im.group.member_muted".into();
@@ -1017,9 +1016,7 @@ mod tests {
             app_card.client_msg_id = "cm-1".into();
             if let Some(flare_im_core_protocol::common::MessageContent {
                 content:
-                    Some(flare_im_core_protocol::common::message_content::Content::AppCard(
-                        card,
-                    )),
+                    Some(flare_im_core_protocol::common::message_content::Content::AppCard(card)),
             }) = app_card.content.as_mut()
             {
                 card.card_type = kind.into();

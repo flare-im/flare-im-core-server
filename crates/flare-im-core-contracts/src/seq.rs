@@ -25,9 +25,7 @@ mod seq_tests;
 /// let seq = extract_seq_from_message(&message);
 /// assert_eq!(seq, Some(100));
 /// ```
-pub fn extract_seq_from_message(
-    message: &flare_im_core_protocol::common::Message,
-) -> Option<i64> {
+pub fn extract_seq_from_message(message: &flare_im_core_protocol::common::Message) -> Option<i64> {
     if message.conversation_seq == 0 {
         None
     } else {
@@ -51,10 +49,7 @@ pub fn extract_seq_from_message(
 ///
 /// assert_eq!(message.conversation_seq, 100);
 /// ```
-pub fn embed_seq_in_message(
-    message: &mut flare_im_core_protocol::common::Message,
-    seq: i64,
-) {
+pub fn embed_seq_in_message(message: &mut flare_im_core_protocol::common::Message, seq: i64) {
     if seq > 0 {
         message.conversation_seq = seq as u64;
     }

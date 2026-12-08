@@ -22,9 +22,7 @@ use flare_im_core_capability_core::plugin::runtime::{
 use flare_im_core_capability_core::plugin::state::SharedState;
 use flare_im_core_contracts::Ctx;
 use flare_im_core_message_pipeline::{ConversationType, PushRepository, RecipientRepository};
-use flare_im_core_protocol::common::{
-    Event, EventType, Message, PluginStateEvent, PushEnvelope,
-};
+use flare_im_core_protocol::common::{Event, EventType, Message, PluginStateEvent, PushEnvelope};
 use flare_im_server_runtime::error::Result;
 use flare_orchestrator::application::handlers::command::EventDomainService;
 use flare_orchestrator::application::handlers::command::EventHandler;
@@ -464,22 +462,20 @@ async fn two_voters_publish_a_third_member_receives_and_offline_sync_converges()
         )
         .await
         .unwrap();
-    let synced: Vec<u64> =
-        events
-            .iter()
-            .map(|event| {
-                let event = event.wire_event().expect("event");
-                assert_eq!(event.r#type, EventType::EventMessagePluginState as i32);
-                let Some(flare_im_core_protocol::common::event::Payload::PluginState(
-                    state,
-                )) = event.payload
-                else {
-                    panic!("plugin state payload decodes");
-                };
-                assert_eq!(state.server_msg_id, CARD);
-                state.version
-            })
-            .collect();
+    let synced: Vec<u64> = events
+        .iter()
+        .map(|event| {
+            let event = event.wire_event().expect("event");
+            assert_eq!(event.r#type, EventType::EventMessagePluginState as i32);
+            let Some(flare_im_core_protocol::common::event::Payload::PluginState(state)) =
+                event.payload
+            else {
+                panic!("plugin state payload decodes");
+            };
+            assert_eq!(state.server_msg_id, CARD);
+            state.version
+        })
+        .collect();
     assert_eq!(
         synced,
         [1, 3, 1],
@@ -878,8 +874,7 @@ fn stored_plugin_state(event: &Event, ctx: &Ctx) -> flare_storage_writer::domain
     use flare_storage_writer::domain::aggregate::{
         Event as StoredEvent, EventPayload, EventType as StoredEventType, PluginStatePayload,
     };
-    let Some(flare_im_core_protocol::common::event::Payload::PluginState(state)) =
-        &event.payload
+    let Some(flare_im_core_protocol::common::event::Payload::PluginState(state)) = &event.payload
     else {
         panic!("only plugin-state events are published here");
     };

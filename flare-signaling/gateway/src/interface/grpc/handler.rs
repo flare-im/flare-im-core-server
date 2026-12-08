@@ -13,6 +13,9 @@ use crate::application::commands::{
 use crate::application::handlers::{ConnectionQueryHandler, PushHandler};
 use crate::domain::aggregate::ConnectionFilter;
 use flare_im_core_contracts::Ctx;
+use flare_im_core_protocol::common::DataPacket;
+use flare_im_core_protocol::common::data_packet::Payload as DataPayload;
+use flare_im_core_protocol::common::realtime_control_packet::Payload as RealtimePayload;
 use flare_im_core_protocol_grpc::access_gateway::access_gateway_service_server::AccessGatewayService;
 use flare_im_core_protocol_grpc::access_gateway::{
     ConnectionInfo as ProtoConnectionInfo, DeliverToConversationRequest, GetUserConnectionsRequest,
@@ -20,9 +23,6 @@ use flare_im_core_protocol_grpc::access_gateway::{
     PushCustomRequest, PushEventRequest, PushMessageRequest, PushNotificationRequest,
     PushNotificationResponse, PushResponse, PushResult, RelayRealtimeControlRequest,
 };
-use flare_im_core_protocol::common::DataPacket;
-use flare_im_core_protocol::common::data_packet::Payload as DataPayload;
-use flare_im_core_protocol::common::realtime_control_packet::Payload as RealtimePayload;
 use flare_im_server_runtime::auth::{SignedActorType, SignedContextClaims, SignedContextVerifier};
 use flare_im_server_runtime::grpc::middleware::signed_context::{
     VerifiedContext, verify_signed_context_metadata,

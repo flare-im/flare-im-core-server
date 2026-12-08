@@ -11,6 +11,10 @@ use axum::body::{Body, to_bytes};
 use axum::http::{Request, StatusCode};
 use ed25519_dalek::SigningKey;
 use ed25519_dalek::pkcs8::{EncodePrivateKey, EncodePublicKey};
+use flare_im_core_protocol::common::{
+    ConversationDetail, ConversationLifecycleState, ConversationParticipant,
+    ConversationVisibility, DevicePriority,
+};
 use flare_im_core_protocol_grpc::capability::capability_admin_service_server::{
     CapabilityAdminService, CapabilityAdminServiceServer,
 };
@@ -32,10 +36,6 @@ use flare_im_core_protocol_grpc::signaling::online::online_admin_service_server:
     OnlineAdminService, OnlineAdminServiceServer,
 };
 use flare_im_core_protocol_grpc::signaling::online::*;
-use flare_im_core_protocol::common::{
-    ConversationDetail, ConversationLifecycleState, ConversationParticipant,
-    ConversationVisibility, DevicePriority,
-};
 use flare_im_core_service_kit::staff_context::{
     VerifiedStaff, require_staff_any, required_internal_context_verifier,
 };

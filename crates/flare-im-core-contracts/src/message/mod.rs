@@ -14,9 +14,7 @@ pub fn burn_after_read_policy(
     expire_after_seconds: Option<i64>,
     expire_at: Option<i64>,
 ) -> flare_im_core_protocol::common::MessageRetentionPolicy {
-    use flare_im_core_protocol::common::{
-        ContentVisibility, RetentionMode, RetentionTrigger,
-    };
+    use flare_im_core_protocol::common::{ContentVisibility, RetentionMode, RetentionTrigger};
     flare_im_core_protocol::common::MessageRetentionPolicy {
         mode: RetentionMode::AfterRead.into(),
         trigger: RetentionTrigger::AfterRead.into(),

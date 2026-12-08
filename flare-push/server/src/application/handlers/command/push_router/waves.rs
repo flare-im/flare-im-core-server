@@ -111,9 +111,7 @@ fn alerting_message(request: &EventPushRequest) -> Option<&Message> {
         .iter()
         .filter(|event| class_alerts(event_alert_class(event)))
         .find_map(|event| match &event.payload {
-            Some(flare_im_core_protocol::common::event::Payload::Message(message)) => {
-                Some(message)
-            }
+            Some(flare_im_core_protocol::common::event::Payload::Message(message)) => Some(message),
             _ => None,
         })
 }

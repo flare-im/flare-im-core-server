@@ -1205,13 +1205,11 @@ mod tests {
                 sender_id: "u-2".into(),
                 sender_name: "小明".into(),
                 conversation_type: ConversationType::Group as i32,
-                offline_push_info: Some(
-                    flare_im_core_protocol::common::OfflinePushInfo {
-                        title: "项目群".into(),
-                        body: "小明: 今天几点开会".into(),
-                        ..Default::default()
-                    },
-                ),
+                offline_push_info: Some(flare_im_core_protocol::common::OfflinePushInfo {
+                    title: "项目群".into(),
+                    body: "小明: 今天几点开会".into(),
+                    ..Default::default()
+                }),
                 ..Default::default()
             }],
             ..Default::default()

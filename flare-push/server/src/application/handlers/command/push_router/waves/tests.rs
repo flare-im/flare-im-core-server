@@ -220,11 +220,9 @@ impl Rig {
                         conversation_id: GROUP.to_string(),
                         conversation_seq: seq,
                         r#type: EventType::EventMessage as i32,
-                        payload: Some(
-                            flare_im_core_protocol::common::event::Payload::Message(
-                                message,
-                            ),
-                        ),
+                        payload: Some(flare_im_core_protocol::common::event::Payload::Message(
+                            message,
+                        )),
                         ..Default::default()
                     }],
                     ..Default::default()

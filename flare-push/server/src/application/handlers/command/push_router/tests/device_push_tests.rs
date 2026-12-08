@@ -406,9 +406,7 @@ fn idempotency_keys_are_stable_hex_digests_of_every_part() {
 /// 被点到名的人按「点名」提示，其他人按普通消息；两者都响铃。
 #[tokio::test]
 async fn a_named_recipient_is_alerted_as_a_mention() {
-    use flare_im_core_protocol::common::{
-        MessageContent, TextContent, message_content::Content,
-    };
+    use flare_im_core_protocol::common::{MessageContent, TextContent, message_content::Content};
 
     let publisher = Arc::new(MockPushTaskPublisher::default());
     let handler = device_router(
@@ -934,11 +932,9 @@ fn payloads_that_do_not_alert_have_no_alert_class() {
     let receipt = EventPushRequest {
         events: vec![flare_im_core_protocol::common::Event {
             r#type: EventType::EventReadReceipt as i32,
-            payload: Some(
-                flare_im_core_protocol::common::event::Payload::Message(text_message(
-                    "conv-1", "m-1", 1, "bob",
-                )),
-            ),
+            payload: Some(flare_im_core_protocol::common::event::Payload::Message(
+                text_message("conv-1", "m-1", 1, "bob"),
+            )),
             ..Default::default()
         }],
         ..Default::default()

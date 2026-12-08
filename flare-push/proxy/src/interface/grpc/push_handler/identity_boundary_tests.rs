@@ -21,8 +21,7 @@ fn capability_pushes_need_a_packet_and_one_to_thirty_two_unique_users() {
         ..Default::default()
     };
     let request =
-        |users: Vec<&str>,
-         packet: Option<flare_im_core_protocol::common::CapabilityPacket>| {
+        |users: Vec<&str>, packet: Option<flare_im_core_protocol::common::CapabilityPacket>| {
             PushCapabilityRequest {
                 user_ids: users.into_iter().map(String::from).collect(),
                 packet,
@@ -42,12 +41,10 @@ fn capability_pushes_need_a_packet_and_one_to_thirty_two_unique_users() {
         },
         request(
             vec!["u1"],
-            Some(
-                flare_im_core_protocol::common::CapabilityPacket {
-                    payload: vec![b'x'; 9 * 1024],
-                    ..packet.clone()
-                },
-            ),
+            Some(flare_im_core_protocol::common::CapabilityPacket {
+                payload: vec![b'x'; 9 * 1024],
+                ..packet.clone()
+            }),
         ),
     ] {
         assert_eq!(
@@ -196,13 +193,11 @@ fn handoff() -> DeviceHandoff {
         cause: DeviceHandoffCause::LinkLost as i32,
         since: 0,
         occurred_at: 1,
-        pending: vec![
-            flare_im_core_protocol::common::DeviceHandoffItem {
-                conversation_id: "conv".into(),
-                seq: 3,
-                message_id: "m3".into(),
-            },
-        ],
+        pending: vec![flare_im_core_protocol::common::DeviceHandoffItem {
+            conversation_id: "conv".into(),
+            seq: 3,
+            message_id: "m3".into(),
+        }],
     }
 }
 

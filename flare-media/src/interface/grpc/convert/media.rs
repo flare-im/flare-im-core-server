@@ -37,11 +37,10 @@ impl From<UploadFileMetadata> for UploadFileSpec {
 impl From<GetFileUrlRequest> for FileUrlQuery {
     fn from(request: GetFileUrlRequest) -> Self {
         Self {
-            content_visibility:
-                flare_im_core_protocol::common::ContentVisibility::try_from(
-                    request.content_visibility,
-                )
-                .ok(),
+            content_visibility: flare_im_core_protocol::common::ContentVisibility::try_from(
+                request.content_visibility,
+            )
+            .ok(),
             file_id: request.file_id,
             expires_in: request.expires_in,
             download: request.download,
@@ -57,9 +56,7 @@ impl From<GetFileUrlRequest> for FileUrlQuery {
 pub(in crate::interface::grpc) fn stored_file_url(file_id: &str) -> FileUrlQuery {
     FileUrlQuery {
         file_id: file_id.to_owned(),
-        content_visibility: Some(
-            flare_im_core_protocol::common::ContentVisibility::Available,
-        ),
+        content_visibility: Some(flare_im_core_protocol::common::ContentVisibility::Available),
         ..Default::default()
     }
 }

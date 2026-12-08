@@ -568,15 +568,13 @@ async fn run_conversation_broadcast(
             conversation_id: "conversation-large".to_string(),
             conversation_seq: 3,
             r#type: EventType::EventMessage as i32,
-            payload: Some(
-                flare_im_core_protocol::common::event::Payload::Message(
-                    flare_im_core_protocol::common::Message {
-                        conversation_id: "conversation-large".to_string(),
-                        server_id: "m-3".to_string(),
-                        ..Default::default()
-                    },
-                ),
-            ),
+            payload: Some(flare_im_core_protocol::common::event::Payload::Message(
+                flare_im_core_protocol::common::Message {
+                    conversation_id: "conversation-large".to_string(),
+                    server_id: "m-3".to_string(),
+                    ..Default::default()
+                },
+            )),
             ..Default::default()
         }],
         conversation_id: "conversation-large".to_string(),
@@ -633,11 +631,9 @@ async fn all_push_routes_preserve_request_app_instead_of_deployment_default() {
                 events: vec![flare_im_core_protocol::common::Event {
                     conversation_id: "conversation-large".to_string(),
                     r#type: EventType::EventMessage as i32,
-                    payload: Some(
-                        flare_im_core_protocol::common::event::Payload::Message(
-                            flare_im_core_protocol::common::Message::default(),
-                        ),
-                    ),
+                    payload: Some(flare_im_core_protocol::common::event::Payload::Message(
+                        flare_im_core_protocol::common::Message::default(),
+                    )),
                     ..Default::default()
                 }],
                 ..Default::default()
@@ -648,9 +644,7 @@ async fn all_push_routes_preserve_request_app_instead_of_deployment_default() {
                         &ctx,
                         MessagePushRequest {
                             user_ids: vec!["same-user".to_string()],
-                            messages: vec![
-                                flare_im_core_protocol::common::Message::default(),
-                            ],
+                            messages: vec![flare_im_core_protocol::common::Message::default()],
                             ..Default::default()
                         },
                     )
@@ -761,8 +755,8 @@ async fn run_mention_only_push(
             conversation_id: "conversation-group".to_string(),
             conversation_seq: 9,
             r#type: EventType::EventMessage as i32,
-            payload: Some(
-                flare_im_core_protocol::common::event::Payload::Message(Message {
+            payload: Some(flare_im_core_protocol::common::event::Payload::Message(
+                Message {
                     conversation_id: "conversation-group".to_string(),
                     server_id: "m-9".to_string(),
                     content: Some(MessageContent {
@@ -772,8 +766,8 @@ async fn run_mention_only_push(
                         })),
                     }),
                     ..Default::default()
-                }),
-            ),
+                },
+            )),
             ..Default::default()
         }],
         conversation_id: "conversation-group".to_string(),
@@ -920,15 +914,13 @@ async fn inline_event_creates_offline_tasks_for_offline_recipients() {
             conversation_id: "conversation-group".to_string(),
             conversation_seq: 7,
             r#type: EventType::EventMessage as i32,
-            payload: Some(
-                flare_im_core_protocol::common::event::Payload::Message(
-                    flare_im_core_protocol::common::Message {
-                        conversation_id: "conversation-group".to_string(),
-                        server_id: "m-7".to_string(),
-                        ..Default::default()
-                    },
-                ),
-            ),
+            payload: Some(flare_im_core_protocol::common::event::Payload::Message(
+                flare_im_core_protocol::common::Message {
+                    conversation_id: "conversation-group".to_string(),
+                    server_id: "m-7".to_string(),
+                    ..Default::default()
+                },
+            )),
             ..Default::default()
         }],
         conversation_id: "conversation-group".to_string(),
@@ -1360,9 +1352,7 @@ pub(super) fn text_message(
     seq: u64,
     sender_id: &str,
 ) -> flare_im_core_protocol::common::Message {
-    use flare_im_core_protocol::common::{
-        MessageContent, TextContent, message_content::Content,
-    };
+    use flare_im_core_protocol::common::{MessageContent, TextContent, message_content::Content};
     flare_im_core_protocol::common::Message {
         conversation_id: conversation_id.to_string(),
         server_id: server_id.to_string(),
@@ -1405,9 +1395,9 @@ fn message_event_request(
             conversation_seq: message.conversation_seq,
             r#type: EventType::EventMessage as i32,
             event_id: format!("evt-{}", message.server_id),
-            payload: Some(
-                flare_im_core_protocol::common::event::Payload::Message(message),
-            ),
+            payload: Some(flare_im_core_protocol::common::event::Payload::Message(
+                message,
+            )),
             ..Default::default()
         }],
     }

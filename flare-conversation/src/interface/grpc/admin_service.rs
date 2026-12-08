@@ -4,12 +4,12 @@
 
 use std::sync::Arc;
 
+use flare_im_core_protocol::common::ConversationDetail;
 use flare_im_core_protocol_grpc::conversation::conversation_admin_service_server::ConversationAdminService;
 use flare_im_core_protocol_grpc::conversation::{
     AdminGetConversationRequest, AdminGetConversationResponse, AdminListConversationsRequest,
     AdminListConversationsResponse, AdminListParticipantsRequest, AdminListParticipantsResponse,
 };
-use flare_im_core_protocol::common::ConversationDetail;
 use flare_im_core_service_kit::staff_context::management_app_staff;
 use flare_im_server_runtime::auth::management::permission::CONVERSATIONS_READ;
 use flare_im_server_runtime::error::grpc::IntoGrpc;

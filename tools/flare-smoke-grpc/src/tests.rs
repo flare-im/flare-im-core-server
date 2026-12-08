@@ -6,6 +6,7 @@ use std::os::unix::fs::PermissionsExt;
 use std::path::{Path, PathBuf};
 use std::sync::{Arc, Mutex};
 
+use flare_im_core_protocol::common::{ConversationSummary, MessageSource, SendAckDurability};
 use flare_im_core_protocol_grpc::conversation::conversation_read_service_server::{
     ConversationReadService, ConversationReadServiceServer,
 };
@@ -26,9 +27,6 @@ use flare_im_core_protocol_grpc::storage::storage_reader_service_server::{
     StorageReaderService, StorageReaderServiceServer,
 };
 use flare_im_core_protocol_grpc::storage::*;
-use flare_im_core_protocol::common::{
-    ConversationSummary, MessageSource, SendAckDurability,
-};
 use flare_im_server_runtime::auth::SignedActorType;
 use flare_im_server_runtime::grpc::middleware::signed_context::{
     SIGNED_CONTEXT_HEADER, VerifiedContext, verify_signed_context_metadata,

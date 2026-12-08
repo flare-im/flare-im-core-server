@@ -8,11 +8,9 @@
 //! (`kid=capability`, never resolved by a legacy Cell key). Orchestrator accepts shared state from
 //! that context only, never from unsigned `x-actor-type` metadata.
 use crate::domain::write_repo::plugin_state::PluginStateEventSink;
+use flare_im_core_protocol::common::{Event, EventType, PluginStateEvent, event::Payload};
 use flare_im_core_protocol_grpc::message::ExecuteEventRequest;
 use flare_im_core_protocol_grpc::message::message_event_service_client::MessageEventServiceClient;
-use flare_im_core_protocol::common::{
-    Event, EventType, PluginStateEvent, event::Payload,
-};
 use flare_im_core_service_kit::discovery::GrpcChannelResolver;
 use flare_im_core_service_kit::plugin_platform::{STATE_PUBLISH_ROLE, STATE_PUBLISHER_ID};
 use flare_im_server_runtime::error::{FlareError, Result};

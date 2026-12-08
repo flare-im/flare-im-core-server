@@ -41,26 +41,14 @@ fn conversation_type_int_to_label(ty: i32) -> String {
         Ok(flare_im_core_protocol::common::ConversationType::Unspecified) => {
             "unspecified".to_string()
         }
-        Ok(flare_im_core_protocol::common::ConversationType::Single) => {
-            "single".to_string()
-        }
-        Ok(flare_im_core_protocol::common::ConversationType::Group) => {
-            "group".to_string()
-        }
+        Ok(flare_im_core_protocol::common::ConversationType::Single) => "single".to_string(),
+        Ok(flare_im_core_protocol::common::ConversationType::Group) => "group".to_string(),
         Ok(flare_im_core_protocol::common::ConversationType::Ai) => "ai".to_string(),
-        Ok(flare_im_core_protocol::common::ConversationType::Customer) => {
-            "customer".to_string()
-        }
-        Ok(flare_im_core_protocol::common::ConversationType::System) => {
-            "system".to_string()
-        }
+        Ok(flare_im_core_protocol::common::ConversationType::Customer) => "customer".to_string(),
+        Ok(flare_im_core_protocol::common::ConversationType::System) => "system".to_string(),
         Ok(flare_im_core_protocol::common::ConversationType::Temp) => "temp".to_string(),
-        Ok(flare_im_core_protocol::common::ConversationType::Channel) => {
-            "channel".to_string()
-        }
-        Ok(flare_im_core_protocol::common::ConversationType::Broadcast) => {
-            "broadcast".to_string()
-        }
+        Ok(flare_im_core_protocol::common::ConversationType::Channel) => "channel".to_string(),
+        Ok(flare_im_core_protocol::common::ConversationType::Broadcast) => "broadcast".to_string(),
         Err(_) => "unknown".to_string(),
     }
 }
@@ -114,8 +102,7 @@ pub fn build_hook_context_from_ctx(ctx: &Ctx, request: &Message) -> Ctx {
     hook_data.sender_id = non_empty(request.sender_id.clone());
     let conversation_type_str = conversation_type_int_to_label(request.conversation_type);
     hook_data.conversation_type = Some(conversation_type_str.clone());
-    if request.conversation_type
-        == flare_im_core_protocol::common::ConversationType::Single as i32
+    if request.conversation_type == flare_im_core_protocol::common::ConversationType::Single as i32
         && !request.channel_id.is_empty()
     {
         hook_data
@@ -123,8 +110,7 @@ pub fn build_hook_context_from_ctx(ctx: &Ctx, request: &Message) -> Ctx {
             .entry("receiver_id".into())
             .or_insert(request.channel_id.clone());
     }
-    if request.conversation_type
-        == flare_im_core_protocol::common::ConversationType::Group as i32
+    if request.conversation_type == flare_im_core_protocol::common::ConversationType::Group as i32
         && !request.channel_id.is_empty()
     {
         hook_data
@@ -301,47 +287,25 @@ fn draft_metadata(
     let content_type_label = decoded_content
         .as_ref()
         .map(|c| match &c.content {
-            Some(flare_im_core_protocol::common::message_content::Content::Text(_)) => {
-                "text"
+            Some(flare_im_core_protocol::common::message_content::Content::Text(_)) => "text",
+            Some(flare_im_core_protocol::common::message_content::Content::Image(_)) => "image",
+            Some(flare_im_core_protocol::common::message_content::Content::Video(_)) => "video",
+            Some(flare_im_core_protocol::common::message_content::Content::Audio(_)) => "audio",
+            Some(flare_im_core_protocol::common::message_content::Content::File(_)) => "file",
+            Some(flare_im_core_protocol::common::message_content::Content::Location(_)) => {
+                "location"
             }
-            Some(flare_im_core_protocol::common::message_content::Content::Image(_)) => {
-                "image"
+            Some(flare_im_core_protocol::common::message_content::Content::Card(_)) => "card",
+            Some(flare_im_core_protocol::common::message_content::Content::Notification(_)) => {
+                "notification"
             }
-            Some(flare_im_core_protocol::common::message_content::Content::Video(_)) => {
-                "video"
+            Some(flare_im_core_protocol::common::message_content::Content::System(_)) => "system",
+            Some(flare_im_core_protocol::common::message_content::Content::Custom(_)) => "custom",
+            Some(flare_im_core_protocol::common::message_content::Content::Forward(_)) => "forward",
+            Some(flare_im_core_protocol::common::message_content::Content::LinkCard(_)) => {
+                "link_card"
             }
-            Some(flare_im_core_protocol::common::message_content::Content::Audio(_)) => {
-                "audio"
-            }
-            Some(flare_im_core_protocol::common::message_content::Content::File(_)) => {
-                "file"
-            }
-            Some(
-                flare_im_core_protocol::common::message_content::Content::Location(_),
-            ) => "location",
-            Some(flare_im_core_protocol::common::message_content::Content::Card(_)) => {
-                "card"
-            }
-            Some(
-                flare_im_core_protocol::common::message_content::Content::Notification(
-                    _,
-                ),
-            ) => "notification",
-            Some(flare_im_core_protocol::common::message_content::Content::System(
-                _,
-            )) => "system",
-            Some(flare_im_core_protocol::common::message_content::Content::Custom(
-                _,
-            )) => "custom",
-            Some(flare_im_core_protocol::common::message_content::Content::Forward(
-                _,
-            )) => "forward",
-            Some(
-                flare_im_core_protocol::common::message_content::Content::LinkCard(_),
-            ) => "link_card",
-            Some(flare_im_core_protocol::common::message_content::Content::Thread(
-                _,
-            )) => "thread",
+            Some(flare_im_core_protocol::common::message_content::Content::Thread(_)) => "thread",
             Some(_) => "unspecified",
             None => "unspecified",
         })
@@ -572,21 +536,45 @@ fn detect_message_type(message: &Message) -> &'static str {
         Ok(_) | Err(_) => {
             if let Some(content) = message.content.as_ref() {
                 match &content.content {
-                    Some(flare_im_core_protocol::common::message_content::Content::Text(_)) => "text",
-                    Some(flare_im_core_protocol::common::message_content::Content::Image(_)) => "image",
-                    Some(flare_im_core_protocol::common::message_content::Content::Video(_)) => "video",
-                    Some(flare_im_core_protocol::common::message_content::Content::Audio(_)) => "audio",
-                    Some(flare_im_core_protocol::common::message_content::Content::File(_)) => "file",
-                    Some(flare_im_core_protocol::common::message_content::Content::Location(_)) => "location",
-                    Some(flare_im_core_protocol::common::message_content::Content::Card(_)) => "card",
-                    Some(flare_im_core_protocol::common::message_content::Content::Notification(_)) => {
-                        "notification"
+                    Some(flare_im_core_protocol::common::message_content::Content::Text(_)) => {
+                        "text"
                     }
-                    Some(flare_im_core_protocol::common::message_content::Content::System(_)) => "system",
-                    Some(flare_im_core_protocol::common::message_content::Content::Custom(_)) => "custom",
-                    Some(flare_im_core_protocol::common::message_content::Content::Forward(_)) => "forward",
-                    Some(flare_im_core_protocol::common::message_content::Content::LinkCard(_)) => "link_card",
-                    Some(flare_im_core_protocol::common::message_content::Content::Thread(_)) => "thread",
+                    Some(flare_im_core_protocol::common::message_content::Content::Image(_)) => {
+                        "image"
+                    }
+                    Some(flare_im_core_protocol::common::message_content::Content::Video(_)) => {
+                        "video"
+                    }
+                    Some(flare_im_core_protocol::common::message_content::Content::Audio(_)) => {
+                        "audio"
+                    }
+                    Some(flare_im_core_protocol::common::message_content::Content::File(_)) => {
+                        "file"
+                    }
+                    Some(flare_im_core_protocol::common::message_content::Content::Location(_)) => {
+                        "location"
+                    }
+                    Some(flare_im_core_protocol::common::message_content::Content::Card(_)) => {
+                        "card"
+                    }
+                    Some(
+                        flare_im_core_protocol::common::message_content::Content::Notification(_),
+                    ) => "notification",
+                    Some(flare_im_core_protocol::common::message_content::Content::System(_)) => {
+                        "system"
+                    }
+                    Some(flare_im_core_protocol::common::message_content::Content::Custom(_)) => {
+                        "custom"
+                    }
+                    Some(flare_im_core_protocol::common::message_content::Content::Forward(_)) => {
+                        "forward"
+                    }
+                    Some(flare_im_core_protocol::common::message_content::Content::LinkCard(_)) => {
+                        "link_card"
+                    }
+                    Some(flare_im_core_protocol::common::message_content::Content::Thread(_)) => {
+                        "thread"
+                    }
                     Some(_) => "unknown",
                     None => "unknown",
                 }

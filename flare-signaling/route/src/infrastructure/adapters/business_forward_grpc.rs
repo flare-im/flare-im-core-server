@@ -6,12 +6,12 @@ use std::collections::HashMap;
 use std::sync::Arc;
 use std::time::{Duration, Instant};
 
+use flare_im_core_protocol::common::{Event as ProtoEvent, Message, MessageSource};
 use flare_im_core_protocol_grpc::message::message_event_service_client::MessageEventServiceClient;
 use flare_im_core_protocol_grpc::message::message_send_service_client::MessageSendServiceClient;
 use flare_im_core_protocol_grpc::message::{
     ExecuteEventRequest, SendMessageRequest, SendMessageResponse,
 };
-use flare_im_core_protocol::common::{Event as ProtoEvent, Message, MessageSource};
 use prost::Message as ProstMessage;
 use tokio::sync::RwLock;
 use tonic::transport::Channel;

@@ -12,8 +12,8 @@ use std::sync::Arc;
 use crate::bootstrap::config::{PortConfig, SignalingGatewayConfig};
 use flare_im_core_contracts::service_names::ACCESS_GATEWAY;
 use flare_im_core_service_kit::config::Startup;
-use flare_im_server_runtime::error::{ErrorBuilder, ErrorCode, Result};
 use flare_im_server_runtime::config::Registry;
+use flare_im_server_runtime::error::{ErrorBuilder, ErrorCode, Result};
 use tracing::{error, info};
 
 /// 进程入口：加载配置、初始化日志后构建上下文并启动服务。

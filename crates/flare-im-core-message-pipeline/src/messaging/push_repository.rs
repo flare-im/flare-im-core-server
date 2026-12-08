@@ -27,9 +27,7 @@ use flare_im_core_contracts::request_context::context_to_mq_metadata;
 use flare_im_core_contracts::timeline::TimelineMetadata;
 use flare_im_core_contracts::timeline::embed_timeline_in_extra_map;
 use flare_im_core_contracts::timestamp::current_millis;
-use flare_im_core_protocol::common::{
-    Event, EventType, Message, MqEnvelope, PushEnvelope,
-};
+use flare_im_core_protocol::common::{Event, EventType, Message, MqEnvelope, PushEnvelope};
 use flare_im_server_runtime::mq::producer::{Producer, ProducerError};
 use prost::Message as _;
 
@@ -210,9 +208,8 @@ impl MqPushRepository {
                 format!("message-ping:{}", message.server_id)
             },
             request_id: None,
-            payload: include_payload.then(|| {
-                flare_im_core_protocol::common::event::Payload::Message(message.clone())
-            }),
+            payload: include_payload
+                .then(|| flare_im_core_protocol::common::event::Payload::Message(message.clone())),
         }
     }
 

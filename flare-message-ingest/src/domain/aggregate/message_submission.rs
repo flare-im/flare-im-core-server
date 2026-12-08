@@ -226,14 +226,12 @@ mod tests {
                 sender_id: "user-1".to_string(),
                 conversation_seq: 99,
                 last_edit_seq: 999,
-                reaction_states: vec![
-                    flare_im_core_protocol::common::MessageReactionState {
-                        user_id: "fake".into(),
-                        emoji: "👍".into(),
-                        event_seq: 999,
-                        active: true,
-                    },
-                ],
+                reaction_states: vec![flare_im_core_protocol::common::MessageReactionState {
+                    user_id: "fake".into(),
+                    emoji: "👍".into(),
+                    event_seq: 999,
+                    active: true,
+                }],
                 attributes: [
                     ("lastEditEventSeq".into(), "999".into()),
                     ("serverEdit".into(), "{\"eventSeq\":999}".into()),

@@ -60,12 +60,12 @@ use tokio::io::{AsyncBufReadExt, BufReader};
 use tracing::{debug, error, info, warn};
 
 use chrono::{DateTime, Local, Utc};
-use flare_im_core_protocol_grpc::access_gateway::PushMessageRequest;
 use flare_im_core_protocol::common::{
     Ack, ConversationAck, EventEnvelope, Message as ProtoMessage, MessageContent, MessagePush,
     SendAck, ack::Payload as AckPayload, event::Payload as EventPayload,
     send_ack::Result as SendAckResult,
 };
+use flare_im_core_protocol_grpc::access_gateway::PushMessageRequest;
 use flare_im_transport::conversation::generate_single_chat_conversation_id;
 #[tokio::main]
 async fn main() -> Result<()> {
@@ -350,9 +350,7 @@ fn build_chat_message(user_id: &str, recipient_id: &str, message: &str) -> Proto
     };
 
     let message_content = flare_im_core_protocol::common::MessageContent {
-        content: Some(
-            flare_im_core_protocol::common::message_content::Content::Text(text_content),
-        ),
+        content: Some(flare_im_core_protocol::common::message_content::Content::Text(text_content)),
     };
 
     // 构造完整的Message对象，将recipient_id作为conversation_id
@@ -375,8 +373,7 @@ fn build_chat_message(user_id: &str, recipient_id: &str, message: &str) -> Proto
         source: flare_im_core_protocol::common::MessageSource::User as i32,
         conversation_seq: 0,
         created_at,
-        conversation_type: flare_im_core_protocol::common::ConversationType::Single
-            as i32,
+        conversation_type: flare_im_core_protocol::common::ConversationType::Single as i32,
         message_type: flare_im_core_protocol::common::MessageType::Text as i32,
         channel_id: recipient_id.to_string(),
         content: Some(message_content),
@@ -523,30 +520,14 @@ fn format_timestamp_millis(timestamp_millis: i64) -> String {
 /// 获取消息类型的显示名称和图标
 fn get_message_type_display(message_type: i32) -> (&'static str, &'static str) {
     match message_type {
-        x if x == flare_im_core_protocol::common::MessageType::Text as i32 => {
-            ("文本", "📝")
-        }
-        x if x == flare_im_core_protocol::common::MessageType::Image as i32 => {
-            ("图片", "🖼️")
-        }
-        x if x == flare_im_core_protocol::common::MessageType::Video as i32 => {
-            ("视频", "🎬")
-        }
-        x if x == flare_im_core_protocol::common::MessageType::Audio as i32 => {
-            ("音频", "🎵")
-        }
-        x if x == flare_im_core_protocol::common::MessageType::File as i32 => {
-            ("文件", "📎")
-        }
-        x if x == flare_im_core_protocol::common::MessageType::Location as i32 => {
-            ("位置", "📍")
-        }
-        x if x == flare_im_core_protocol::common::MessageType::Card as i32 => {
-            ("卡片", "📇")
-        }
-        x if x == flare_im_core_protocol::common::MessageType::Custom as i32 => {
-            ("自定义", "🔧")
-        }
+        x if x == flare_im_core_protocol::common::MessageType::Text as i32 => ("文本", "📝"),
+        x if x == flare_im_core_protocol::common::MessageType::Image as i32 => ("图片", "🖼️"),
+        x if x == flare_im_core_protocol::common::MessageType::Video as i32 => ("视频", "🎬"),
+        x if x == flare_im_core_protocol::common::MessageType::Audio as i32 => ("音频", "🎵"),
+        x if x == flare_im_core_protocol::common::MessageType::File as i32 => ("文件", "📎"),
+        x if x == flare_im_core_protocol::common::MessageType::Location as i32 => ("位置", "📍"),
+        x if x == flare_im_core_protocol::common::MessageType::Card as i32 => ("卡片", "📇"),
+        x if x == flare_im_core_protocol::common::MessageType::Custom as i32 => ("自定义", "🔧"),
         _ => ("未知", "❓"),
     }
 }
@@ -554,9 +535,9 @@ fn get_message_type_display(message_type: i32) -> (&'static str, &'static str) {
 /// 解析消息内容
 fn parse_message_content(content: &MessageContent) -> String {
     match &content.content {
-        Some(flare_im_core_protocol::common::message_content::Content::Text(
-            text_content,
-        )) => text_content.text.clone(),
+        Some(flare_im_core_protocol::common::message_content::Content::Text(text_content)) => {
+            text_content.text.clone()
+        }
         Some(flare_im_core_protocol::common::message_content::Content::Image(_)) => {
             "[图片消息]".to_string()
         }
@@ -577,9 +558,7 @@ fn parse_message_content(content: &MessageContent) -> String {
                 location_content.longitude, location_content.latitude
             )
         }
-        Some(flare_im_core_protocol::common::message_content::Content::Card(
-            card_content,
-        )) => {
+        Some(flare_im_core_protocol::common::message_content::Content::Card(card_content)) => {
             format!("[卡片] {} ({})", card_content.title, card_content.id)
         }
         _ => "[无法解析的消息内容]".to_string(),
@@ -784,8 +763,7 @@ impl MessageListener for ChatListener {
                     let expected_cid =
                         generate_single_chat_conversation_id(&self.user_id, &self.recipient_id);
                     let is_single_chat_peer = proto.conversation_type
-                        == flare_im_core_protocol::common::ConversationType::Single
-                            as i32
+                        == flare_im_core_protocol::common::ConversationType::Single as i32
                         && proto.conversation_id == expected_cid
                         && !proto.sender_id.is_empty()
                         && proto.sender_id != self.user_id;

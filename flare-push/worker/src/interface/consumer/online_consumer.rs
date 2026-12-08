@@ -123,8 +123,8 @@ mod redelivery_tests {
 
     use flare_im_core_contracts::domain::push_task::{PushTask, PushTaskPayloadKind};
     use flare_im_core_contracts::event::encode_push_task;
-    use flare_im_core_protocol_grpc::access_gateway::PushMessageRequest;
     use flare_im_core_protocol::common::Message as ProtoMessage;
+    use flare_im_core_protocol_grpc::access_gateway::PushMessageRequest;
     use flare_im_server_runtime::Context;
     use flare_im_server_runtime::mq::consumer::{ContentType, MessageContext};
     use prost::Message as _;

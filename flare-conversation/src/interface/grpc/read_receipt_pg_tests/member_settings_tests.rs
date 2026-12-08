@@ -191,17 +191,15 @@ pub(super) async fn member_rows_carry_personal_settings_only_for_their_owner() {
         .unwrap();
     let handler = handler(repo.clone());
     type Row = (String, bool, bool, bool);
-    let rows = |participants: Vec<
-        flare_im_core_protocol::common::ConversationParticipant,
-    >|
-     -> Vec<Row> {
-        let mut rows: Vec<Row> = participants
-            .into_iter()
-            .map(|p| (p.user_id, p.muted, p.pinned, p.mention_only))
-            .collect();
-        rows.sort();
-        rows
-    };
+    let rows =
+        |participants: Vec<flare_im_core_protocol::common::ConversationParticipant>| -> Vec<Row> {
+            let mut rows: Vec<Row> = participants
+                .into_iter()
+                .map(|p| (p.user_id, p.muted, p.pinned, p.mention_only))
+                .collect();
+            rows.sort();
+            rows
+        };
     let row = |user: &str, muted: bool, pinned: bool, mention_only: bool| -> Row {
         (user.to_string(), muted, pinned, mention_only)
     };
@@ -373,12 +371,10 @@ pub(super) async fn member_rows_carry_personal_settings_only_for_their_owner() {
     let mut request = tonic::Request::new(
         flare_im_core_protocol_grpc::conversation::ManageParticipantsRequest {
             conversation_id: group.clone(),
-            to_add: vec![
-                flare_im_core_protocol::common::ConversationParticipant {
-                    user_id: "dave".into(),
-                    ..Default::default()
-                },
-            ],
+            to_add: vec![flare_im_core_protocol::common::ConversationParticipant {
+                user_id: "dave".into(),
+                ..Default::default()
+            }],
             ..Default::default()
         },
     );

@@ -14,9 +14,7 @@ use std::sync::Arc;
 
 use flare_im_core_contracts::app::normalize_app_id;
 use flare_im_core_protocol::common::event::Payload;
-use flare_im_core_protocol::common::{
-    Event, EventType, MqEnvelope, MqPayloadKind, mq_envelope,
-};
+use flare_im_core_protocol::common::{Event, EventType, MqEnvelope, MqPayloadKind, mq_envelope};
 use flare_im_server_runtime::context::Context;
 use flare_im_server_runtime::error::{ErrorBuilder, ErrorCode, Result, map_infra_error};
 use prost::Message as _;

@@ -2,9 +2,7 @@
 
 use std::collections::HashMap;
 
-use flare_im_core_protocol::common::{
-    Event, Message, MqEnvelope, MqPayloadKind, mq_envelope,
-};
+use flare_im_core_protocol::common::{Event, Message, MqEnvelope, MqPayloadKind, mq_envelope};
 use flare_im_server_runtime::base::error::FlareError;
 use prost::Message as _;
 

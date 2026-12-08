@@ -563,9 +563,7 @@ async fn a_failed_preference_lookup_still_alerts() {
 /// 「只接收@我」看的是读回来的那条消息：没点名不提示，点了名按「点名」提示。
 #[tokio::test]
 async fn mention_only_follows_the_loaded_message() {
-    use flare_im_core_protocol::common::{
-        MessageContent, TextContent, message_content::Content,
-    };
+    use flare_im_core_protocol::common::{MessageContent, TextContent, message_content::Content};
 
     let mention_only = NotifyPreference {
         muted: false,

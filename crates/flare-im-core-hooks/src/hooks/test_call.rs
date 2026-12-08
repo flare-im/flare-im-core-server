@@ -4,8 +4,8 @@
 use std::sync::Arc;
 use std::time::{Duration, Instant};
 
-use flare_im_server_runtime::error::{ErrorCode, FlareError};
 use flare_im_server_runtime::base::context::Context;
+use flare_im_server_runtime::error::{ErrorCode, FlareError};
 
 use crate::Ctx;
 use crate::discovery::GrpcChannelResolver;

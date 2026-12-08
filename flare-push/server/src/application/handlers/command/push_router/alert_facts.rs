@@ -107,9 +107,9 @@ pub(super) fn alert_facts(
                 .iter()
                 .filter(|event| class_alerts(event_alert_class(event)))
                 .find_map(|event| match &event.payload {
-                    Some(flare_im_core_protocol::common::event::Payload::Message(
-                        message,
-                    )) => Some((event, message)),
+                    Some(flare_im_core_protocol::common::event::Payload::Message(message)) => {
+                        Some((event, message))
+                    }
                     _ => None,
                 });
             match alerting {

@@ -11,12 +11,12 @@ use axum::{
     http::{HeaderMap, HeaderValue, StatusCode},
     response::{IntoResponse, Response},
 };
-use flare_im_server_runtime::{
-    AuthError, AuthenticatedPrincipal, TokenValidationRequest, TokenValidator, http::ApiResponse,
-};
 use flare_im_server_runtime::base::{
     context::keys,
     error::{ErrorBuilder, ErrorCode},
+};
+use flare_im_server_runtime::{
+    AuthError, AuthenticatedPrincipal, TokenValidationRequest, TokenValidator, http::ApiResponse,
 };
 use tracing::{debug, warn};
 

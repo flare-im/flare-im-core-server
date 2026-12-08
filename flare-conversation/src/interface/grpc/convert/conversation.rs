@@ -3,6 +3,8 @@
 use std::collections::HashMap;
 
 use chrono::{DateTime, Utc};
+use flare_im_core_protocol::common::ConversationDetail as ProtoConversationDetail;
+use flare_im_core_protocol::common::ConversationSummary as ProtoConversationSummary;
 use flare_im_core_protocol_grpc::conversation::Conversation as ProtoConversation;
 use flare_im_core_protocol_grpc::conversation::{
     ConversationBootstrapRequest, ConversationPolicy as ProtoConversationPolicy,
@@ -12,8 +14,6 @@ use flare_im_core_protocol_grpc::conversation::{
     RecentUnreadConversation as ProtoRecentUnreadConversation, SearchConversationsRequest,
     UpdateConversationRequest,
 };
-use flare_im_core_protocol::common::ConversationDetail as ProtoConversationDetail;
-use flare_im_core_protocol::common::ConversationSummary as ProtoConversationSummary;
 use prost_types::Timestamp;
 
 use crate::application::commands::{

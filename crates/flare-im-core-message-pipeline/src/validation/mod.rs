@@ -210,8 +210,7 @@ impl EventValidationStrategy for EventTypeValidationStrategy {
         event: &'a Event,
     ) -> Pin<Box<dyn Future<Output = Result<ValidationResult>> + Send + 'a>> {
         Box::pin(async move {
-            let event_type =
-                flare_im_core_protocol::common::EventType::try_from(event.r#type);
+            let event_type = flare_im_core_protocol::common::EventType::try_from(event.r#type);
 
             match event_type {
                 Ok(et) if self.allowed_types.contains(&et) => Ok(ValidationResult::valid()),

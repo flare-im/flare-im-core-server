@@ -5,6 +5,8 @@
 use flare_im_core_contracts::Ctx;
 use flare_im_core_contracts::app::normalize_optional_app_id;
 use flare_im_core_contracts::service_names::{CONVERSATION, STORAGE_READER};
+use flare_im_core_protocol::Message;
+use flare_im_core_protocol::common::UserNotificationSettingsSync;
 use flare_im_core_protocol_grpc::conversation::conversation_manage_service_client::ConversationManageServiceClient;
 use flare_im_core_protocol_grpc::conversation::conversation_read_service_client::ConversationReadServiceClient;
 use flare_im_core_protocol_grpc::conversation::user_notification_settings_service_client::UserNotificationSettingsServiceClient;
@@ -18,11 +20,9 @@ use flare_im_core_protocol_grpc::storage::{
     ConversationWindowTarget, GetConversationMessageHeadRequest, QueryConversationEventsRequest,
     QueryConversationsMessageWindowsRequest, QueryMessagesBySeqRequest,
 };
-use flare_im_core_protocol::Message;
-use flare_im_core_protocol::common::UserNotificationSettingsSync;
 use flare_im_core_service_kit::discovery::ConsulAgent;
-use flare_im_server_runtime::error::{ErrorBuilder, ErrorCode, FlareError};
 use flare_im_server_runtime::config::Registry;
+use flare_im_server_runtime::error::{ErrorBuilder, ErrorCode, FlareError};
 use prost::Message as _;
 use redis::aio::ConnectionManager;
 use std::collections::{BTreeMap, HashMap};

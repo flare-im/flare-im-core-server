@@ -10,12 +10,12 @@ use async_trait::async_trait;
 use flare_im_core_contracts::Ctx;
 use flare_im_core_contracts::constants::topics::{TOPIC_PUSH_HANDOFF, TOPIC_PUSH_MESSAGES};
 use flare_im_core_contracts::event::types::types;
-use flare_im_core_protocol_grpc::push::{PushMessageRequest, PushOptions};
 use flare_im_core_protocol::common::message_content::Content;
 use flare_im_core_protocol::common::{
     ConversationType, DeviceHandoff, DeviceHandoffCause, DeviceHandoffItem, Message,
     MessageContent, MessageSource, MessageType, MqPayloadKind, TextContent,
 };
+use flare_im_core_protocol_grpc::push::{PushMessageRequest, PushOptions};
 use flare_im_server_runtime::Context;
 use flare_im_server_runtime::eventbus::{EventEnvelope, EventPublisher, MqEventBus};
 use flare_im_server_runtime::mq::context::mq_headers_to_ctx;

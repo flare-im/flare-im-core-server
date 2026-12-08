@@ -11,8 +11,8 @@ pub use wire::ApplicationContext;
 
 use flare_im_core_service_kit::ImServiceRuntimePlan;
 use flare_im_core_service_kit::config::Startup;
-use flare_im_server_runtime::error::Result;
 use flare_im_server_runtime::config::Registry;
+use flare_im_server_runtime::error::Result;
 use tracing::info;
 
 use config::{RouteConfig, SignalingRouteSection};

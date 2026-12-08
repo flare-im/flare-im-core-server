@@ -10,10 +10,8 @@ use flare_im_core_capability_core::plugin::{
     invocation::PluginCallVerifier,
     runtime::{PluginDeployment, PluginRuntimeSnapshot, ResolvedPlugin, configuration_digest},
 };
+use flare_im_core_protocol::common::{Message as RawMessage, MessageContent, TextContent};
 use flare_im_core_protocol_grpc::capability::GenericRequest;
-use flare_im_core_protocol::common::{
-    Message as RawMessage, MessageContent, TextContent,
-};
 use flare_im_server_runtime::{
     Context,
     mq::consumer::{ContentType, MessageContext},
@@ -424,12 +422,12 @@ async fn run_jetstream(
     notify: Arc<tokio::sync::Notify>,
 ) {
     use crate::bootstrap::wire::message_events::{EventMqConfig, build_tasks};
+    use flare_im_server_runtime::lifecycle::task::Task;
     use flare_im_server_runtime::mq::{
         consumer::{MessageFetcher, failure::HEADER_ORIGINAL_TOPIC},
         nats::{NatsMessageFetcher, NatsProducer, default_stream_specs},
         producer::Producer,
     };
-    use flare_im_server_runtime::lifecycle::task::Task;
     struct Broker {
         child: std::process::Child,
         dir: std::path::PathBuf,

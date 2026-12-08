@@ -4,9 +4,7 @@
 //! `electron`）取；没报构建号的连接按 0 判（预发布期不留宽容窗口）。
 
 use flare_im_core_contracts::domain::app::AppClientPolicy;
-use flare_im_core_protocol::client_platform::{
-    normalize_device_platform, release_platform,
-};
+use flare_im_core_protocol::client_platform::{normalize_device_platform, release_platform};
 
 /// 为什么要求升级。
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]

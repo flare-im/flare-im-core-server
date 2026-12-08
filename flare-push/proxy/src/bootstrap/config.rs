@@ -6,12 +6,12 @@ use std::net::SocketAddr;
 use flare_im_core_contracts::constants::topics::{TOPIC_PUSH_ENVELOPE, TOPIC_PUSH_MESSAGES};
 use flare_im_core_service_kit::config::{CoreProduct, ServiceMetrics};
 use flare_im_core_service_kit::push_trace::PushTraceConfig;
-use flare_im_server_runtime::mq::kafka::KafkaProducerConfig;
-use flare_im_server_runtime::mq::nats::{NatsProducerConfig, NatsStreamSpec, default_stream_specs};
 use flare_im_server_runtime::config::{
     ConfigError, ConfigTree, Problems, Redis, RedisResource, ResourceRef, Secret, ServiceSection,
     Validate, ValidateContext, collect,
 };
+use flare_im_server_runtime::mq::kafka::KafkaProducerConfig;
+use flare_im_server_runtime::mq::nats::{NatsProducerConfig, NatsStreamSpec, default_stream_specs};
 use serde::Deserialize;
 
 /// `services.push_proxy`。

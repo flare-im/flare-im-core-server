@@ -1,11 +1,11 @@
 //! 用户级通知设置的 wire 转换：设置两向、部分更新命令、批量读与订阅者分页。
 
+use flare_im_core_protocol::common::{
+    QuietHours as ProtoQuietHours, UserNotificationSettings as ProtoUserNotificationSettings,
+};
 use flare_im_core_protocol_grpc::conversation::{
     BatchGetUserNotificationSettingsRequest, ListNotificationSubscribersRequest,
     ListNotificationSubscribersResponse, UpdateUserNotificationSettingsRequest,
-};
-use flare_im_core_protocol::common::{
-    QuietHours as ProtoQuietHours, UserNotificationSettings as ProtoUserNotificationSettings,
 };
 
 use crate::application::commands::UpdateUserNotificationSettingsCommand;
