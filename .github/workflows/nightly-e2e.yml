@@ -44,7 +44,7 @@ jobs:
 
       - uses: dtolnay/rust-toolchain@stable
 
-      # 本仓无法单独构建：examples 等成员按**同级目录**依赖 flare-im-transport / flare-im-core-protocol-grpc-types
+      # 本仓无法单独构建：examples 等成员按**同级目录**依赖 flare-im-transport / flare-im-core-protocol
       # 等仓（path 依赖）。ci.yml 早有这一步，nightly 漏了 —— 表现为
       # `failed to read ../flare-im-transport/Cargo.toml: No such file or directory`。
       #

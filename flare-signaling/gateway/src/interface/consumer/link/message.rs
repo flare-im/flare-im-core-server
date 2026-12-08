@@ -1,4 +1,4 @@
-//! 消息/ACK/事件/DATA/设备状态处理：实现 ServerEventHandler，按命令类型解码 flare-im-core-protocol-grpc-types 并委托应用层。
+//! 消息/ACK/事件/DATA/设备状态处理：实现 ServerEventHandler，按命令类型解码 flare-im-core-protocol 并委托应用层。
 
 use async_trait::async_trait;
 use flare_im_transport::error::{Result as CoreResult, TransportError};
