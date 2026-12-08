@@ -113,26 +113,26 @@ fn owns_visible_attachment(message: &Message, media: &MediaFileMetadata, message
         || !matches!(
             MessageStatus::try_from(message.status),
             Ok(MessageStatus::Sent | MessageStatus::Persisted)
-        ) || message.retention_state.as_ref().is_some_and(|state| {
-        matches!(
-            flare_im_core_protocol::common::MessageRetentionLifecycle::try_from(
-                state.lifecycle
-            ),
-            Ok(
-                flare_im_core_protocol::common::MessageRetentionLifecycle::Expired
-                    | flare_im_core_protocol::common::MessageRetentionLifecycle::Purged
-            )
-        ) || matches!(
-            flare_im_core_protocol::common::ContentVisibility::try_from(
-                state.content_visibility
-            ),
-            Ok(
-                flare_im_core_protocol::common::ContentVisibility::Hidden
-                    | flare_im_core_protocol::common::ContentVisibility::Redacted
-                    | flare_im_core_protocol::common::ContentVisibility::Purged
-            )
         )
-    }) {
+        || message.retention_state.as_ref().is_some_and(|state| {
+            matches!(
+                flare_im_core_protocol::common::MessageRetentionLifecycle::try_from(
+                    state.lifecycle
+                ),
+                Ok(
+                    flare_im_core_protocol::common::MessageRetentionLifecycle::Expired
+                        | flare_im_core_protocol::common::MessageRetentionLifecycle::Purged
+                )
+            ) || matches!(
+                flare_im_core_protocol::common::ContentVisibility::try_from(
+                    state.content_visibility
+                ),
+                Ok(flare_im_core_protocol::common::ContentVisibility::Hidden
+                    | flare_im_core_protocol::common::ContentVisibility::Redacted
+                    | flare_im_core_protocol::common::ContentVisibility::Purged)
+            )
+        })
+    {
         return false;
     }
     let id = media.file_id.as_str();
@@ -186,12 +186,10 @@ mod tests {
             sender_id: "alice".into(),
             status: MessageStatus::Sent as i32,
             content: Some(flare_im_core_protocol::common::MessageContent {
-                content: Some(Content::File(
-                    flare_im_core_protocol::common::FileContent {
-                        file_id: "file-1".into(),
-                        ..Default::default()
-                    },
-                )),
+                content: Some(Content::File(flare_im_core_protocol::common::FileContent {
+                    file_id: "file-1".into(),
+                    ..Default::default()
+                })),
             }),
             ..Default::default()
         };
@@ -219,14 +217,10 @@ mod tests {
         other.file_id = "another-file".into();
         assert!(!owns_visible_attachment(&message, &other, "message-1"));
         let mut expired = message.clone();
-        expired.retention_state = Some(
-            flare_im_core_protocol::common::MessageRetentionState {
-                lifecycle:
-                    flare_im_core_protocol::common::MessageRetentionLifecycle::Expired
-                        as i32,
-                ..Default::default()
-            },
-        );
+        expired.retention_state = Some(flare_im_core_protocol::common::MessageRetentionState {
+            lifecycle: flare_im_core_protocol::common::MessageRetentionLifecycle::Expired as i32,
+            ..Default::default()
+        });
         assert!(!owns_visible_attachment(&expired, &media, "message-1"));
     }
 }
