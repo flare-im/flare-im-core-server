@@ -92,8 +92,11 @@ args = ["--config", "/etc/flare/config"]
 # deployment sets its reference under services.capability (control_issuers,
 # internal_ctx_private_key, audit_nats) or services.capability.plugin (ctx_private_key,
 # call_signing_key, call_public_keys, publisher_keys, config_key); plugin runtime keys come from the
-# deployments their runners report. The plugin endpoints, call_key_id, payment_provider, web_bundles
-# and notice_publishers are plain FLARE_CORE__SERVICES__CAPABILITY__... overrides.
+# deployments their runners report. FLARE_CORE_PLUGIN_RUNNER_PUBLIC_KEY verifies the runner pool's
+# tickets (a control_issuers entry), and FLARE_CORE_PLUGIN_PACKAGES_{ACCESS,SECRET}_KEY are the
+# resources.object_storage.plugin_packages login that signs package uploads. The plugin endpoints,
+# call_key_id, payment_provider, web_bundles and notice_publishers are plain
+# FLARE_CORE__SERVICES__CAPABILITY__... overrides.
 # Core uses the first approved candidate in each app's client catalog.
 # FLARE_CORE__SERVICES__CAPABILITY__PLUGIN__PAYMENT_PROVIDER=[plugin.example.pay.ticket,plugin.example.ledger.ticket]
 inherit_env = [
@@ -102,6 +105,8 @@ inherit_env = [
   "FLARE_CORE_CAPABILITY_CTX_PRIVATE_KEY",
   "FLARE_CORE_PLUGIN_CALL_SIGNING_KEY", "FLARE_CORE_PLUGIN_CALL_PUBLIC_KEYS",
   "FLARE_CORE_PLUGIN_PUBLISHER_KEYS", "FLARE_CORE_PLUGIN_CONFIG_KEY",
+  "FLARE_CORE_PLUGIN_RUNNER_PUBLIC_KEY",
+  "FLARE_CORE_PLUGIN_PACKAGES_ACCESS_KEY", "FLARE_CORE_PLUGIN_PACKAGES_SECRET_KEY",
   "FLARE_CORE_APPLICATION_TOKEN_SIGNING_KEY", "FLARE_CORE_APPLICATION_TOKEN_EXCHANGE_CREDENTIALS",
   "FLARE_CORE_TOKEN_SUBSCRIBER_PUBLIC_KEY", "FLARE_CORE_API_CREDENTIAL_PUBLIC_KEY",
   "FLARE_CORE_APPLICATION_TOKEN_PUBLISHER_PUBLIC_KEY",
