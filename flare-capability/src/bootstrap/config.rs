@@ -93,9 +93,9 @@ pub struct PluginSettings {
     /// 是否下发插件 Web 包（L3）；关闭时客户端目录只选声明式变体。
     #[serde(default = "default_web_bundles")]
     pub web_bundles: bool,
-    /// 持有支付凭据的瞬时操作（`plugin.<id>.<op>`）；不写则没有客户端能确认支付。
+    /// 支付凭据校验的瞬时操作候选列表，按顺序选应用目录里可达的第一项。
     #[serde(default)]
-    pub payment_provider: Option<String>,
+    pub payment_provider: Vec<String>,
     /// 注册表信任的发布者公钥：JSON `[{"key_id","publisher_id","public_key_base64"}]`；不写则拒绝所有包。
     #[serde(default)]
     pub publisher_keys: Option<Secret>,
@@ -148,7 +148,7 @@ impl Default for PluginSettings {
         Self {
             development: false,
             web_bundles: default_web_bundles(),
-            payment_provider: None,
+            payment_provider: Vec::new(),
             publisher_keys: None,
             package_registration_enabled: false,
             package_staging: None,
@@ -201,10 +201,13 @@ impl Validate for PluginSettings {
                 "must be an http(s):// origin",
             );
         }
-        if let Some(provider) = &self.payment_provider
-            && !valid_operation(provider.trim())
-        {
-            out.push("payment_provider", "must be an operation id");
+        for (index, operation) in self.payment_provider.iter().enumerate() {
+            if !valid_operation(operation.trim()) {
+                out.push(
+                    "payment_provider",
+                    format!("candidate {} must be an operation id", index + 1),
+                );
+            }
         }
         if self.call_signing_key.is_some()
             && self
@@ -288,7 +291,10 @@ impl CapabilityConfig {
     pub fn load(tree: &ConfigTree) -> Result<Self, ConfigError> {
         collect(|p| {
             let product = p.take(CoreProduct::load(tree));
-            let service: CapabilitySection = p.take(tree.service())?;
+            let mut service: CapabilitySection = p.take(tree.service())?;
+            for operation in &mut service.plugin.payment_provider {
+                *operation = operation.trim().to_owned();
+            }
             let postgres = p.take(flare_im_core_service_kit::config::postgres(
                 tree,
                 &service.postgres,
@@ -497,6 +503,14 @@ mod tests {
     }
 
     fn load(extra: &str, tier: &str) -> Result<CapabilityConfig, ConfigError> {
+        load_with_env(extra, tier, &[])
+    }
+
+    fn load_with_env(
+        extra: &str,
+        tier: &str,
+        overrides: &[(&str, &str)],
+    ) -> Result<CapabilityConfig, ConfigError> {
         let dir = std::env::temp_dir().join(format!(
             "flare-capability-config-{}",
             uuid::Uuid::new_v4().simple()
@@ -532,7 +546,9 @@ postgres = "capability"
             ..Default::default()
         };
         let vars = [("PG", "postgres://x@db/core"), ("NATS", "nats://n:4222")]
-            .map(|(k, v)| (k.to_string(), v.to_string()));
+            .into_iter()
+            .chain(overrides.iter().copied())
+            .map(|(k, v)| (k.to_owned(), v.to_owned()));
         let result =
             ConfigTree::from_sources(&flare_im_core_service_kit::config::PRODUCT, &args, vars)
                 .and_then(|tree| CapabilityConfig::load(&tree));
@@ -572,14 +588,79 @@ postgres = "capability"
         assert_eq!(config.service.runtime.dispatch_timeout_ms, 25_000);
         assert!(config.service.plugin.web_bundles);
         assert!(!config.service.plugin.development);
+        assert!(config.service.plugin.payment_provider.is_empty());
         assert_eq!(config.plugin_events.unwrap().url, "nats://n:4222");
         assert_eq!(config.notice_channel, "flare:token:notice");
+    }
+
+    const PAYMENT_PROVIDER_ENV: &str = "FLARE_CORE__SERVICES__CAPABILITY__PLUGIN__PAYMENT_PROVIDER";
+
+    #[test]
+    fn payment_provider_accepts_ordered_lists() {
+        let env = PAYMENT_PROVIDER_ENV;
+        const FIRST: &str = "plugin.example.pay.ticket";
+        const SECOND: &str = "plugin.example.ledger.ticket";
+        let one = format!(r#"plugin = {{ payment_provider = [" {FIRST} "] }}"#);
+        let list = format!(r#"plugin = {{ payment_provider = ["{FIRST}", "{SECOND}"] }}"#);
+        let env_list = format!("[{SECOND},{FIRST}]");
+        let env_one = format!(r#"["{SECOND}"]"#);
+        for (config, overrides, expected) in [
+            (one.as_str(), &[][..], vec![FIRST]),
+            (list.as_str(), &[][..], vec![FIRST, SECOND]),
+            (
+                list.as_str(),
+                &[(env, env_list.as_str())][..],
+                vec![SECOND, FIRST],
+            ),
+            (list.as_str(), &[(env, env_one.as_str())][..], vec![SECOND]),
+            (list.as_str(), &[(env, "[]")][..], vec![]),
+        ] {
+            assert_eq!(
+                load_with_env(config, "development", overrides)
+                    .unwrap()
+                    .service
+                    .plugin
+                    .payment_provider,
+                expected
+            );
+        }
+        let error = load_with_env(
+            &one,
+            "development",
+            &[(env, "[plugin.example.pay.ticket,invalid]")],
+        )
+        .unwrap_err()
+        .to_string();
+        assert!(error.contains("plugin.payment_provider"), "{error}");
+        assert!(error.contains("candidate 2"), "{error}");
+    }
+
+    #[test]
+    fn payment_provider_rejects_scalar_values() {
+        for result in [
+            load(
+                r#"plugin = { payment_provider = "plugin.example.pay.ticket" }"#,
+                "development",
+            ),
+            load_with_env(
+                "",
+                "development",
+                &[(PAYMENT_PROVIDER_ENV, "plugin.example.pay.ticket")],
+            ),
+        ] {
+            let error = result.unwrap_err().to_string();
+            assert!(
+                error.contains("services.capability.plugin.payment_provider")
+                    && error.contains("expected a sequence"),
+                "{error}"
+            );
+        }
     }
 
     #[test]
     fn out_of_range_and_conflicting_values_are_refused() {
         let error = load(
-            "hook_executions = { retention_days = 0 }\nruntime = { dispatch_timeout_ms = 10 }\nplugin = { payment_provider = \"example\", call_signing_key = \"env:PG\" }",
+            "hook_executions = { retention_days = 0 }\nruntime = { dispatch_timeout_ms = 10 }\nplugin = { payment_provider = [\"example\"], call_signing_key = \"env:PG\" }",
             "development",
         )
         .unwrap_err()

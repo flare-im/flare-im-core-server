@@ -9,10 +9,10 @@ use crate::domain::aggregate::capability::{DISPATCH_IDENTITY_MISMATCH, VerifiedD
 
 /// Exactly one signed context header, at most 8 KiB, that verifies; anything else is
 /// `UNAUTHENTICATED`.
-pub(crate) fn verify_dispatch_origin(
-    metadata: &MetadataMap,
+pub(crate) fn verify_dispatch_origin<'a>(
+    metadata: &'a MetadataMap,
     verifier: &SignedContextVerifier,
-) -> Result<VerifiedDispatchOrigin, Status> {
+) -> Result<(VerifiedDispatchOrigin, &'a str), Status> {
     let mut headers = metadata.get_all("x-flare-ctx").iter();
     let token = headers
         .next()
@@ -25,12 +25,15 @@ pub(crate) fn verify_dispatch_origin(
     let claims = verifier
         .verify(token)
         .map_err(|_| Status::unauthenticated("invalid signed dispatch context"))?;
-    Ok(VerifiedDispatchOrigin::new(
-        claims.actor_type == SignedActorType::User,
-        claims.app_id,
-        claims.actor_id,
-        claims.request_id,
-        claims.roles,
+    Ok((
+        VerifiedDispatchOrigin::new(
+            claims.actor_type == SignedActorType::User,
+            claims.app_id,
+            claims.actor_id,
+            claims.request_id,
+            claims.roles,
+        ),
+        token,
     ))
 }
 
@@ -162,7 +165,7 @@ mod tests {
     #[test]
     fn a_verified_origin_binds_only_its_own_user_app_and_request() {
         let good = token(&signer(54), SignedActorType::User);
-        let origin = verify_dispatch_origin(&metadata(&[&good]), &verifier(54)).unwrap();
+        let (origin, _) = verify_dispatch_origin(&metadata(&[&good]), &verifier(54)).unwrap();
         assert!(require_user_binding(&origin, "app-a", "u1", "r1").is_ok());
         for (app, user, request) in [
             ("other", "u1", "r1"),
@@ -174,7 +177,7 @@ mod tests {
             assert_eq!(status.message(), DISPATCH_IDENTITY_MISMATCH);
         }
         let service = token(&signer(54), SignedActorType::Service);
-        let service = verify_dispatch_origin(&metadata(&[&service]), &verifier(54)).unwrap();
+        let (service, _) = verify_dispatch_origin(&metadata(&[&service]), &verifier(54)).unwrap();
         let status = require_user_binding(&service, "app-a", "u1", "r1").unwrap_err();
         assert_eq!(status.code(), tonic::Code::PermissionDenied);
     }
@@ -182,8 +185,11 @@ mod tests {
     #[test]
     fn the_dispatch_context_carries_the_verified_identity() {
         let good = token(&signer(54), SignedActorType::User);
-        let ctx =
-            dispatch_context(verify_dispatch_origin(&metadata(&[&good]), &verifier(54)).unwrap());
+        let ctx = dispatch_context(
+            verify_dispatch_origin(&metadata(&[&good]), &verifier(54))
+                .unwrap()
+                .0,
+        );
         assert_eq!(ctx.request_id(), "r1");
         assert_eq!(ctx.app_id(), Some("app-a"));
         assert_eq!(ctx.user_id(), Some("u1"));

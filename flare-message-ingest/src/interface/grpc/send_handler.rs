@@ -25,6 +25,7 @@ use prost_types;
 use tonic::{Request, Response, Status};
 use tracing::instrument;
 
+mod card_user;
 mod gateway_routes;
 
 /// 上行发送 gRPC：`SendMessage` / `BatchSendMessage` / `SendSystemMessage` 等。
@@ -300,7 +301,7 @@ impl MessageSendService for MessageSendGrpcHandler {
             }
         };
 
-        let req = request.into_inner();
+        let (metadata, _, req) = request.into_parts();
         if req.sync {
             self.metrics
                 .observe_send_stage("grpc_request_decode", "error", decode_start.elapsed());
@@ -313,6 +314,8 @@ impl MessageSendService for MessageSendGrpcHandler {
         })?;
         authorize_message(&ctx, &message, false, &self.trusted_integrations)?;
         request_conversation_matches(&ctx, &req.conversation_id, &message)?;
+        let ctx =
+            card_user::with_card_policy_context(&ctx, &metadata, self.message_verifier.as_ref())?;
         self.metrics
             .observe_send_stage("grpc_request_decode", "success", decode_start.elapsed());
 

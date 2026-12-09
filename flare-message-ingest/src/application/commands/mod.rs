@@ -5,3 +5,6 @@
 pub mod message_send_commands;
 
 pub use message_send_commands::*;
+
+/// The user verified for a platform card's send policy, separate from its write credential.
+pub(crate) struct CardPostPolicyContext(pub flare_im_core_contracts::Ctx);

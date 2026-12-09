@@ -5,6 +5,7 @@ use std::collections::{BTreeMap, HashMap};
 use std::sync::Arc;
 
 use flare_im_core_capability_core::plugin::PluginManifest;
+use flare_im_core_capability_core::plugin::manifest::{InstalledPlugin, InstalledSet};
 use flare_im_core_capability_core::plugin::resource::HostCapability;
 use flare_im_core_capability_core::plugin::runtime::{
     PluginDeployment, PluginProjection, PluginRuntimeSnapshot, ProjectedLifecycle, ProjectedPlugin,
@@ -207,27 +208,167 @@ fn resolve_one(
 /// Dependencies stay enabled at compatible versions, including when a parent lost its runtime
 /// health here and the platform does not know yet.
 fn retain_satisfied(plugins: &mut Vec<ResolvedPlugin>) {
+    let enabled = enabled_plugins(plugins);
+    // Evaluate declarations together, before pruning dependencies against the remaining set.
+    plugins.retain(|plugin| {
+        !plugin.grant.enabled
+            || !plugin
+                .manifest()
+                .conflicts
+                .iter()
+                .any(|id| enabled.contains_key(id))
+    });
     loop {
-        let versions: BTreeMap<String, String> = plugins
-            .iter()
-            .filter(|p| p.grant.enabled && !p.grant.revoked)
-            .map(|p| (p.grant.plugin_id.clone(), p.grant.plugin_version.clone()))
-            .collect();
+        let enabled = enabled_plugins(plugins);
         let before = plugins.len();
         plugins.retain(|plugin| {
-            !plugin.grant.enabled
-                || plugin.manifest().dependencies.iter().all(|dependency| {
-                    match versions.get(&dependency.plugin_id) {
-                        None => dependency.optional,
-                        Some(version) => semver::VersionReq::parse(&dependency.version_range)
-                            .ok()
-                            .zip(semver::Version::parse(version).ok())
-                            .is_some_and(|(range, version)| range.matches(&version)),
-                    }
-                })
+            !plugin.grant.enabled || plugin.manifest().dependencies_satisfied(&enabled)
         });
         if before == plugins.len() {
             return;
         }
+    }
+}
+
+fn enabled_plugins(plugins: &[ResolvedPlugin]) -> InstalledSet {
+    plugins
+        .iter()
+        .filter(|plugin| plugin.grant.enabled && !plugin.grant.revoked && !plugin.grant.suspended)
+        .map(|plugin| {
+            (
+                plugin.grant.plugin_id.clone(),
+                InstalledPlugin {
+                    version: plugin.grant.plugin_version.clone(),
+                    enabled: true,
+                },
+            )
+        })
+        .collect()
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use flare_im_core_capability_core::plugin::{
+        authorization::AppPluginGrant, runtime::digest_bytes,
+    };
+    use serde_json::{Value, json};
+
+    const SOURCE: &str = "plugin.example.consumer";
+    const PAY: &str = "plugin.example.pay";
+    const LEDGER: &str = "plugin.example.ledger";
+
+    fn plugin(id: &str, version: &str, configure: impl FnOnce(&mut Value)) -> ResolvedPlugin {
+        let artifact_digest = format!("sha256:{}", "a".repeat(64));
+        let operation = format!("{id}.run");
+        let mut raw = json!({
+            "manifestVersion":1, "apiVersion":"1.0", "pluginId":id, "version":version,
+            "displayName":"Example", "publisher":{"publisherId":"test","displayName":"Test"},
+            "runtime":{"kind":"grpc", "service":format!("{id}.v1.PluginService"),
+                "protocol":"flare.capability.v1"},
+            "artifact":{"digest":artifact_digest},
+            "capabilities":[{"id":id,"operations":[{"id":"run","inputSchema":{"type":"object"},
+                "outputSchema":{"type":"object"},"permissionIds":[operation],
+                "idempotent":true,"timeoutMs":1000}]}],
+            "permissions":[{"id":operation,"description":"Run","dataScopes":[],"riskLevel":"low"}],
+            "features":[{"id":"run","label":{"en-US":"Run"},"gates":{"operations":[operation]}}]
+        });
+        configure(&mut raw);
+        let bytes = serde_json::to_vec(&raw).unwrap();
+        let digest = digest_bytes(&bytes);
+        let grant = AppPluginGrant {
+            grant_id: format!("grant-{id}"),
+            app_id: "app-a".into(),
+            plugin_id: id.into(),
+            plugin_version: version.into(),
+            manifest_digest: digest.clone(),
+            revision: 1,
+            enabled: true,
+            revoked: false,
+            suspended: false,
+            approved_operations: Default::default(),
+            approved_permissions: Default::default(),
+            approved_data_scopes: Default::default(),
+            valid_from_ms: 1_000,
+            valid_until_ms: 2_000,
+        };
+        let deployment = PluginDeployment {
+            deployment_id: format!("deployment-{id}"),
+            plugin_id: id.into(),
+            plugin_version: version.into(),
+            manifest_digest: digest,
+            artifact_digest,
+            grpc_authority: "http://127.0.0.1:1".into(),
+        };
+        ResolvedPlugin::new(
+            grant,
+            Arc::new(PluginManifest::from_json(&bytes).unwrap()),
+            deployment,
+            configuration_digest(&json!({})).unwrap(),
+            Default::default(),
+            Default::default(),
+        )
+        .unwrap()
+    }
+
+    fn source() -> ResolvedPlugin {
+        plugin(SOURCE, "1.0.0", |raw| {
+            raw["dependencyChoices"] = json!([{"alias":"pay","oneOf":[
+                {"pluginId":PAY,"versionRange":"^1"},
+                {"pluginId":LEDGER,"versionRange":"^1"}
+            ]}]);
+        })
+    }
+
+    fn retained(mut plugins: Vec<ResolvedPlugin>) -> Vec<String> {
+        retain_satisfied(&mut plugins);
+        plugins
+            .into_iter()
+            .map(|plugin| plugin.grant.plugin_id)
+            .collect()
+    }
+
+    #[test]
+    fn one_enabled_compatible_member_satisfies_the_choice() {
+        let member = plugin(PAY, "1.2.0", |_| {});
+        assert_eq!(retained(vec![source(), member]), [SOURCE, PAY]);
+    }
+
+    #[test]
+    fn a_missing_or_disabled_member_does_not_satisfy_the_choice() {
+        assert!(retained(vec![source()]).is_empty());
+        let mut member = plugin(PAY, "1.2.0", |_| {});
+        member.grant.enabled = false;
+        assert_eq!(retained(vec![source(), member]), [PAY]);
+    }
+
+    #[test]
+    fn an_enabled_member_outside_the_version_range_does_not_satisfy_the_choice() {
+        let member = plugin(PAY, "2.0.0", |_| {});
+        assert_eq!(retained(vec![source(), member]), [PAY]);
+    }
+
+    #[test]
+    fn two_enabled_compatible_members_are_ambiguous() {
+        let pay = plugin(PAY, "1.0.0", |_| {});
+        let ledger = plugin(LEDGER, "1.0.0", |_| {});
+        assert_eq!(retained(vec![source(), pay, ledger]), [PAY, LEDGER]);
+    }
+
+    #[test]
+    fn a_conflict_drops_the_declarer_and_transitive_dependents() {
+        const DIRECT: &str = "plugin.example.report";
+        let declarer = plugin(LEDGER, "1.0.0", |raw| raw["conflicts"] = json!([PAY]));
+        let target = plugin(PAY, "1.0.0", |_| {});
+        let direct = plugin(DIRECT, "1.0.0", |raw| {
+            raw["dependencies"] = json!([{"pluginId":LEDGER,"versionRange":"^1"}]);
+        });
+        let transitive = plugin("plugin.example.export", "1.0.0", |raw| {
+            raw["dependencies"] = json!([{"pluginId":DIRECT,"versionRange":"^1"}]);
+        });
+        let mut plugins = vec![transitive, direct, source(), declarer, target];
+        assert_eq!(retained(plugins.clone()), [SOURCE, PAY]);
+        plugins.reverse();
+        assert_eq!(retained(plugins), [PAY, SOURCE]);
     }
 }

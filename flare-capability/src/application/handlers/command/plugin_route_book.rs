@@ -29,9 +29,8 @@ pub struct PluginRouteBook {
     /// The deployment's web bundle switch and the client catalog's variant selection cache.
     pub(crate) catalog_selection:
         Arc<crate::application::handlers::query::catalog_selection::CatalogSelection>,
-    /// `plugin.paymentProvider`: the transient operation that checks payment credentials
-    /// ([`crate::bootstrap::config::plugin_payment_provider`]); `None` names no provider.
-    pub(crate) payment_provider: Option<String>,
+    /// Ordered transient operations that can check payment credentials.
+    pub(crate) payment_provider: Vec<String>,
     /// How a plugin endpoint is called; `None` until wired: every plugin call then fails closed.
     pub(crate) invocation: Option<Arc<dyn crate::domain::ports::capability::PluginInvocationPort>>,
 }
@@ -88,10 +87,9 @@ impl PluginRouteBook {
         );
         self
     }
-    /// `plugin.paymentProvider` of the deployment: the catalog names this operation's plugin as
-    /// the payment provider to viewers who can reach it.
-    pub fn with_payment_provider(mut self, operation: Option<String>) -> Self {
-        self.payment_provider = operation;
+    /// The catalog names the first candidate reachable by the application's viewers.
+    pub fn with_payment_provider(mut self, operations: Vec<String>) -> Self {
+        self.payment_provider = operations;
         self
     }
     pub fn with_plugin_invocation(

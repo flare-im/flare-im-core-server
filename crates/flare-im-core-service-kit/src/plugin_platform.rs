@@ -32,6 +32,9 @@ pub const PLUGIN_CARD_TYPE: &str = "flare.plugin.message.v1";
 pub const PLUGIN_CARD_PAYLOAD_SCHEMA: &str = "flare.plugin.message/v1";
 /// The only role of a card post context.
 pub const CARD_POST_ROLE: &str = "plugin.card.post";
+/// The original signed user context, forwarded only for a verified card post.
+pub const CARD_POST_USER_CONTEXT_HEADER: &str = "x-flare-card-user-ctx";
+
 /// Key id of Capability's context key.
 pub const CARD_POST_KID: &str = flare_im_server_runtime::auth::kid::CAPABILITY;
 /// Prefix of the client message id of every platform card post. The namespace is reserved: Ingest

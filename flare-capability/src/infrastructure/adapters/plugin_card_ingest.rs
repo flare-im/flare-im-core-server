@@ -196,7 +196,17 @@ impl PluginCardDelivery for GrpcPluginCardDelivery {
         })
     }
 
-    async fn post(&self, app_id: &str, message: Message) -> Result<PostedCard, CardPostError> {
+    async fn post(
+        &self,
+        app_id: &str,
+        message: Message,
+        user_context: Option<&str>,
+    ) -> Result<PostedCard, CardPostError> {
+        let mut origin: tonic::metadata::MetadataValue<tonic::metadata::Ascii> = user_context
+            .ok_or_else(|| CardPostError::Refused("missing card user context".into()))?
+            .parse()
+            .map_err(|_| CardPostError::Refused("invalid card user context".into()))?;
+        origin.set_sensitive(true);
         let request_id = card_post_request_id(app_id, &message)
             .ok_or_else(|| CardPostError::Refused("not a plugin card".into()))?;
         let token = self
@@ -225,6 +235,10 @@ impl PluginCardDelivery for GrpcPluginCardDelivery {
         });
         request.set_timeout(CALL_TIMEOUT);
         set_signed_context_token(&mut request, &token).map_err(unavailable)?;
+        request.metadata_mut().insert(
+            flare_im_core_service_kit::plugin_platform::CARD_POST_USER_CONTEXT_HEADER,
+            origin,
+        );
         let response = MessageSendServiceClient::new(channel)
             .send_message(request)
             .await

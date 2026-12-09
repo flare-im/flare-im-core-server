@@ -69,6 +69,7 @@ const POST_BACKOFF: [Duration; 2] = [Duration::from_millis(200), Duration::from_
 
 /// The call a result came from: the signed identity and the plugin it reached.
 pub struct CardPostCall<'a> {
+    pub user_context: Option<&'a str>,
     pub app_id: &'a str,
     pub user_id: &'a str,
     /// The ticket's conversation (the dispatch's), where the card goes.
@@ -473,7 +474,7 @@ impl PluginCardPoster {
                 }
             };
             let message = card_message(call, conversation_id, client_msg_id, payload, route);
-            match delivery.post(call.app_id, message).await {
+            match delivery.post(call.app_id, message, call.user_context).await {
                 Ok(card) => return Ok(card),
                 Err(error) => {
                     tracing::warn!(app_id = call.app_id, plugin_id, attempt, %error, "plugin card post failed");

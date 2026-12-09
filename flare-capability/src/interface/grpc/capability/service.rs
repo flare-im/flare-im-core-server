@@ -203,12 +203,15 @@ impl CapabilityGrpcServer {
         &self,
         origin: crate::domain::aggregate::capability::VerifiedDispatchOrigin,
         r: DispatchCapabilityRequest,
+        user_token: &str,
     ) -> Result<Response<DispatchCapabilityResponse>, Status> {
         // Bind the body before policy lookup or plugin routing; normalization or
         // defaults must not turn a caller-supplied app/user into signed identity.
         require_user_binding(&origin, &r.app_id, &r.user_id, &r.request_id)?;
         let app_id = require_canonical_dispatch_app_id(&r.app_id)?;
-        let ctx = dispatch_context(origin);
+        let ctx = Arc::new(dispatch_context(origin).insert_data(
+            crate::application::commands::DispatchUserToken(user_token.to_owned()),
+        ));
 
         if r.capability_id.is_empty() {
             return Err(Status::invalid_argument("capability_id required"));
@@ -263,10 +266,10 @@ impl CapabilityService for CapabilityGrpcServer {
         let verifier = self.dispatch_verifier.as_ref().ok_or_else(|| {
             Status::unauthenticated("signed dispatch context verifier not configured")
         })?;
-        let origin = verify_dispatch_origin(request.metadata(), verifier)?;
-        let r = request.into_inner();
-
-        self.dispatch_from_origin(origin, r).await
+        let (origin, token) = verify_dispatch_origin(request.metadata(), verifier)?;
+        let token = token.to_owned();
+        self.dispatch_from_origin(origin, request.into_inner(), &token)
+            .await
     }
 
     async fn administer(

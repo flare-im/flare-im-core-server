@@ -2,6 +2,9 @@
 //!
 //! Core keeps admission (projection, operation switches, shared budget) and the keys; this crate
 //! only adapts them to the router's directory and maps the router's answers back to the bridge.
+use flare_capability::application::handlers::query::service_directory::{
+    ServiceAdmissionError, ServiceDirectory,
+};
 use flare_capability::bootstrap::{
     CapabilityExtensions, ServiceDispatchFactory, ServiceDispatchParts,
 };
@@ -11,9 +14,6 @@ use flare_capability::capability_core::plugin::{
 };
 use flare_capability::domain::ports::service_dispatch::{
     PluginServiceDispatch, ServiceDispatchError,
-};
-use flare_capability::application::handlers::query::service_directory::{
-    ServiceAdmissionError, ServiceDirectory,
 };
 use flare_im_plugin_runtime::service::PluginServiceRouter;
 use std::sync::Arc;

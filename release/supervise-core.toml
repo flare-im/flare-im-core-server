@@ -94,6 +94,8 @@ args = ["--config", "/etc/flare/config"]
 # call_signing_key, call_public_keys, publisher_keys, config_key); plugin runtime keys come from the
 # deployments their runners report. The plugin endpoints, call_key_id, payment_provider, web_bundles
 # and notice_publishers are plain FLARE_CORE__SERVICES__CAPABILITY__... overrides.
+# Core uses the first approved candidate in each app's client catalog.
+# FLARE_CORE__SERVICES__CAPABILITY__PLUGIN__PAYMENT_PROVIDER=[plugin.example.pay.ticket,plugin.example.ledger.ticket]
 inherit_env = [
   "FLARE_CORE_INTERNAL_CTX_PUBLIC_KEY", "FLARE_CORE_INTERNAL_CTX_PUBLIC_KEYS", "FLARE_CORE_CONTROL_ISSUER_PUBLIC_KEY",
   "FLARE_CORE_AUDIT_NATS_URL", "FLARE_CORE_INTERNAL_CTX_PRIVATE_KEY",

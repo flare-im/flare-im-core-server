@@ -58,7 +58,6 @@ uuid = { workspace = true }
 chrono = { workspace = true }
 
 dashmap = "6.0"
-semver = "1"
 redis = { workspace = true }
 [dev-dependencies]
 reqwest.workspace = true

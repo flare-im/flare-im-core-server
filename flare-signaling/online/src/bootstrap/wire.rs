@@ -20,11 +20,11 @@ use crate::domain::ports::connection_event_publisher::NoopConnectionEventPublish
 use crate::domain::ports::push_binding::BindingRevocationSink;
 use crate::infrastructure::adapters::GrpcPushProxyClient;
 use crate::infrastructure::adapters::app_kick_fence::PgAppKickFence;
-use crate::infrastructure::adapters::session_revocation_projection::GrpcSessionRevocationProjection;
 use crate::infrastructure::adapters::session_redis::{
     RedisConversationRepository, RedisGatewaySweepRepository, RedisPresencePublisher,
     RedisPresenceWatcher, RedisSubscriptionRepository,
 };
+use crate::infrastructure::adapters::session_revocation_projection::GrpcSessionRevocationProjection;
 use crate::interface::grpc::OnlineHandler;
 use flare_im_core_service_kit::app_runtime::AppRuntimeCache;
 use flare_im_server_runtime::SignedContextVerifier;
@@ -105,16 +105,7 @@ pub async fn initialize(
 
     // 4. 构建领域服务
     let gateway_id = format!("gateway-{}", &uuid::Uuid::new_v4().to_string()[..8]);
-    let app_runtime = match &online_config.app_runtime_postgres {
-        Some((url, max_connections)) => AppRuntimeCache::connect(url, *max_connections)
-            .await
-            .map_err(|error| {
-                flare_im_server_runtime::error::FlareError::system(format!(
-                    "Online app runtime connection failed: {error}"
-                ))
-            })?,
-        None => AppRuntimeCache::disabled(),
-    };
+    let app_runtime = app_runtime(online_config).await?;
     let online_domain_service = Arc::new(
         OnlineStatusService::<RedisConversationRepository, NoopConnectionEventPublisher>::new(
             conversation_repository.clone(),
@@ -138,8 +129,13 @@ pub async fn initialize(
             .with_binding_revocations(binding_revocations),
     );
 
-    let user_handler =
-        user_handler(online_config, consul, user_domain_service.clone(), &app_runtime).await?;
+    let user_handler = user_handler(
+        online_config,
+        consul,
+        user_domain_service.clone(),
+        &app_runtime,
+    )
+    .await?;
     let presence_watcher_handler =
         Arc::new(OnlinePresenceWatcherHandler::new(presence_watcher.clone()));
 
@@ -186,6 +182,19 @@ pub async fn initialize(
         handoff_dispatcher,
         revocation_dispatcher,
         command_delivery,
+    })
+}
+
+async fn app_runtime(online_config: &OnlineConfig) -> Result<AppRuntimeCache> {
+    Ok(match &online_config.app_runtime_postgres {
+        Some((url, max_connections)) => AppRuntimeCache::connect(url, *max_connections)
+            .await
+            .map_err(|error| {
+                flare_im_server_runtime::error::FlareError::system(format!(
+                    "Online app runtime connection failed: {error}"
+                ))
+            })?,
+        None => AppRuntimeCache::disabled(),
     })
 }
 
@@ -379,7 +388,10 @@ fn load_rpc_verifiers(
     Option<flare_im_core_service_kit::control_auth::ControlTicketVerifier>,
     Option<SignedContextVerifier>,
 )> {
-    let control_verifier = flare_im_core_service_kit::control_auth::ControlTicketVerifier::from_config(&service.control_issuers)?;
+    let control_verifier =
+        flare_im_core_service_kit::control_auth::ControlTicketVerifier::from_config(
+            &service.control_issuers,
+        )?;
     if control_verifier.is_none() {
         tracing::warn!("control ticket issuers are missing; scheduler requests fail closed");
     }
@@ -580,20 +592,30 @@ fn redis_session_settings(
 
 #[tonic::async_trait]
 impl OnlineUserService for WiredOnlineHandler {
-    async fn get_presence(&self, request: Request<GetUserPresenceRequest>) -> std::result::Result<Response<GetUserPresenceResponse>, Status> {
+    async fn get_presence(
+        &self,
+        request: Request<GetUserPresenceRequest>,
+    ) -> std::result::Result<Response<GetUserPresenceResponse>, Status> {
         self.handle_get_user_presence(request).await
     }
 
-    async fn list_devices(&self, request: Request<ListUserDevicesRequest>) -> std::result::Result<Response<ListUserDevicesResponse>, Status> {
+    async fn list_devices(
+        &self,
+        request: Request<ListUserDevicesRequest>,
+    ) -> std::result::Result<Response<ListUserDevicesResponse>, Status> {
         self.handle_list_user_devices(request).await
     }
 
-    async fn get_device(&self, request: Request<UserDeviceRequest>) -> std::result::Result<Response<GetDeviceResponse>, Status> {
+    async fn get_device(
+        &self,
+        request: Request<UserDeviceRequest>,
+    ) -> std::result::Result<Response<GetDeviceResponse>, Status> {
         let (_, claims) = self.verified_identity(&request)?;
         self.handle_get_device(request.map(|input| GetDeviceRequest {
             user_id: claims.actor_id,
             device_id: input.device_id,
-        })).await
+        }))
+        .await
     }
 
     async fn batch_get_presence(
@@ -610,20 +632,28 @@ impl OnlineUserService for WiredOnlineHandler {
         self.handle_watch_user_presence(request).await
     }
 
-    async fn kick_device(&self, request: Request<UserKickDeviceRequest>) -> std::result::Result<Response<KickDeviceResponse>, Status> {
+    async fn kick_device(
+        &self,
+        request: Request<UserKickDeviceRequest>,
+    ) -> std::result::Result<Response<KickDeviceResponse>, Status> {
         let (_, claims) = self.verified_identity(&request)?;
         self.handle_self_kick_device(request.map(|input| KickDeviceRequest {
             user_id: claims.actor_id,
             device_id: input.device_id,
             reason: input.reason,
-        })).await
+        }))
+        .await
     }
 
-    async fn logout(&self, request: Request<UserLogoutRequest>) -> std::result::Result<Response<LogoutResponse>, Status> {
+    async fn logout(
+        &self,
+        request: Request<UserLogoutRequest>,
+    ) -> std::result::Result<Response<LogoutResponse>, Status> {
         let (_, claims) = self.verified_identity(&request)?;
         self.handle_logout(request.map(|input| LogoutRequest {
             user_id: claims.actor_id,
             conversation_id: input.conversation_id,
-        })).await
+        }))
+        .await
     }
 }

@@ -8,5 +8,5 @@ pub mod hook_config;
 mod plugin_registry;
 pub mod realtime;
 
-pub(crate) use dispatch_context::dispatch_context;
+pub(crate) use dispatch_context::{DispatchUserToken, dispatch_context};
 pub use plugin_registry::PluginRegistryCommands;

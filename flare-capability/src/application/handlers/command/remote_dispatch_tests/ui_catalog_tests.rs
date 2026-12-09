@@ -853,51 +853,244 @@ pub(super) async fn projection_issued_ahead_of_core_clock_keeps_plugins_in_effec
     }
 }
 
+fn navigation_plugin(id: &str, actions: Value, choices: Value) -> ResolvedPlugin {
+    let base = snapshot("http://127.0.0.1:1".into()).plugins.remove(0);
+    let mut raw: Value =
+        serde_json::from_str(&echo_manifest().replace("example.echo", id)).unwrap();
+    raw["dependencyChoices"] = choices;
+    raw["clientExtensions"] = serde_json::json!({"platforms":["web"], "nativeCapabilities":[],
+        "contributions":[{"kind":"page","id":format!("{id}.home"),"schemaVersion":1,
+            "requiredPermissions":[format!("{id}.run")],
+            "schema":{"title":"Home","fields":[],"actions":actions}}]});
+    let raw = serde_json::to_string(&raw).unwrap();
+    let digest = digest_bytes(raw.as_bytes());
+    let mut grant = base.grant.clone();
+    grant.plugin_id = id.into();
+    grant.grant_id = format!("grant-{id}");
+    grant.approved_operations = [format!("{id}.run")].into();
+    grant.approved_permissions = [format!("{id}.run")].into();
+    grant.manifest_digest = digest.clone();
+    let mut deployment = base.deployment.clone();
+    deployment.plugin_id = id.into();
+    deployment.deployment_id = format!("deployment-{id}");
+    deployment.manifest_digest = digest;
+    ResolvedPlugin::new(
+        grant,
+        Arc::new(PluginManifest::from_json(raw.as_bytes()).unwrap()),
+        deployment,
+        base.configuration_digest.clone(),
+        Default::default(),
+        base.features.clone(),
+    )
+    .unwrap()
+}
+
+async fn navigation_catalog(
+    plugins: Vec<ResolvedPlugin>,
+    stopped: Option<&str>,
+) -> Vec<flare_im_core_capability_core::plugin::ui::UiAction> {
+    use flare_im_core_capability_core::plugin::ui::UiCatalog;
+
+    let catalog: UiCatalog =
+        serde_json::from_value(navigation_catalog_response(plugins, stopped, false).await).unwrap();
+    catalog
+        .plugins
+        .into_iter()
+        .find(|p| p.plugin_id == "example.echo")
+        .unwrap()
+        .extensions
+        .contributions
+        .remove(0)
+        .schema
+        .actions
+}
+
+async fn navigation_catalog_response(
+    mut plugins: Vec<ResolvedPlugin>,
+    stopped: Option<&str>,
+    bundle: bool,
+) -> Value {
+    use flare_im_core_capability_core::plugin::ui::UI_CATALOG_OPERATION;
+
+    let mut projected = snapshot("http://127.0.0.1:1".into());
+    for plugin in &mut plugins {
+        plugin.grant.valid_from_ms = projected.issued_at_ms;
+        plugin.grant.valid_until_ms = projected.valid_until_ms;
+    }
+    projected.plugins = plugins;
+    projected
+        .validate(chrono::Utc::now().timestamp_millis())
+        .unwrap();
+    let reader = Arc::new(Projection(Mutex::new(Some(projected))));
+    let routes = Arc::new(PluginRouteBook::new().with_runtime_authorization(reader, None));
+    let backend = policy();
+    if let Some(operation) = stopped {
+        backend.set_app_capability("app-a", operation, false);
+    }
+    let backend: Arc<dyn CapabilityPolicyBackend> = backend;
+    let ctx = identity(SignedActorType::User);
+    let mut request = command();
+    request.capability_id = UI_CATALOG_OPERATION.into();
+    request.payload = Some(catalog_payload(bundle));
+    let response = dispatch_remote(&ctx, &request, &routes, &backend, Duration::from_secs(1))
+        .await
+        .unwrap();
+    assert_no_catalog_aliases(&response.data);
+    response.data
+}
+
+fn assert_no_catalog_aliases(value: &Value) {
+    match value {
+        Value::String(value) => assert!(!value.starts_with('@'), "catalog leaked {value}"),
+        Value::Array(items) => items.iter().for_each(assert_no_catalog_aliases),
+        Value::Object(fields) => {
+            for (key, value) in fields {
+                assert!(!key.starts_with('@'), "catalog leaked key {key}");
+                assert_no_catalog_aliases(value);
+            }
+        }
+        _ => {}
+    }
+}
+
+fn variant_navigation_plugin() -> ResolvedPlugin {
+    use serde_json::json;
+
+    let mut base = snapshot("http://127.0.0.1:1".into()).plugins.remove(0);
+    let mut raw: Value = serde_json::from_str(&echo_manifest()).unwrap();
+    let mut read = raw["capabilities"][0]["operations"][0].clone();
+    read["id"] = json!("read");
+    read["mode"] = json!("query");
+    raw["capabilities"][0]["operations"]
+        .as_array_mut()
+        .unwrap()
+        .push(read);
+    raw["features"][0]["gates"]["operations"]
+        .as_array_mut()
+        .unwrap()
+        .push(json!("example.echo.read"));
+    base.grant
+        .approved_operations
+        .insert("example.echo.read".into());
+    raw["dependencyChoices"] = json!([{"alias":"pay","optional":true,"oneOf":[
+        {"pluginId":"plugin.example.pay","versionRange":"^1"},
+        {"pluginId":"plugin.example.ledger","versionRange":"^1"}
+    ]}]);
+    let open = json!({
+        "id":"open", "label":"Open",
+        "target":{"kind":"page","pluginId":"@pay","page":"home"}
+    });
+    raw["clientExtensions"] = json!({
+        "platforms":["web"],
+        "webBundles":[{"id":"board","sha256":"ab".repeat(32),"size":4096,"bridge":1}],
+        "contributions":[
+            {"kind":"page","id":"example.echo.compose","schemaVersion":1,
+             "requiredPermissions":["example.echo.run"],"schema":{"title":"Compose"},
+             "variants":[
+                {"id":"bundle","bundle":{"id":"board","route":"/"},
+                 "requires":{"bundle":{"id":"board","bridge":1}}},
+                {"id":"plain","schema":{"title":"Compose","actions":[open,
+                    {"id":"follow","label":"Continue",
+                     "target":{"kind":"operation","operation":"example.echo.run"},
+                     "continuation":{"pluginId":"@pay","page":"home","input":{"ref":"/result/id"}}},
+                    {"id":"missing","label":"Continue",
+                     "target":{"kind":"operation","operation":"example.echo.run"},
+                     "continuation":{"pluginId":"@pay","page":"missing"}}
+                ]}}]},
+            {"kind":"message-content","id":"example.echo.card","schemaVersion":1,
+             "requiredPermissions":["example.echo.run"],"schema":{"title":"Card"},
+             "variants":[{"id":"plain","detail":{"operation":"example.echo.read",
+                 "document":{"title":"Detail","actions":[open]}}}]}
+        ]
+    });
+    with_manifest(&base, &raw.to_string())
+        .with_web_bundles(vec![board_entry()])
+        .unwrap()
+}
+
+#[tokio::test]
+pub(super) async fn catalog_rewrites_selected_variant_and_fallback_pages() {
+    use flare_im_core_capability_core::plugin::ui::lenient::{Prepared, prepare_contribution};
+    use serde_json::json;
+
+    let source = variant_navigation_plugin();
+    let provider = |id| navigation_plugin(id, json!([]), json!([]));
+    let pay = "plugin.example.pay";
+    let ledger = "plugin.example.ledger";
+    let mut blocked = provider(pay);
+    blocked.grant.approved_permissions.clear();
+    for bundle in [false, true] {
+        let vocabulary = catalog_descriptor(bundle).vocabulary();
+        for (providers, destination) in [
+            (vec![provider(pay)], Some(pay)),
+            (vec![provider(ledger)], Some(ledger)),
+            (vec![], None),
+            (vec![provider(pay), provider(ledger)], None),
+            (vec![blocked.clone()], None),
+        ] {
+            let plugins = std::iter::once(source.clone()).chain(providers).collect();
+            let catalog = navigation_catalog_response(plugins, None, bundle).await;
+            let compose = &catalog["plugins"][0]["extensions"]["contributions"][0];
+            let card = &catalog["plugins"][0]["extensions"]["contributions"][1];
+            assert!(matches!(
+                prepare_contribution(compose, &vocabulary),
+                Prepared::Ready(_)
+            ));
+            assert!(matches!(
+                prepare_contribution(card, &vocabulary),
+                Prepared::Ready(_)
+            ));
+            assert_eq!(compose["variant"], if bundle { "bundle" } else { "plain" });
+            assert!(compose.get("variants").is_none());
+            let actions = compose["schema"]["actions"].as_array().unwrap();
+            let detail_actions = card["detail"]["document"]["actions"].as_array().unwrap();
+            if let Some(id) = destination {
+                let page = format!("{id}.home");
+                assert_eq!(actions.len(), 2);
+                assert_eq!(detail_actions.len(), 1);
+                let target = json!({"kind":"page","pluginId":id,"page":page});
+                assert_eq!(actions[0]["target"], target);
+                assert_eq!(detail_actions[0]["target"], target);
+                assert_eq!(
+                    actions[1]["continuation"],
+                    json!({"pluginId":id,"page":page,"input":{"ref":"/result/id"}})
+                );
+            } else {
+                assert!(actions.is_empty() && detail_actions.is_empty());
+            }
+        }
+    }
+}
+
 #[tokio::test]
 pub(super) async fn catalog_cross_plugin_pages_require_an_enabled_approved_destination() {
-    fn projected(id: &str, actions: Value) -> ResolvedPlugin {
-        let base = snapshot("http://127.0.0.1:1".into()).plugins.remove(0);
-        let mut raw: Value =
-            serde_json::from_str(&echo_manifest().replace("example.echo", id)).unwrap();
-        raw["clientExtensions"] = serde_json::json!({"platforms":["web"], "nativeCapabilities":[],
-            "contributions":[{"kind":"page","id":format!("{id}.home"),"schemaVersion":1,
-                "requiredPermissions":[format!("{id}.run")],
-                "schema":{"title":"Home","fields":[],"actions":actions}}]});
-        let raw = serde_json::to_string(&raw).unwrap();
-        let digest = digest_bytes(raw.as_bytes());
-        let mut grant = base.grant.clone();
-        grant.plugin_id = id.into();
-        grant.grant_id = format!("grant-{id}");
-        grant.approved_operations = [format!("{id}.run")].into();
-        grant.approved_permissions = [format!("{id}.run")].into();
-        grant.manifest_digest = digest.clone();
-        let mut deployment = base.deployment.clone();
-        deployment.plugin_id = id.into();
-        deployment.deployment_id = format!("deployment-{id}");
-        deployment.manifest_digest = digest;
-        ResolvedPlugin::new(
-            grant,
-            Arc::new(PluginManifest::from_json(raw.as_bytes()).unwrap()),
-            deployment,
-            base.configuration_digest.clone(),
-            Default::default(),
-            base.features.clone(),
-        )
-        .unwrap()
-    }
-    let source = projected(
+    let source = navigation_plugin(
         "example.echo",
         serde_json::json!([
             {"id":"local","label":"Local","target":{"kind":"page","page":"example.echo.home"}},
-            {"id":"peer","label":"Peer","target":{"kind":"page","pluginId":"example.peer","page":"example.peer.home"}},
-            {"id":"absent","label":"Absent","target":{"kind":"page","pluginId":"example.peer","page":"example.peer.missing"}}
+            {"id":"peer","label":"Peer","target":{"kind":"page","pluginId":"plugin.example.pay","page":"plugin.example.pay.home"}},
+            {"id":"absent","label":"Absent","target":{"kind":"page","pluginId":"plugin.example.pay","page":"plugin.example.pay.missing"}},
+            {"id":"alias","label":"Alias","target":{"kind":"page","pluginId":"@pay","page":"home"}},
+            {"id":"follow","label":"Follow","target":{"kind":"operation","operation":"example.echo.run"},
+                "continuation":{"pluginId":"@pay","page":"home","input":{"ref":"/result/id"}}},
+            {"id":"missing","label":"Missing","target":{"kind":"operation","operation":"example.echo.run"},
+                "continuation":{"pluginId":"@pay","page":"missing"}}
         ]),
+        serde_json::json!([{"alias":"pay","optional":true,"oneOf":[
+            {"pluginId":"plugin.example.pay","versionRange":"^1"},
+            {"pluginId":"plugin.example.ledger","versionRange":"^1"}
+        ]}]),
     );
-    let peer = projected("example.peer", serde_json::json!([]));
-    let ctx = identity(SignedActorType::User);
-    let mut request = command();
-    request.capability_id = flare_im_core_capability_core::plugin::ui::UI_CATALOG_OPERATION.into();
-    request.payload = Some(catalog_payload(false));
+    let peer = navigation_plugin(
+        "plugin.example.pay",
+        serde_json::json!([]),
+        serde_json::json!([]),
+    );
+    let alternate = navigation_plugin(
+        "plugin.example.ledger",
+        serde_json::json!([]),
+        serde_json::json!([]),
+    );
     for reversed in [false, true] {
         for blocked in [
             "none",
@@ -907,6 +1100,8 @@ pub(super) async fn catalog_cross_plugin_pages_require_an_enabled_approved_desti
             "permission",
             "operation",
             "switch",
+            "ambiguous",
+            "alternate",
         ] {
             let mut peer = peer.clone();
             match blocked {
@@ -916,53 +1111,56 @@ pub(super) async fn catalog_cross_plugin_pages_require_an_enabled_approved_desti
                 "operation" => peer.grant.approved_operations.clear(),
                 _ => {}
             }
-            let mut projected = snapshot("http://127.0.0.1:1".into());
-            projected.plugins = vec![source.clone()];
-            if blocked != "absent" {
-                projected.plugins.push(peer);
+            let mut projected = vec![source.clone()];
+            if !matches!(blocked, "absent" | "alternate") {
+                projected.push(peer);
+            }
+            if matches!(blocked, "ambiguous" | "alternate") {
+                projected.push(alternate.clone());
             }
             if reversed {
-                projected.plugins.reverse();
+                projected.reverse();
             }
-            for plugin in &mut projected.plugins {
-                plugin.grant.valid_from_ms = projected.issued_at_ms;
-                plugin.grant.valid_until_ms = projected.valid_until_ms;
-            }
-            projected
-                .validate(chrono::Utc::now().timestamp_millis())
-                .unwrap();
-            let reader = Arc::new(Projection(Mutex::new(Some(projected))));
-            let routes = Arc::new(PluginRouteBook::new().with_plugin_invocation(Arc::new(crate::infrastructure::adapters::plugin_invocation_grpc::PluginInvocationGrpcAdapter::default())).with_runtime_authorization(reader, None));
-            let backend = policy();
-            if blocked == "switch" {
-                backend.set_app_capability("app-a", "example.peer.run", false);
-            }
-            let backend: Arc<dyn CapabilityPolicyBackend> = backend;
-            let response =
-                dispatch_remote(&ctx, &request, &routes, &backend, Duration::from_secs(1))
-                    .await
-                    .unwrap();
-            let catalog: flare_im_core_capability_core::plugin::ui::UiCatalog =
-                serde_json::from_value(response.data).unwrap();
-            let actions = &catalog
-                .plugins
-                .iter()
-                .find(|p| p.plugin_id == "example.echo")
-                .unwrap()
-                .extensions
-                .contributions[0]
-                .schema
-                .actions;
-            let ids: Vec<_> = actions.iter().map(|a| a.id.as_str()).collect();
-            assert_eq!(
-                ids,
-                if blocked == "none" {
-                    vec!["local", "peer"]
-                } else {
-                    vec!["local"]
-                },
-                "destination {blocked}, reversed={reversed}"
-            );
+            let stopped = (blocked == "switch").then_some("plugin.example.pay.run");
+            let actions = navigation_catalog(projected, stopped).await;
+            assert_navigation_actions(&actions, blocked);
         }
+    }
+}
+
+fn assert_navigation_actions(
+    actions: &[flare_im_core_capability_core::plugin::ui::UiAction],
+    blocked: &str,
+) {
+    use flare_im_core_capability_core::plugin::ui::UiActionTarget;
+    let ids: Vec<_> = actions.iter().map(|action| action.id.as_str()).collect();
+    assert_eq!(
+        ids,
+        match blocked {
+            "none" => vec!["local", "peer", "alias", "follow"],
+            "alternate" => vec!["local", "alias", "follow"],
+            "ambiguous" => vec!["local", "peer"],
+            _ => vec!["local"],
+        },
+        "destination {blocked}",
+    );
+    if matches!(blocked, "none" | "alternate") {
+        let id = if blocked == "none" {
+            "plugin.example.pay"
+        } else {
+            "plugin.example.ledger"
+        };
+        let page = format!("{id}.home");
+        assert_eq!(
+            actions[actions.len() - 2].target,
+            UiActionTarget::Page {
+                plugin_id: Some(id.into()),
+                page: page.clone()
+            },
+        );
+        let transition = actions.last().unwrap().continuation.as_ref().unwrap();
+        assert_eq!(transition.plugin_id.as_deref(), Some(id));
+        assert_eq!(transition.page, page);
+        assert_eq!(transition.input["ref"], "/result/id");
     }
 }

@@ -157,6 +157,7 @@ impl PluginCardDelivery for ScriptedDelivery {
         &self,
         app_id: &str,
         message: Message,
+        _user_context: Option<&str>,
     ) -> std::result::Result<PostedCard, CardPostError> {
         self.posts.lock().unwrap().push((app_id.into(), message));
         let mut answers = self.answers.lock().unwrap();
@@ -213,6 +214,7 @@ async fn post(fixture: &Fixture, input: &Value, data: Value) -> Result<Value> {
         .poster
         .post_result(
             CardPostCall {
+                user_context: None,
                 app_id: "app-a",
                 user_id: "u1",
                 conversation_id: Some("2-group-a"),
@@ -496,6 +498,7 @@ async fn without_posting_configured_every_card_is_given_up() {
     let result = poster
         .post_result(
             CardPostCall {
+                user_context: None,
                 app_id: "app-a",
                 user_id: "u1",
                 conversation_id: Some("2-group-a"),
@@ -589,6 +592,7 @@ async fn an_entity_with_a_card_is_never_posted_again_nor_rolled_back() {
             .poster
             .post_result(
                 CardPostCall {
+                    user_context: None,
                     app_id: "app-a",
                     user_id: "u1",
                     conversation_id: conversation,

@@ -48,10 +48,11 @@ pub trait PluginCardDelivery: Send + Sync {
     ) -> std::result::Result<CardRoute, CardPostError>;
 
     /// Send `message` (a plugin card whose sender is the ticket's user) through Ingest with
-    /// Capability's card post context.
+    /// Capability's card post context and the original user context for message policy.
     async fn post(
         &self,
         app_id: &str,
         message: Message,
+        user_context: Option<&str>,
     ) -> std::result::Result<PostedCard, CardPostError>;
 }

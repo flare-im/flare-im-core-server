@@ -15,7 +15,7 @@ use super::{
     IdempotencyReservation, MessageIngestHandler, after_pre_send, apply_stage_timeout,
     ensure_app_attributes_match, recoverable_publish_failure_outcome,
 };
-use crate::application::commands::{SendMessageCommand, SendMessageOutcome};
+use crate::application::commands::{CardPostPolicyContext, SendMessageCommand, SendMessageOutcome};
 use crate::application::handlers::command::build_conversation_ensure_request_from_message;
 use crate::domain::aggregate::PersistenceMode;
 use crate::domain::aggregate::SendAckDurability;
@@ -156,11 +156,17 @@ impl MessageIngestHandler {
             .is_some()
             .then(|| message.clone());
         let conversation_id = message.conversation_id.clone();
+        let policy_ctx = ctx
+            .get_data::<CardPostPolicyContext>()
+            .map_or(ctx, |policy| &policy.0);
         let hook_context = self
             .measure_stage(
                 "pre_send_hook",
-                self.extension_orchestrator
-                    .execute_pre_send(ctx, message, execute_user_pre_send),
+                self.extension_orchestrator.execute_pre_send(
+                    policy_ctx,
+                    message,
+                    execute_user_pre_send,
+                ),
             )
             .await?;
         let mut message = after_pre_send(hook_context.message, card_post, &conversation_id)?;

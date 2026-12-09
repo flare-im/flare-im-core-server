@@ -52,9 +52,14 @@ impl CapabilityUserService for CapabilityGrpcServer {
         request: Request<DispatchUserCapabilityRequest>,
     ) -> Result<Response<DispatchUserCapabilityResponse>, Status> {
         let ctx = flare_im_server_runtime::require_ctx_from_request(&request)?;
-        let claims = ctx
+        let verified = ctx
             .get_data::<VerifiedContext>()
-            .and_then(VerifiedContext::claims)
+            .ok_or_else(|| Status::unauthenticated("signed capability context required"))?;
+        let claims = verified
+            .claims()
+            .ok_or_else(|| Status::unauthenticated("signed capability context required"))?;
+        let user_token = verified
+            .token()
             .ok_or_else(|| Status::unauthenticated("signed capability context required"))?;
         let input = request.into_inner();
         if input.request_id.is_empty()
@@ -90,6 +95,7 @@ impl CapabilityUserService for CapabilityGrpcServer {
                     payload_json,
                     message_id: input.message_id,
                 },
+                user_token,
             )
             .await
             .map_err(dispatch_failure)?
