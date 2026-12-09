@@ -63,8 +63,12 @@ impl ApplicationBootstrap {
         let service_name = runtime_plan.service_name.clone();
         let verifier = event_identity_verifier(&config.service)?;
         let identity_layer = event_identity_layer(verifier.clone());
-        let action_context = management_rpc_layer("flare.message.v1.MessageUserActionService", verifier.clone())?;
-        let event_context = management_rpc_layer("flare.message.v1.MessageUserEventService", verifier)?;
+        let action_context = management_rpc_layer(
+            "flare.message.v1.MessageUserActionService",
+            verifier.clone(),
+        )?;
+        let event_context =
+            management_rpc_layer("flare.message.v1.MessageUserEventService", verifier)?;
         let grpc_metrics =
             flare_im_core_service_kit::metrics::GrpcMetricsLayer::new(service_name.clone());
         let action_grpc = context.message_action_grpc.clone();
@@ -303,9 +307,9 @@ fn event_identity_layer(
 ) -> flare_im_server_runtime::SignedIdentityLayer {
     use flare_im_server_runtime::SignedActorType;
     flare_im_server_runtime::SignedIdentityLayer::new(verifier).allow_actor_types([
-            SignedActorType::User,
-            SignedActorType::AppAdmin,
-            SignedActorType::Service,
-            SignedActorType::System,
-        ])
+        SignedActorType::User,
+        SignedActorType::AppAdmin,
+        SignedActorType::Service,
+        SignedActorType::System,
+    ])
 }

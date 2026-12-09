@@ -619,7 +619,8 @@ async fn build_authenticated_server(
             access_config.service.default_app_id.clone(),
             app_runtime,
             access_config.service.app_policy,
-        ).with_metrics(metrics.clone()),
+        )
+        .with_metrics(metrics.clone()),
     );
 
     // 13. 长连接服务器
