@@ -5,11 +5,13 @@
 # `failed to load manifest`（注意它不会退回 registry —— `{ version, path }` 双写
 # 只在 cargo publish 时才换成 registry 版本）。
 #
-# 默认拒绝，只有五个 COPY 输入进入上下文。尤其不发送 Deploy 的私有
+# 默认拒绝，只有 COPY 的输入进入上下文。尤其不发送 Deploy 的私有
 # .local 证据、运行凭据或工作区根 capture 文件；下方再排除允许仓中的运行产物。
 **
 !flare-im-notify-rules/
 !flare-im-notify-rules/**
+!flare-im-core-protocol/
+!flare-im-core-protocol/**
 !flare-im-core-protocol-grpc/
 !flare-im-core-protocol-grpc/**
 !flare-im-transport/
