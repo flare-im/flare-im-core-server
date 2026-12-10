@@ -26,9 +26,9 @@ pub use flare_im_server_runtime::discovery::{
 };
 
 pub use channel_resolve::{
-    DISCOVERY_CHANNEL_TIMEOUT, DISCOVERY_ROUTE_PREFIX, GrpcChannelResolver, ROUTE_FORGET_INTERVAL,
-    STATIC_ACCESS_GATEWAY_GRPC_URI, StaticChannelPolicy, connect_static_channel,
-    connect_static_channel_lazy, connect_static_channel_lazy_with,
+    DISCOVERY_CHANNEL_TIMEOUT, DISCOVERY_ROUTE_PREFIX, GrpcChannelResolver, PluginChannels,
+    ROUTE_FORGET_INTERVAL, STATIC_ACCESS_GATEWAY_GRPC_URI, StaticChannelPolicy,
+    connect_static_channel, connect_static_channel_lazy, connect_static_channel_lazy_with,
     connect_static_channel_lazy_with_policy, default_static_grpc_fallback,
     discovery_route_authority, is_discovery_route_authority, is_transport_failure,
     service_name_from_discovery_route, static_grpc_endpoint,

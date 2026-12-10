@@ -1,5 +1,5 @@
 use super::*;
-use crate::domain::ports::capability::{PluginRefusal, PluginReply};
+use crate::domain::ports::capability::{PluginInvocationPort, PluginRefusal, PluginReply};
 use serde_json::json;
 
 struct Scripted(PluginReply);
@@ -26,9 +26,14 @@ fn call(user_id: Option<&str>) -> PluginCall<'_> {
 }
 
 async fn answer(reply: PluginReply, user_id: Option<&str>) -> CapabilityDispatchResult {
-    call_plugin(&Scripted(reply), call(user_id), Duration::from_secs(1))
-        .await
-        .unwrap()
+    call_plugin(
+        &Scripted(reply),
+        call(user_id),
+        &manifest_with_error(),
+        Duration::from_secs(1),
+    )
+    .await
+    .unwrap()
 }
 
 #[tokio::test]
@@ -42,27 +47,29 @@ async fn each_reply_kind_becomes_the_same_dispatch_result() {
     );
 
     let rejected = || PluginReply::Rejected {
-        error_code: "POLL_CLOSED".into(),
-        error_message: "closed".into(),
+        error_code: DECLARED_ERROR.into(),
     };
-    let staff = answer(rejected(), None).await;
-    assert!(!staff.success);
-    assert_eq!(staff.data["errorCode"], "POLL_CLOSED");
-    assert_eq!(staff.data["errorMessage"], "closed");
-    let member = answer(rejected(), Some("u1")).await;
-    assert!(member.data.get("errorMessage").is_none());
-
+    for user_id in [None, Some("u1")] {
+        let result = answer(rejected(), user_id).await;
+        assert!(!result.success);
+        assert_eq!(result.data["errorCode"], DECLARED_ERROR);
+        assert!(result.data.get("errorMessage").is_none());
+        let rejection = result.plugin_rejection.unwrap();
+        assert_eq!(rejection.code, DECLARED_ERROR);
+        assert_eq!(rejection.status, 410);
+        assert!(rejection.retryable);
+    }
     let refused = answer(
         PluginReply::Refused {
             refusal: PluginRefusal::FailedPrecondition,
-            reason: "POLL_CLOSED".into(),
+            reason: DECLARED_ERROR.into(),
         },
         None,
     )
     .await;
     assert!(!refused.success);
-    assert_eq!(refused.data["errorCode"], "POLL_CLOSED");
-    assert!(refused.data.get("errorMessage").is_none());
+    assert_eq!(refused.data["errorCode"], DECLARED_ERROR);
+    assert!(refused.plugin_rejection.is_some());
     let platform_code = answer(
         PluginReply::Refused {
             refusal: PluginRefusal::InvalidArgument,
@@ -72,6 +79,7 @@ async fn each_reply_kind_becomes_the_same_dispatch_result() {
     )
     .await;
     assert_eq!(platform_code.data["errorCode"], "PLUGIN_REJECTED");
+    assert!(platform_code.plugin_rejection.is_none());
 }
 
 #[test]
@@ -88,6 +96,7 @@ fn only_ticket_refusals_are_credential_refusals() {
     ] {
         let answer = plugin_answer(
             &call(None),
+            &manifest_with_error(),
             PluginReply::Refused {
                 refusal,
                 reason: String::new(),

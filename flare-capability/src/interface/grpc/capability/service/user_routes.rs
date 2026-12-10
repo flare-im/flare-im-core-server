@@ -9,12 +9,11 @@ use flare_im_core_protocol_grpc::{
     flare::gateway::v1::JsonValue,
 };
 use flare_im_core_service_kit::plugin_platform::{
-    CAPABILITY_OUTCOME_UNKNOWN, PLATFORM_DENIAL_CODES, is_error_code,
+    CAPABILITY_DISPATCH_RATE_LIMITED, CAPABILITY_INPUT_TOO_LARGE, CAPABILITY_OUTCOME_UNKNOWN,
+    PLATFORM_DENIAL_CODES, PLUGIN_REJECTED,
 };
-use flare_im_server_runtime::gateway::errors::GatewayError;
 use flare_im_server_runtime::{SignedActorType, VerifiedContext, error::grpc::decode_error_detail};
 use tonic::Code;
-use tonic::codegen::http::StatusCode;
 
 use crate::{
     application::queries::list_registered_capabilities,
@@ -98,27 +97,21 @@ impl CapabilityUserService for CapabilityGrpcServer {
                 user_token,
             )
             .await
-            .map_err(dispatch_failure)?
-            .into_inner()
-            .result
-            .ok_or_else(outcome_unknown)?;
+            .map_err(dispatch_failure)?;
         map_outcome(output).map(Response::new)
     }
 }
 
-fn map_outcome(output: ProtoDispatchResult) -> Result<DispatchUserCapabilityResponse, Status> {
-    let data: serde_json::Value =
-        serde_json::from_str(&output.result_json).map_err(|_| outcome_unknown())?;
-    if !output.success
-        && let Some(reason) = data
-            .get("errorCode")
-            .and_then(serde_json::Value::as_str)
-            .filter(|reason| is_error_code(reason))
-    {
-        return Err(GatewayError::rpc_http_status(
+fn map_outcome(output: CapabilityDispatchResult) -> Result<DispatchUserCapabilityResponse, Status> {
+    if let Some(rejection) = output.plugin_rejection {
+        return Err(plugin_rejection_status(rejection));
+    }
+    if !output.success && output.data.get("errorCode").is_some() {
+        return Err(GatewayError::rpc_http_status_with_retry(
             StatusCode::UNPROCESSABLE_ENTITY,
-            reason,
+            PLUGIN_REJECTED,
             "capability command refused",
+            Some(false),
         ));
     }
     Ok(DispatchUserCapabilityResponse {
@@ -127,20 +120,45 @@ fn map_outcome(output: ProtoDispatchResult) -> Result<DispatchUserCapabilityResp
         plugin_id: output.plugin_id,
         capability_id: output.capability_id,
         data: Some(JsonValue {
-            utf8: output.result_json.into_bytes(),
+            utf8: output.data.to_string().into_bytes(),
         }),
-        error: (!output.error_message.is_empty()).then_some(output.error_message),
+        error: output.error,
+    })
+}
+
+pub(super) fn dispatch_input_failure(error: Status) -> Status {
+    decode_error_detail(&error)
+        .and_then(|detail| input_failure(&detail.reason))
+        .unwrap_or(error)
+}
+
+fn input_failure(reason: &str) -> Option<Status> {
+    (reason == CAPABILITY_INPUT_TOO_LARGE).then(|| {
+        GatewayError::rpc_http_status_with_retry(
+            StatusCode::PAYLOAD_TOO_LARGE,
+            CAPABILITY_INPUT_TOO_LARGE,
+            "capability input too large",
+            Some(false),
+        )
     })
 }
 
 fn dispatch_failure(error: Status) -> Status {
     if let Some(detail) = decode_error_detail(&error) {
+        if let Some(status) = input_failure(&detail.reason) {
+            return status;
+        }
         if let Some((reason, http)) = PLATFORM_DENIAL_CODES
             .iter()
             .find(|(reason, _)| *reason == detail.reason)
             && let Ok(http) = StatusCode::from_u16(*http)
         {
-            return GatewayError::rpc_http_status(http, *reason, "capability command refused");
+            return GatewayError::rpc_http_status_with_retry(
+                http,
+                *reason,
+                "capability command refused",
+                (*reason == CAPABILITY_DISPATCH_RATE_LIMITED).then_some(true),
+            );
         }
         let unavailable = flare_im_server_runtime::error::ErrorCode::ServiceUnavailable.as_str();
         if error.code() == Code::Unavailable && detail.reason == unavailable {
@@ -182,6 +200,50 @@ fn outcome_unknown() -> Status {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn dispatch_http_keeps_input_size_quota_and_manifest_rejection_distinct() {
+        use flare_im_server_runtime::error::{ErrorBuilder, ErrorCode};
+
+        for (upstream, status, reason) in [
+            (
+                input_too_large_status(),
+                StatusCode::PAYLOAD_TOO_LARGE,
+                CAPABILITY_INPUT_TOO_LARGE,
+            ),
+            (
+                capability_error_to_status(
+                    ErrorBuilder::new(
+                        ErrorCode::ResourceExhausted,
+                        CAPABILITY_DISPATCH_RATE_LIMITED,
+                    )
+                    .build_error()
+                    .into(),
+                ),
+                StatusCode::TOO_MANY_REQUESTS,
+                CAPABILITY_DISPATCH_RATE_LIMITED,
+            ),
+        ] {
+            let error = GatewayError::from_rpc(dispatch_failure(upstream));
+            assert_eq!(error.status, status);
+            assert_eq!(error.reason, reason);
+        }
+
+        let mut outcome =
+            CapabilityDispatchResult::fail("r1", "example.route", "example.route.run", "refused");
+        outcome.data = serde_json::json!({"errorCode": PLUGIN_REJECTED});
+        let generic = GatewayError::from_rpc(map_outcome(outcome.clone()).unwrap_err());
+        assert_eq!(generic.status, StatusCode::UNPROCESSABLE_ENTITY);
+        assert_eq!(generic.reason, PLUGIN_REJECTED);
+        outcome.plugin_rejection = Some(PluginRejection {
+            code: "plugin.example.route.conflict".into(),
+            status: 425,
+            retryable: true,
+        });
+        let declared = GatewayError::from_rpc(map_outcome(outcome).unwrap_err());
+        assert_eq!(declared.status.as_u16(), 425);
+        assert_eq!(declared.reason, "plugin.example.route.conflict");
+    }
 
     #[test]
     fn dispatch_preserves_confirmed_lapses_and_storage_outages() {

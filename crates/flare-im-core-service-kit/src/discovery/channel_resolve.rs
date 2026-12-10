@@ -98,14 +98,71 @@ pub fn service_name_from_discovery_route(authority: &str) -> Option<&str> {
         .filter(|s| !s.trim().is_empty())
 }
 
-fn normalize_static_authority(grpc_authority: &str) -> Result<String, String> {
-    Ok(
-        if grpc_authority.starts_with("http://") || grpc_authority.starts_with("https://") {
-            grpc_authority.to_string()
-        } else {
-            format!("http://{grpc_authority}")
-        },
-    )
+/// Plugin authorities come from the authorized deployment projection. This cache is separate
+/// from internal service discovery, where explicit plaintext routes can be configured.
+pub struct PluginChannels {
+    ca: Option<tonic::transport::Certificate>,
+    allow_insecure_local: bool,
+    channels: moka::sync::Cache<String, Arc<CachedStaticChannel>>,
+}
+
+impl PluginChannels {
+    pub fn new(ca_pem: Option<Vec<u8>>, allow_insecure_local: bool) -> Self {
+        // Feature unification can enable more than one rustls provider in this process.
+        if rustls::crypto::CryptoProvider::get_default().is_none() {
+            #[allow(deprecated, reason = "uses tonic’s configured ring TLS backend")]
+            let _ = rustls::crypto::ring::default_provider().install_default();
+        }
+        Self {
+            ca: ca_pem.map(tonic::transport::Certificate::from_pem),
+            allow_insecure_local,
+            channels: moka::sync::Cache::builder()
+                .max_capacity(10_000)
+                .time_to_idle(Duration::from_secs(600))
+                .build(),
+        }
+    }
+
+    pub fn resolve(&self, authority: &str) -> Result<Channel, String> {
+        if let Some(cached) = self.channels.get(authority)
+            && cached.usable()
+        {
+            return Ok(cached.channel.clone());
+        }
+        let uri: Uri = authority.parse().map_err(|_| "invalid plugin authority")?;
+        let host = uri.host().ok_or("plugin authority must have a host")?;
+        let loopback = host
+            .trim_matches(['[', ']'])
+            .parse::<std::net::IpAddr>()
+            .is_ok_and(|ip| ip.is_loopback());
+        if !matches!(uri.path(), "" | "/")
+            || uri.query().is_some()
+            || uri.authority().is_some_and(|a| a.as_str().contains('@'))
+        {
+            return Err("plugin address must be an origin".into());
+        }
+        let policy = StaticChannelPolicy::DEFAULT;
+        let endpoint = static_grpc_endpoint(authority, policy)?;
+        let endpoint = match uri.scheme_str() {
+            Some("https") => {
+                let ca = self
+                    .ca
+                    .as_ref()
+                    .ok_or("plugin TLS trust root is not configured")?;
+                endpoint
+                    .tls_config(tonic::transport::ClientTlsConfig::new().ca_certificate(ca.clone()))
+                    .map_err(|_| "invalid plugin TLS configuration")?
+            }
+            Some("http") if self.allow_insecure_local && loopback => endpoint,
+            _ => return Err("plugin origin must use https".into()),
+        };
+        let channel = endpoint.connect_with_connector_lazy(static_http_connector(policy));
+        self.channels.insert(
+            authority.to_owned(),
+            Arc::new(CachedStaticChannel::new(channel.clone())),
+        );
+        Ok(channel)
+    }
 }
 
 /// 静态地址通道的连接策略。
@@ -144,6 +201,9 @@ impl Default for StaticChannelPolicy {
 
 /// 按 [`StaticChannelPolicy`] 配好的静态 [`Endpoint`]（`http://` 或 `https://`）。
 pub fn static_grpc_endpoint(uri: &str, policy: StaticChannelPolicy) -> Result<Endpoint, String> {
+    if !(uri.starts_with("http://") || uri.starts_with("https://")) {
+        return Err("static gRPC endpoint must include http:// or https://".into());
+    }
     let endpoint = Endpoint::from_shared(uri.to_string())
         .map_err(|e| format!("invalid static endpoint {uri}: {e}"))?;
     Ok(endpoint
@@ -289,8 +349,7 @@ impl GrpcChannelResolver {
         if is_discovery_route_authority(grpc_authority) {
             return self.resolve(grpc_authority).await;
         }
-        let endpoint = normalize_static_authority(grpc_authority)?;
-        connect_static_channel_lazy_with(&endpoint, policy, static_http_connector(policy))
+        connect_static_channel_lazy_with(grpc_authority, policy, static_http_connector(policy))
     }
 
     /// 按逻辑服务名发现通道（等价于 `resolve(discovery://name)`）。
@@ -421,8 +480,7 @@ impl GrpcChannelResolver {
         {
             return Ok(cached.channel.clone());
         }
-        let endpoint = normalize_static_authority(grpc_authority)?;
-        let channel = connect_static_channel_lazy(&endpoint)?;
+        let channel = connect_static_channel_lazy(grpc_authority)?;
         self.static_channels.insert(
             grpc_authority.to_string(),
             CachedStaticChannel::new(channel.clone()),
@@ -463,8 +521,7 @@ impl GrpcChannelResolver {
 mod static_route_tests {
     use super::*;
 
-    /// 按策略解析的静态通道由调用方自己持有，不进共享缓存（缓存里的通道按缺省策略建）；
-    /// 不带 scheme 的地址同样补成 `http://`。
+    /// 按策略解析的静态通道由调用方自己持有，不进共享缓存。静态地址必须显式声明协议。
     #[tokio::test]
     async fn policy_channels_are_built_fresh_and_not_cached() {
         let policy = StaticChannelPolicy {
@@ -472,19 +529,16 @@ mod static_route_tests {
             ..StaticChannelPolicy::DEFAULT
         };
         let resolver = GrpcChannelResolver::default();
-        for authority in ["http://127.0.0.1:59871", "127.0.0.1:59872"] {
+        for authority in ["http://127.0.0.1:59871", "http://127.0.0.1:59872"] {
             resolver
                 .resolve_with_policy(authority, policy)
                 .await
                 .expect("lazy static channel");
             assert!(!resolver.is_static_channel_cached(authority), "{authority}");
         }
-        assert!(
-            resolver
-                .resolve_with_policy("http://bad host", policy)
-                .await
-                .is_err()
-        );
+        for authority in ["127.0.0.1:59872", "http://bad host"] {
+            assert!(resolver.resolve_with_policy(authority, policy).await.is_err());
+        }
     }
 
     struct Echo;

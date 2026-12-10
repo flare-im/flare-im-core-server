@@ -34,51 +34,90 @@ fn snapshot(app: &str, version: u64) -> PluginRuntimeSnapshot {
 }
 
 #[test]
-fn a_catalog_request_needs_a_valid_descriptor() {
-    let valid = serde_json::json!({"descriptor": descriptor(true)});
+fn web_only_upgrade_requires_a_usable_bundle_on_the_minimum_build() {
+    use serde_json::json;
+
+    let page: UiContribution = serde_json::from_value(json!({
+        "kind":"page", "id":"plugin.example.page.home", "schemaVersion":1,
+        "schema":{"title":"Home"}, "minClient":{"web":5},
+        "variants":[{"id":"web", "bundle":{"id":"page", "route":"/"}}]
+    }))
+    .unwrap();
+    let entry: WebBundleDecl = serde_json::from_value(json!({
+        "id":"page", "sha256":"ab".repeat(32), "size":4096, "bridge":1
+    }))
+    .unwrap();
+    let pages = [page];
+    let bundles = [entry];
+    let selected = |descriptor, bundles: &[WebBundleDecl]| {
+        select_contributions(&pages, &descriptor, bundles).remove(0)
+    };
     assert_eq!(
-        read_descriptor(Some(&valid), true).unwrap(),
+        selected(descriptor(false), &bundles).outcome,
+        OMITTED_WEB_ONLY
+    );
+    assert_eq!(selected(descriptor(true), &[]).outcome, OMITTED_WEB_ONLY);
+    let upgrade = selected(descriptor(true), &bundles);
+    assert_eq!(upgrade.outcome, "upgrade");
+    assert_eq!(upgrade.contribution.upgrade.unwrap().min_build, Some(5));
+    let mut current = descriptor(true);
+    current.app_build = 5;
+    assert_eq!(selected(current, &bundles).outcome, "variant");
+}
+
+#[test]
+fn a_catalog_request_needs_a_valid_descriptor_and_digest_field() {
+    let valid = serde_json::json!({"descriptor": descriptor(true), "digest": null});
+    assert_eq!(
+        read_catalog_request(Some(&valid), true).unwrap().descriptor,
         descriptor(true)
     );
     for payload in [
         None,
         Some(Value::Null),
         Some(serde_json::json!({})),
-        Some(serde_json::json!({"descriptor": null})),
-        Some(serde_json::json!({"descriptor": {"vocabulary": 2}})),
+        Some(serde_json::json!({"descriptor": descriptor(true)})),
+        Some(serde_json::json!({"descriptor": descriptor(true), "digest": "bad"})),
+        Some(serde_json::json!({"descriptor": null, "digest": null})),
+        Some(serde_json::json!({"descriptor": {"vocabulary": 2}, "digest": null})),
     ] {
-        let error = read_descriptor(payload.as_ref(), true).unwrap_err();
+        let error = read_catalog_request(payload.as_ref(), true).unwrap_err();
         assert!(is_invalid_argument(&error), "{payload:?}: {error}");
     }
     // Out of bounds: a channel with a space.
     let mut bad = serde_json::to_value(descriptor(false)).unwrap();
     bad["distribution"] = serde_json::json!("Play Store");
-    let error = read_descriptor(Some(&serde_json::json!({"descriptor": bad})), true).unwrap_err();
+    let error = read_catalog_request(
+        Some(&serde_json::json!({"descriptor": bad, "digest": null})),
+        true,
+    )
+    .unwrap_err();
     assert!(is_invalid_argument(&error));
     // A newer client may say more than this Core reads.
     let mut newer = serde_json::to_value(descriptor(false)).unwrap();
     newer["gestures"] = serde_json::json!(["swipe"]);
-    let read = read_descriptor(
-        Some(&serde_json::json!({"descriptor": newer, "locale": "en-US"})),
+    let read = read_catalog_request(
+        Some(&serde_json::json!({"descriptor": newer, "digest": null})),
         true,
     )
     .unwrap();
-    assert_eq!(read.hash(), descriptor(false).hash());
+    assert_eq!(read.descriptor.hash(), descriptor(false).hash());
 }
 
 #[test]
 fn web_bundles_switched_off_drop_the_bundle_runtime() {
-    let payload = serde_json::json!({"descriptor": descriptor(true)});
-    let read = read_descriptor(Some(&payload), false).unwrap();
-    assert!(read.bundle.is_none());
+    let payload = serde_json::json!({"descriptor": descriptor(true), "digest": null});
+    let read = read_catalog_request(Some(&payload), false).unwrap();
+    assert!(read.descriptor.bundle.is_none());
     assert_eq!(
-        read.hash(),
+        read.descriptor.hash(),
         descriptor(false).hash(),
         "clients differing only in their bundle runtime share one selection"
     );
     assert!(
-        read_descriptor(Some(&payload), true)
+        read_catalog_request(Some(&payload), true)
             .unwrap()
+            .descriptor
             .bundle
             .is_some()
     );
@@ -136,8 +175,11 @@ fn one_app_cycling_builds_evicts_only_its_own_selections() {
 fn the_descriptor_size_bound_counts_what_was_sent() {
     let mut padded = serde_json::to_value(descriptor(false)).unwrap();
     padded["padding"] = serde_json::json!("x".repeat(MAX_UI_DESCRIPTOR_BYTES));
-    let error =
-        read_descriptor(Some(&serde_json::json!({"descriptor": padded})), true).unwrap_err();
+    let error = read_catalog_request(
+        Some(&serde_json::json!({"descriptor": padded, "digest": null})),
+        true,
+    )
+    .unwrap_err();
     assert!(is_invalid_argument(&error));
 }
 

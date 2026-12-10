@@ -30,12 +30,8 @@ pub struct PluginCall<'a> {
 pub enum PluginReply {
     /// The plugin ran the command (`ok: true`) and answered this payload.
     Completed(JsonDocument),
-    /// The plugin ran the command and refused it with its own code (`ok: false`); the message is
-    /// the plugin's text as written.
-    Rejected {
-        error_code: String,
-        error_message: String,
-    },
+    /// The plugin ran the command and refused it with its own code (`ok: false`).
+    Rejected { error_code: String },
     /// The plugin, or its host before running the command, refused definitely: the command did
     /// not run. `reason` is the refusal's machine reason (may be empty).
     Refused {
@@ -110,5 +106,5 @@ pub trait DispatchRouteSource: Send + Sync {
 
 /// Per-app, per-user `Dispatch` admission (abuse guard). `false`: over the quota.
 pub trait DispatchAdmission: Send + Sync {
-    fn admit(&self, app_id: &str, user_id: &str) -> bool;
+    fn admit(&self, app_id: &str, user_id: &str, plugin_id: &str) -> bool;
 }

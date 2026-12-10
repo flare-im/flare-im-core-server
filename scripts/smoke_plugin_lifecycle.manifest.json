@@ -20,6 +20,7 @@
       "operations": [
         {
           "id": "say",
+          "http": { "method": "POST", "path": "/say" },
           "inputSchema": { "type": "object" },
           "outputSchema": { "type": "object" },
           "permissionIds": ["example.echo.invoke"],
@@ -28,6 +29,7 @@
         },
         {
           "id": "upper",
+          "http": { "method": "POST", "path": "/upper" },
           "inputSchema": { "type": "object" },
           "outputSchema": { "type": "object" },
           "permissionIds": ["example.echo.invoke"],

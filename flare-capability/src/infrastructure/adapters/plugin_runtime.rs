@@ -1,4 +1,5 @@
 //! `PluginRuntime` over gRPC: `Inspect` needs no credential, `ApplyApp` carries Core's ticket.
+use std::sync::Arc;
 use std::time::Duration;
 
 use flare_im_core_capability_core::plugin::data::{DataRequest, OPERATION as DATA_OPERATION};
@@ -8,9 +9,10 @@ use flare_im_core_protocol_grpc::capability::{
     extension_plugin_service_client::ExtensionPluginServiceClient,
     plugin_runtime_service_client::PluginRuntimeServiceClient,
 };
+use flare_im_core_service_kit::discovery::PluginChannels;
 use serde_json::Value;
 use tonic::metadata::MetadataValue;
-use tonic::transport::{Channel, Endpoint};
+use tonic::transport::Channel;
 use tonic::{Code, Request, Status};
 
 use crate::domain::aggregate::plugin::reconcile::bounded_reason;
@@ -19,7 +21,6 @@ use crate::domain::ports::plugin_runtime::{
     PluginRuntimeGateway, RuntimeAck, RuntimeFailure, RuntimeInspection,
 };
 
-const CONNECT_TIMEOUT: Duration = Duration::from_secs(2);
 const INSPECT_TIMEOUT: Duration = Duration::from_secs(4);
 /// The host gives configuration validation 2 seconds of this.
 const APPLY_TIMEOUT: Duration = Duration::from_secs(6);
@@ -27,8 +28,7 @@ const APPLY_TIMEOUT: Duration = Duration::from_secs(6);
 const DATA_TIMEOUT: Duration = Duration::from_secs(20);
 const MAX_ANSWER_BYTES: usize = 128 * 1024;
 
-#[derive(Debug, Default, Clone, Copy)]
-pub struct GrpcPluginRuntime;
+pub struct GrpcPluginRuntime(pub Arc<PluginChannels>);
 
 /// A host answer: refusals keep the plugin's own message, unknown outcomes stay retryable.
 fn failure(status: Status) -> RuntimeFailure {
@@ -49,30 +49,23 @@ fn failure(status: Status) -> RuntimeFailure {
     }
 }
 
-async fn channel(
-    deployment: &PluginDeploymentRecord,
-    timeout: Duration,
-) -> Result<Channel, RuntimeFailure> {
-    let authority = deployment
-        .serving_authority()
-        .ok_or(RuntimeFailure::Unavailable)?;
-    Endpoint::from_shared(authority.to_owned())
-        .map_err(|_| RuntimeFailure::Refused("invalid plugin deployment address".into()))?
-        .connect_timeout(CONNECT_TIMEOUT)
-        .timeout(timeout)
-        .connect()
-        .await
-        .map_err(|_| RuntimeFailure::Unavailable)
-}
+impl GrpcPluginRuntime {
+    fn channel(&self, deployment: &PluginDeploymentRecord) -> Result<Channel, RuntimeFailure> {
+        let authority = deployment
+            .serving_authority()
+            .ok_or(RuntimeFailure::Unavailable)?;
+        self.0
+            .resolve(authority)
+            .map_err(|_| RuntimeFailure::Unavailable)
+    }
 
-async fn client(
-    deployment: &PluginDeploymentRecord,
-    timeout: Duration,
-) -> Result<PluginRuntimeServiceClient<Channel>, RuntimeFailure> {
-    Ok(
-        PluginRuntimeServiceClient::new(channel(deployment, timeout).await?)
-            .max_decoding_message_size(MAX_ANSWER_BYTES),
-    )
+    fn client(
+        &self,
+        deployment: &PluginDeploymentRecord,
+    ) -> Result<PluginRuntimeServiceClient<Channel>, RuntimeFailure> {
+        Ok(PluginRuntimeServiceClient::new(self.channel(deployment)?)
+            .max_decoding_message_size(MAX_ANSWER_BYTES))
+    }
 }
 
 #[async_trait::async_trait]
@@ -82,8 +75,8 @@ impl PluginRuntimeGateway for GrpcPluginRuntime {
         deployment: &PluginDeploymentRecord,
     ) -> Result<RuntimeInspection, RuntimeFailure> {
         let call = async {
-            let answer = client(deployment, INSPECT_TIMEOUT)
-                .await?
+            let answer = self
+                .client(deployment)?
                 .inspect(PluginRuntimeInspectRequest {})
                 .await
                 .map_err(failure)?
@@ -134,8 +127,8 @@ impl PluginRuntimeGateway for GrpcPluginRuntime {
             .metadata_mut()
             .insert(PLUGIN_CALL_HEADER, credential);
         let call = async {
-            let answer = client(deployment, APPLY_TIMEOUT)
-                .await?
+            let answer = self
+                .client(deployment)?
                 .apply_app(request)
                 .await
                 .map_err(failure)?
@@ -171,13 +164,12 @@ impl PluginRuntimeGateway for GrpcPluginRuntime {
         credential.set_sensitive(true);
         call.metadata_mut().insert(PLUGIN_CALL_HEADER, credential);
         let exchange = async {
-            let answer =
-                ExtensionPluginServiceClient::new(channel(deployment, DATA_TIMEOUT).await?)
-                    .max_decoding_message_size(MAX_ANSWER_BYTES)
-                    .call(call)
-                    .await
-                    .map_err(failure)?
-                    .into_inner();
+            let answer = ExtensionPluginServiceClient::new(self.channel(deployment)?)
+                .max_decoding_message_size(MAX_ANSWER_BYTES)
+                .call(call)
+                .await
+                .map_err(failure)?
+                .into_inner();
             if !answer.ok || answer.request_id != request.job_id {
                 return Err(RuntimeFailure::Refused(bounded_reason(&answer.error_code)));
             }

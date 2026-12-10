@@ -18,6 +18,8 @@ internal_ctx_public_key = "env:FLARE_CORE_INTERNAL_CTX_PUBLIC_KEY"
 # trusted_integration_principals = ["flare-im-bridge"]
 
 [services.capability.runtime]
+# Shared quota across operations of each app/user/plugin tuple.
+dispatch_max_per_minute = 120
 plugin_call_timeout_ms = 5000
 
 # Hook 执行证据（hook_executions）的保留期：写入在 Message Ingest，这里按保留期分批删除。范围见 flare-capability/README。
@@ -29,6 +31,8 @@ retention_delete_batch = 5000
 
 # 插件平台：端点与密钥都按部署打开；密钥只写 env:/file: 引用。
 [services.capability.plugin]
+# tls_ca_certificate_file = "/etc/flare/certs/plugin-pool-ca.pem"
+# allow_insecure_local = false  # Development tier only, explicit loopback HTTP.
 # Enable only with a private S3-compatible staging bucket configured in resources.object_storage.
 # package_registration_enabled = true
 # package_staging = "plugin_packages"

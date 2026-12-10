@@ -81,7 +81,7 @@ async fn harness_answering(
     )
     .without_backoff();
     let routes = Arc::new(
-        PluginRouteBook::new().with_plugin_invocation(Arc::new(crate::infrastructure::adapters::plugin_invocation_grpc::PluginInvocationGrpcAdapter::default()))
+        PluginRouteBook::new().with_plugin_invocation(Arc::new(crate::infrastructure::adapters::plugin_invocation_grpc::PluginInvocationGrpcAdapter::plaintext_loopback_fixture()))
             .with_runtime_authorization(
                 reader.clone(),
                 Some(Arc::new(
@@ -294,7 +294,7 @@ async fn the_client_catalog_keeps_console_pages_out_and_sends_visible_configurat
     assert!(!text.contains("\"admin\"") && !text.contains("example.poll.list"));
     assert!(!text.contains("s3cret") && !text.contains("webhookSecret"));
     let catalog: flare_im_core_capability_core::plugin::ui::UiCatalog =
-        serde_json::from_value(result.data).unwrap();
+        serde_json::from_value(result.data["catalog"].clone()).unwrap();
     assert!(catalog.unavailable.is_empty());
     let plugin = &catalog.plugins[0];
     assert_eq!(
@@ -449,7 +449,7 @@ async fn each_card_names_its_entity_at_its_own_input() {
 }
 
 /// A plugin cannot answer a platform code (`PLUGIN_*`, `CAPABILITY_*`) — clients act
-/// on those — whether it answers `ok: false` or a refusing gRPC status; its own codes pass.
+/// on those — whether it answers `ok: false` or a refusing gRPC status; undeclared codes are also collapsed.
 #[tokio::test]
 async fn plugins_cannot_answer_platform_codes() {
     for (answer, expected) in [
@@ -464,8 +464,8 @@ async fn plugins_cannot_answer_platform_codes() {
             "grpc:permission_denied:CAPABILITY_RATE_LIMITED",
             "PLUGIN_REJECTED",
         ),
-        ("POLL_CLOSED", "POLL_CLOSED"),
-        ("grpc:failed_precondition:POLL_CLOSED", "POLL_CLOSED"),
+        ("POLL_CLOSED", "PLUGIN_REJECTED"),
+        ("grpc:failed_precondition:POLL_CLOSED", "PLUGIN_REJECTED"),
         ("not a code", "PLUGIN_REJECTED"),
     ] {
         let h = harness_answering(Arc::new(move |_, _| Err(answer.to_owned()))).await;
@@ -480,12 +480,11 @@ async fn plugins_cannot_answer_platform_codes() {
     }
 }
 
-/// The plugin call staff make: no user.
-fn admin_call<'a>(h: &'a Harness, user_id: Option<&'a str>) -> PluginCall<'a> {
+fn plugin_call<'a>(h: &'a Harness, user_id: Option<&'a str>) -> PluginCall<'a> {
     PluginCall {
         grpc_authority: &h.plugin.authority,
-        plugin_id: "example.poll",
-        operation: "example.poll.create",
+        plugin_id: "example.echo",
+        operation: "example.echo.run",
         app_id: "app-a",
         user_id,
         request_id: "r1",
@@ -496,82 +495,30 @@ fn admin_call<'a>(h: &'a Harness, user_id: Option<&'a str>) -> PluginCall<'a> {
     }
 }
 
-/// A plugin's `error_message` comes back as written when it is 1 to 1024 bytes on an admin
-/// call; its code keeps the code rules.
 #[tokio::test]
-async fn a_rejection_brings_back_the_plugins_message_as_written() {
-    let written = r#"{"zh-CN":"x"}"#;
-    let (longest, too_long) = ("x".repeat(1024), "x".repeat(1025));
-    for (answer, code, message) in [
+async fn grpc_plugin_errors_use_only_the_installed_manifest_table() {
+    let manifest = manifest_with_error();
+    for (answer, code) in [
+        (format!("{DECLARED_ERROR}\nprivate detail"), DECLARED_ERROR),
         (
-            format!("POLL_CLOSED\n{written}"),
-            "POLL_CLOSED",
-            Some(written),
+            format!("grpc:failed_precondition:{DECLARED_ERROR}"),
+            DECLARED_ERROR,
         ),
         (
-            format!("PLUGIN_DISABLED\n{written}"),
+            "example.echo.undeclared\nprivate detail".into(),
             "PLUGIN_REJECTED",
-            Some(written),
         ),
-        (
-            format!("POLL_CLOSED\n{longest}"),
-            "POLL_CLOSED",
-            Some(longest.as_str()),
-        ),
-        (format!("POLL_CLOSED\n{too_long}"), "POLL_CLOSED", None),
-        ("POLL_CLOSED\n".to_owned(), "POLL_CLOSED", None),
-        ("POLL_CLOSED".to_owned(), "POLL_CLOSED", None),
-        // A refusing gRPC status carries no plugin text.
-        (
-            "grpc:failed_precondition:POLL_CLOSED".to_owned(),
-            "POLL_CLOSED",
-            None,
-        ),
+        ("PLUGIN_DISABLED\nprivate detail".into(), "PLUGIN_REJECTED"),
     ] {
         let h = harness_answering(Arc::new(move |_, _| Err(answer.clone()))).await;
         let result = call_plugin(
-            &crate::infrastructure::adapters::plugin_invocation_grpc::PluginInvocationGrpcAdapter::default(),
-            admin_call(&h, None),
+            &crate::infrastructure::adapters::plugin_invocation_grpc::PluginInvocationGrpcAdapter::plaintext_loopback_fixture(),
+            plugin_call(&h, Some("u1")),
+            &manifest,
             Duration::from_secs(2),
-        )
-        .await
-        .unwrap();
-        assert!(!result.success, "{code}");
-        assert_eq!(result.data["errorCode"], code);
-        assert_eq!(result.data["errorMessage"].as_str(), message, "{code}");
-    }
-}
-
-/// Only staff read a plugin's explanation: a member's dispatch, and any call with a user,
-/// brings back the code alone.
-#[tokio::test]
-async fn a_members_rejection_carries_no_plugin_message() {
-    let written = r#"{"zh-CN":"x"}"#;
-    let h = harness_answering(Arc::new(move |_, _| Err(format!("POLL_CLOSED\n{written}")))).await;
-    let member = dispatch(
-        &h,
-        &poll_command("example.poll.create", json!({"question": "Lunch?"})),
-    )
-    .await
-    .unwrap();
-    let with_user = call_plugin(
-        &crate::infrastructure::adapters::plugin_invocation_grpc::PluginInvocationGrpcAdapter::default(),
-        admin_call(&h, Some("u1")),
-        Duration::from_secs(2),
-    )
-    .await
-    .unwrap();
-    for result in [member, with_user] {
+        ).await.unwrap();
         assert!(!result.success);
-        assert_eq!(result.data["errorCode"], "POLL_CLOSED");
-        assert!(result.data.get("errorMessage").is_none());
+        assert_eq!(result.data, json!({"errorCode": code}));
+        assert_eq!(result.plugin_rejection.is_some(), code == DECLARED_ERROR);
     }
-    let staff = call_plugin(
-        &crate::infrastructure::adapters::plugin_invocation_grpc::PluginInvocationGrpcAdapter::default(),
-        admin_call(&h, None),
-        Duration::from_secs(2),
-    )
-    .await
-    .unwrap();
-    assert_eq!(staff.data["errorMessage"], written);
 }

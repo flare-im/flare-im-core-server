@@ -90,7 +90,7 @@ pub(crate) fn fixture() -> (
     PluginCallClaims,
     Arc<InMemoryCapabilityGrants>,
 ) {
-    let raw=serde_json::to_string(&json!({"manifestVersion":1,"pluginId":"example.resource","version":"0.1.0","apiVersion":"1.0","displayName":"Resource fixture","publisher":{"publisherId":"fixture","displayName":"Fixture"},"runtime":{"kind":"grpc","service":"flare.capability.v1.ExtensionPluginService","protocol":"flare.capability.v1"},"capabilities":[{"id":"example.resource","operations":[{"id":"run","inputSchema":{"type":"object"},"outputSchema":{"type":"object"},"permissionIds":["example.resource.read"],"hostCapabilities":["im.conversation.read"],"timeoutMs":1000,"idempotent":true}]}],"permissions":[{"id":"example.resource.read","description":"Read bound resource","riskLevel":"high","dataScopes":["im.conversation.read"]}],"features":[{"id":"run","label":{"en-US":"Run"},"gates":{"operations":["example.resource.run"]}}],"artifact":{"digest":format!("sha256:{}","a".repeat(64))}})).unwrap();
+    let raw=serde_json::to_string(&json!({"manifestVersion":1,"pluginId":"example.resource","version":"0.1.0","apiVersion":"1.0","displayName":"Resource fixture","publisher":{"publisherId":"fixture","displayName":"Fixture"},"runtime":{"kind":"grpc","service":"flare.capability.v1.ExtensionPluginService","protocol":"flare.capability.v1"},"capabilities":[{"id":"example.resource","operations":[{"id":"run","http":{"method":"POST","path":"/run"},"inputSchema":{"type":"object"},"outputSchema":{"type":"object"},"permissionIds":["example.resource.read"],"hostCapabilities":["im.conversation.read"],"timeoutMs":1000,"idempotent":true}]}],"permissions":[{"id":"example.resource.read","description":"Read bound resource","riskLevel":"high","dataScopes":["im.conversation.read"]}],"features":[{"id":"run","label":{"en-US":"Run"},"gates":{"operations":["example.resource.run"]}}],"artifact":{"digest":format!("sha256:{}","a".repeat(64))}})).unwrap();
     let digest = digest_bytes(raw.as_bytes());
     let now = chrono::Utc::now().timestamp_millis();
     let config = configuration_digest(&json!({})).unwrap();
@@ -162,6 +162,9 @@ pub(crate) fn fixture() -> (
         operation: "example.resource.run".into(),
         request_id: "req-1".into(),
         conversation_id: Some("conversation-1".into()),
+        jti: uuid::Uuid::new_v4().to_string(),
+        input_sha256: flare_im_core_capability_core::plugin::invocation::input_sha256(&Value::Null)
+            .unwrap(),
         issued_at_ms: now,
         expires_at_ms: now + 10000,
     };
@@ -296,6 +299,7 @@ async fn signed_events_read_only_their_actor_membership_as_core_and_recheck_scop
         ];
         manifest.capabilities[0].operations[0].host_capabilities =
             vec![HostCapability::ConversationMembersCheck];
+        manifest.capabilities[0].operations[0].http = None;
         manifest.event_subscriptions = vec![PluginEventSubscription {
             event_type: MESSAGE_CREATED.into(),
             schema_version: 1,

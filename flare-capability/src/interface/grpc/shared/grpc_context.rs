@@ -27,7 +27,8 @@ pub fn capability_error_to_status(e: CapabilityError) -> Status {
     // gateway answers `PLUGIN_DISABLED`, `PLUGIN_CARD_UNBOUND` and so on with their own status.
     if matches!(&e, CapabilityError::Plugin { .. })
         || matches!(&e, CapabilityError::Flare(error)
-            if error.code() == Some(flare_im_server_runtime::error::ErrorCode::ServiceUnavailable))
+            if matches!(error.code(), Some(flare_im_server_runtime::error::ErrorCode::ServiceUnavailable
+                | flare_im_server_runtime::error::ErrorCode::ResourceExhausted)))
     {
         return Status::from(e.into_flare());
     }

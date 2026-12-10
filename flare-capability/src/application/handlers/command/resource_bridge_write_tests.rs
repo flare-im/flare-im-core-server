@@ -161,6 +161,9 @@ fn user_claims(f: &Fixture, operation: &str, conversation: Option<&str>) -> Plug
         operation: operation.into(),
         request_id: "req-1".into(),
         conversation_id: conversation.map(str::to_owned),
+        jti: uuid::Uuid::new_v4().to_string(),
+        input_sha256: flare_im_core_capability_core::plugin::invocation::input_sha256(&Value::Null)
+            .unwrap(),
         issued_at_ms: now(),
         expires_at_ms: now() + 10_000,
     }
@@ -191,6 +194,9 @@ fn staff_claims(f: &Fixture, operation: &str) -> PluginStaffCallClaims {
         operation: operation.into(),
         request_id: "req-1".into(),
         reason: Some("ticket-42".into()),
+        jti: uuid::Uuid::new_v4().to_string(),
+        input_sha256: flare_im_core_capability_core::plugin::invocation::input_sha256(&Value::Null)
+            .unwrap(),
         issued_at_ms: now(),
         expires_at_ms: now() + 10_000,
     }

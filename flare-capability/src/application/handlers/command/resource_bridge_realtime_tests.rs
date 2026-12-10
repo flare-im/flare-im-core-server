@@ -293,6 +293,11 @@ fn user_ticket(f: &Fixture, operation: &str, conversation: &str) -> String {
                 operation: operation.into(),
                 request_id: "req-1".into(),
                 conversation_id: Some(conversation.into()),
+                jti: uuid::Uuid::new_v4().to_string(),
+                input_sha256: flare_im_core_capability_core::plugin::invocation::input_sha256(
+                    &Value::Null,
+                )
+                .unwrap(),
                 issued_at_ms: now(),
                 expires_at_ms: now() + 10_000,
             },
@@ -428,6 +433,11 @@ async fn a_staff_ticket_cannot_deliver() {
                 operation: "example.poll.end".into(),
                 request_id: "req-1".into(),
                 reason: Some("ticket-42".into()),
+                jti: uuid::Uuid::new_v4().to_string(),
+                input_sha256: flare_im_core_capability_core::plugin::invocation::input_sha256(
+                    &Value::Null,
+                )
+                .unwrap(),
                 issued_at_ms: now(),
                 expires_at_ms: now() + 10_000,
             },

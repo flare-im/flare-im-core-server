@@ -25,9 +25,9 @@ use std::time::Duration;
 use flare_im_core_capability_core::plugin::ProtocolError;
 use flare_im_core_capability_core::plugin::authorization::PluginInvocation;
 use flare_im_core_capability_core::plugin::invocation::{
-    MAX_PERMISSION_CODE_BYTES, PluginStaffCallClaims, plugin_permission_target,
+    MAX_PERMISSION_CODE_BYTES, PluginStaffCallClaims, input_sha256, plugin_permission_target,
 };
-use flare_im_core_capability_core::plugin::manifest::OperationMode;
+use flare_im_core_capability_core::plugin::manifest::{HttpAudience, MAX_HTTP_BODY_BYTES};
 use flare_im_core_capability_core::plugin::resource::HostCapability;
 use flare_im_core_capability_core::plugin::state::SharedState;
 use flare_im_core_service_kit::staff_context::VerifiedStaff;
@@ -41,7 +41,7 @@ use crate::domain::aggregate::capability::{CapabilityError, Result};
 use crate::domain::ports::capability::PluginCall;
 
 /// Request body bound (the `PayloadJson` value).
-pub const MAX_ADMIN_REQUEST_BYTES: usize = 16 * 1024;
+pub const MAX_ADMIN_REQUEST_BYTES: usize = MAX_HTTP_BODY_BYTES as usize;
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum AdminCall {
@@ -176,7 +176,7 @@ pub fn admin_evidence_action(call: AdminCall, outcome: Option<AdminOutcome>) -> 
     }
 }
 
-/// `{"pluginId", "operation", "requestId", "success", "data", "errorCode"?, "errorMessage"?}`.
+/// `{"pluginId", "operation", "requestId", "success", "data", "errorCode"?}`.
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
 pub struct AdminPluginResult {
@@ -187,9 +187,8 @@ pub struct AdminPluginResult {
     pub data: Value,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub error_code: Option<String>,
-    /// The plugin's own text of a rejection, as it wrote it (`data.errorMessage`).
-    #[serde(default, skip_serializing_if = "Option::is_none")]
-    pub error_message: Option<String>,
+    #[serde(skip)]
+    pub plugin_rejection: Option<flare_im_core_capability_core::dispatch::PluginRejection>,
     /// The audited target the operation declares (`admin.operations[].auditTarget`, read from the
     /// input): for Core's audit record only, never part of the answer.
     #[serde(skip)]
@@ -240,36 +239,32 @@ pub async fn dispatch_admin(
         })
         .ok_or_else(|| denied("plugin is not enabled for this application"))?;
     let manifest = projected.manifest();
-    // An admin operation is a read or an action by its declared mode.
     let declared = manifest
         .admin
         .as_ref()
         .and_then(|admin| admin.operation(&request.operation))
-        .filter(|op| match call {
-            AdminCall::Query => op.mode == OperationMode::Query,
-            AdminCall::Dispatch => op.mode == OperationMode::Command,
+        .ok_or_else(|| denied("operation is not an admin operation"))?;
+    let operation = manifest
+        .operation(&request.operation)
+        .ok_or_else(|| denied("operation not declared"))?;
+    let binding = operation
+        .http
+        .as_ref()
+        .filter(|binding| {
+            binding.audience == HttpAudience::Staff
+                && binding.method.is_query() == (call == AdminCall::Query)
         })
         .ok_or_else(|| denied("operation is not an admin operation of this kind"))?;
     let scope = admin_scope(staff, declared, snapshot.tenant_id.as_deref())?;
     let audit_target = audit_target(declared, &request.input);
     let permission = required_staff_permission(staff, manifest, declared, &request.operation)?;
-    let operation = manifest
-        .operation(&request.operation)
-        .ok_or_else(|| denied("operation not declared"))?;
     authorize_admin(staff, projected, &request.operation, operation, now)?;
     let timeout = timeout.min(Duration::from_millis(u64::from(operation.timeout_ms)));
     if call == AdminCall::Dispatch {
         bind_command_id(staff, &mut request)?;
     }
-    let claims = staff_claims(
-        staff,
-        projected,
-        scope,
-        permission,
-        &request.operation,
-        now,
-        timeout,
-    );
+    let payload = super::remote_dispatch::bounded_input(&request.input, binding)?;
+    let claims = staff_claims(staff, projected, scope, permission, &request, now, timeout)?;
     let ticket = routes
         .invocation_signer
         .as_ref()
@@ -289,7 +284,10 @@ pub async fn dispatch_admin(
             tracing::error!(%error, app_id = app, %aggregate_id, "plugin admin intent evidence not recorded; the plugin is not called");
             CapabilityError::System("plugin admin audit unavailable".into())
         })?;
-    let answer = call_admin_plugin(invocation, staff, projected, &request, &ticket, timeout).await;
+    let answer = call_admin_plugin(
+        invocation, staff, projected, &request, payload, &ticket, timeout,
+    )
+    .await;
     let outcome = match &answer {
         Ok(result) if result.success => AdminOutcome::Succeeded,
         Ok(_) => AdminOutcome::Refused,
@@ -368,6 +366,7 @@ async fn call_admin_plugin(
     staff: &VerifiedStaff,
     projected: &flare_im_core_capability_core::plugin::runtime::ResolvedPlugin,
     request: &AdminPluginRequest,
+    payload: crate::domain::aggregate::JsonDocument,
     ticket: &str,
     timeout: Duration,
 ) -> Result<crate::domain::aggregate::capability::CapabilityDispatchResult> {
@@ -385,10 +384,11 @@ async fn call_admin_plugin(
                 user_id: None,
                 request_id: &staff.request_id,
                 trace_id: &trace_id,
-                payload: (&request.input).into(),
+                payload,
                 ticket,
                 reauthentication_proof: staff.reauthentication_proof(),
             },
+            projected.manifest(),
             timeout,
         ),
     )
@@ -481,11 +481,11 @@ fn staff_claims(
     projected: &flare_im_core_capability_core::plugin::runtime::ResolvedPlugin,
     scope: flare_im_core_capability_core::plugin::invocation::PluginAdminScope,
     permission: String,
-    operation: &str,
+    request: &AdminPluginRequest,
     now: i64,
     timeout: Duration,
-) -> PluginStaffCallClaims {
-    PluginStaffCallClaims {
+) -> Result<PluginStaffCallClaims> {
+    Ok(PluginStaffCallClaims {
         scope,
         app_id: staff.app_id.clone(),
         plugin_id: projected.grant.plugin_id.clone(),
@@ -498,14 +498,21 @@ fn staff_claims(
         staff_id: staff.actor_id.clone(),
         tenant_id: staff.tenant_id.clone(),
         permission,
-        operation: operation.to_owned(),
+        operation: request.operation.clone(),
         request_id: staff.request_id.clone(),
+        jti: uuid::Uuid::new_v4().to_string(),
+        input_sha256: input_sha256(&request.input).map_err(|_| {
+            flare_im_server_runtime::error::FlareError::localized(
+                flare_im_server_runtime::error::ErrorCode::InvalidParameter,
+                "invalid plugin admin input",
+            )
+        })?,
         reason: staff.reason.clone(),
         issued_at_ms: now,
         expires_at_ms: now
             .saturating_add(timeout.as_millis().min(120_000) as i64)
             .min(projected.grant.valid_until_ms),
-    }
+    })
 }
 
 fn admin_result(
@@ -517,7 +524,7 @@ fn admin_result(
             .then(|| result.data[key].as_str().map(str::to_owned))
             .flatten()
     };
-    let (error_code, error_message) = (refusal("errorCode"), refusal("errorMessage"));
+    let error_code = refusal("errorCode");
     AdminPluginResult {
         plugin_id: result.plugin_id,
         operation: result.capability_id,
@@ -525,7 +532,7 @@ fn admin_result(
         success: result.success,
         data: result.data,
         error_code,
-        error_message,
+        plugin_rejection: result.plugin_rejection,
         audit_target,
     }
 }

@@ -20,6 +20,7 @@
       "operations": [
         {
           "id": "v1",
+          "http": { "method": "GET", "path": "/preview" },
           "inputSchema": {
             "type": "object",
             "required": ["url"],

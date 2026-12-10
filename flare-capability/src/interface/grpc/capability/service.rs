@@ -5,6 +5,7 @@
 
 use std::sync::Arc;
 
+use flare_im_core_capability_core::{CapabilityDispatchResult, dispatch::PluginRejection};
 use flare_im_core_contracts::app::normalize_app_id;
 use flare_im_core_protocol_grpc::capability::capability_service_server::CapabilityService;
 use flare_im_core_protocol_grpc::capability::plugin_invocation_admin_service_server::PluginInvocationAdminService;
@@ -16,6 +17,8 @@ use flare_im_core_protocol_grpc::capability::{PluginAdminAnswer, PluginAdminCall
 use flare_im_core_protocol_grpc::flare::gateway::v1::JsonValue;
 use flare_im_core_service_kit::staff_context::{VerifiedStaff, require_staff};
 use flare_im_server_runtime::SignedContextVerifier;
+use flare_im_server_runtime::gateway::errors::GatewayError;
+use tonic::codegen::http::StatusCode;
 use tonic::{Request, Response, Status};
 
 use super::dispatch_origin::{require_user_binding, verify_dispatch_origin};
@@ -77,7 +80,11 @@ impl CapabilityGrpcServer {
             .plugin_admin
             .call(&staff, call, admin)
             .await
-            .map_err(capability_error_to_status)?;
+            .map_err(capability_error_to_status)
+            .map_err(user_routes::dispatch_input_failure)?;
+        if let Some(rejection) = result.plugin_rejection {
+            return Err(plugin_rejection_status(rejection));
+        }
         let utf8 = serde_json::to_vec(&result.data)
             .map_err(|_| Status::internal("plugin admin result encoding"))?;
         Ok(Response::new(PluginAdminAnswer {
@@ -88,7 +95,7 @@ impl CapabilityGrpcServer {
             success: Some(result.success),
             data: Some(JsonValue { utf8 }),
             error_code: result.error_code,
-            error_message: result.error_message,
+            error_message: None,
         }))
     }
 
@@ -131,7 +138,7 @@ fn plugin_admin_input(
         .input
         .map(|input| {
             if input.utf8.len() > MAX_ADMIN_REQUEST_BYTES {
-                return Err(Status::resource_exhausted("plugin admin input too large"));
+                return Err(user_routes::dispatch_input_failure(input_too_large_status()));
             }
             serde_json::from_slice(&input.utf8)
                 .map_err(|_| Status::invalid_argument("invalid plugin admin input"))
@@ -176,15 +183,10 @@ fn require_canonical_dispatch_app_id(app_id: &str) -> Result<String, Status> {
 
 fn dispatch_failure_status(failure: DispatchFailure) -> Status {
     match failure {
-        DispatchFailure::PayloadTooLarge(max) => {
-            Status::invalid_argument(format!("payload_json exceeds max {max} bytes"))
-        }
+        DispatchFailure::PayloadTooLarge => input_too_large_status(),
         DispatchFailure::InvalidPayload(error) => {
             Status::invalid_argument(format!("payload_json: {error}"))
         }
-        DispatchFailure::RateLimited => Status::resource_exhausted(
-            "capability dispatch rate limit exceeded for this app and user (per minute)",
-        ),
         DispatchFailure::Deadline(timeout) => {
             Status::deadline_exceeded(format!("capability dispatch exceeded timeout {timeout:?}"))
         }
@@ -204,7 +206,7 @@ impl CapabilityGrpcServer {
         origin: crate::domain::aggregate::capability::VerifiedDispatchOrigin,
         r: DispatchCapabilityRequest,
         user_token: &str,
-    ) -> Result<Response<DispatchCapabilityResponse>, Status> {
+    ) -> Result<CapabilityDispatchResult, Status> {
         // Bind the body before policy lookup or plugin routing; normalization or
         // defaults must not turn a caller-supplied app/user into signed identity.
         require_user_binding(&origin, &r.app_id, &r.user_id, &r.request_id)?;
@@ -224,8 +226,7 @@ impl CapabilityGrpcServer {
             app_id = %app_id,
             "capability.dispatch"
         );
-        let out = self
-            .dispatcher
+        self.dispatcher
             .dispatch(
                 &ctx,
                 DispatchCapability {
@@ -239,20 +240,22 @@ impl CapabilityGrpcServer {
                 },
             )
             .await
-            .map_err(dispatch_failure_status)?;
-        let result_json = serde_json::to_string(&out.data).unwrap_or_else(|_| "{}".into());
-        let result = ProtoDispatchResult {
-            request_id: out.request_id,
-            success: out.success,
-            plugin_id: out.plugin_id,
-            capability_id: out.capability_id,
-            result_json,
-            error_message: out.error.unwrap_or_default(),
-        };
-        Ok(Response::new(DispatchCapabilityResponse {
-            result: Some(result),
-        }))
+            .map_err(dispatch_failure_status)
     }
+}
+
+fn input_too_large_status() -> Status {
+    capability_error_to_status(
+        crate::domain::aggregate::capability::CapabilityError::plugin(
+            flare_im_core_service_kit::plugin_platform::CAPABILITY_INPUT_TOO_LARGE,
+            "capability input too large",
+        ),
+    )
+}
+
+fn plugin_rejection_status(rejection: PluginRejection) -> Status {
+    let status = StatusCode::from_u16(rejection.status).unwrap_or(StatusCode::UNPROCESSABLE_ENTITY);
+    GatewayError::rpc_http_status_with_retry(status, rejection.code, "", Some(rejection.retryable))
 }
 
 mod user_routes;
@@ -268,8 +271,20 @@ impl CapabilityService for CapabilityGrpcServer {
         })?;
         let (origin, token) = verify_dispatch_origin(request.metadata(), verifier)?;
         let token = token.to_owned();
-        self.dispatch_from_origin(origin, request.into_inner(), &token)
-            .await
+        let out = self
+            .dispatch_from_origin(origin, request.into_inner(), &token)
+            .await?;
+        let result = ProtoDispatchResult {
+            request_id: out.request_id,
+            success: out.success,
+            plugin_id: out.plugin_id,
+            capability_id: out.capability_id,
+            result_json: out.data.to_string(),
+            error_message: out.error.unwrap_or_default(),
+        };
+        Ok(Response::new(DispatchCapabilityResponse {
+            result: Some(result),
+        }))
     }
 
     async fn administer(

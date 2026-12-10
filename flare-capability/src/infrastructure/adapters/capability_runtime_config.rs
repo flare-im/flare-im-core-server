@@ -12,8 +12,8 @@ pub struct CapabilityRuntimeConfig {
     pub max_payload_json_bytes: usize,
     /// 单次 `Dispatch` 端到端超时。
     pub dispatch_timeout: Duration,
-    /// 每 `(app_id, user_id)` 每分钟最多 `Dispatch` 次数；`None` 表示不限制。
-    pub dispatch_max_per_minute: Option<u32>,
+    /// 每 `(app_id, user_id, plugin_id)` 每分钟最多 `Dispatch` 次数。
+    pub dispatch_max_per_minute: u32,
     /// 插件远程调用超时。
     pub plugin_call_timeout: Duration,
 }
@@ -28,9 +28,9 @@ pub struct CapabilityRuntimeSettings {
     /// 1000..=120000。
     #[serde(default = "default_dispatch_timeout_ms")]
     pub dispatch_timeout_ms: u64,
-    /// 1..=100000；不写不限制。
-    #[serde(default)]
-    pub dispatch_max_per_minute: Option<u32>,
+    /// 1..=100000。
+    #[serde(default = "default_dispatch_max_per_minute")]
+    pub dispatch_max_per_minute: u32,
     /// 200..=60000。
     #[serde(default = "default_plugin_call_timeout_ms")]
     pub plugin_call_timeout_ms: u64,
@@ -42,6 +42,9 @@ fn default_max_payload_json_bytes() -> usize {
 fn default_dispatch_timeout_ms() -> u64 {
     25_000
 }
+fn default_dispatch_max_per_minute() -> u32 {
+    120
+}
 fn default_plugin_call_timeout_ms() -> u64 {
     5_000
 }
@@ -51,7 +54,7 @@ impl Default for CapabilityRuntimeSettings {
         Self {
             max_payload_json_bytes: default_max_payload_json_bytes(),
             dispatch_timeout_ms: default_dispatch_timeout_ms(),
-            dispatch_max_per_minute: None,
+            dispatch_max_per_minute: default_dispatch_max_per_minute(),
             plugin_call_timeout_ms: default_plugin_call_timeout_ms(),
         }
     }
@@ -65,10 +68,7 @@ impl Validate for CapabilityRuntimeSettings {
         if !(1_000..=120_000).contains(&self.dispatch_timeout_ms) {
             out.push("dispatch_timeout_ms", "must be between 1000 and 120000");
         }
-        if self
-            .dispatch_max_per_minute
-            .is_some_and(|n| !(1..=100_000).contains(&n))
-        {
+        if !(1..=100_000).contains(&self.dispatch_max_per_minute) {
             out.push("dispatch_max_per_minute", "must be between 1 and 100000");
         }
         if !(200..=60_000).contains(&self.plugin_call_timeout_ms) {

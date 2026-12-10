@@ -14,8 +14,15 @@ use flare_im_core_capability_core::plugin::{
 use flare_im_server_runtime::SignedActorType;
 use std::sync::Mutex;
 
+#[path = "remote_dispatch_tests/catalog_bridge_tests.rs"]
+mod catalog_bridge_tests;
+#[path = "remote_dispatch_tests/conditional_catalog_tests.rs"]
+mod conditional_catalog_tests;
 #[path = "remote_dispatch_tests/ui_catalog_tests.rs"]
 mod ui_catalog_tests;
+
+#[path = "remote_dispatch_tests/command_audit_pg_tests.rs"]
+mod command_audit_pg_tests;
 
 struct Projection(Mutex<Option<PluginRuntimeSnapshot>>);
 #[async_trait::async_trait]
@@ -34,10 +41,25 @@ impl PluginAuthorizationReader for Projection {
     }
 }
 fn echo_manifest() -> String {
-    serde_json::to_string(&serde_json::json!({"manifestVersion":1,"pluginId":"example.echo","version":"1.0.0","apiVersion":"1.0","displayName":"Echo","publisher":{"publisherId":"test","displayName":"Test"},"runtime":{"kind":"grpc","service":"example.echo.v1.PluginService","protocol":"flare.capability.v1"},"capabilities":[{"id":"example.echo","operations":[{"id":"run","inputSchema":{"type":"object"},"outputSchema":{"type":"object"},"permissionIds":["example.echo.run"],"idempotent":true,"timeoutMs":1000}]}],"permissions":[{"id":"example.echo.run","description":"Run","dataScopes":[],"riskLevel":"low"}],"features":[{"id":"run","label":{"en-US":"Run"},"gates":{"operations":["example.echo.run"]}}],"artifact":{"digest":format!("sha256:{}","a".repeat(64))}})).unwrap()
+    serde_json::to_string(&serde_json::json!({"manifestVersion":1,"pluginId":"example.echo","version":"1.0.0","apiVersion":"1.0","displayName":"Echo","publisher":{"publisherId":"test","displayName":"Test"},"runtime":{"kind":"grpc","service":"example.echo.v1.PluginService","protocol":"flare.capability.v1"},"capabilities":[{"id":"example.echo","operations":[{"id":"run","http":{"method":"POST","path":"/run"},"inputSchema":{"type":"object"},"outputSchema":{"type":"object"},"permissionIds":["example.echo.run"],"idempotent":true,"timeoutMs":1000}]}],"permissions":[{"id":"example.echo.run","description":"Run","dataScopes":[],"riskLevel":"low"}],"features":[{"id":"run","label":{"en-US":"Run"},"gates":{"operations":["example.echo.run"]}}],"artifact":{"digest":format!("sha256:{}","a".repeat(64))}})).unwrap()
 }
+const DECLARED_ERROR: &str = "example.echo.closed";
+
+fn manifest_with_error() -> PluginManifest {
+    let mut manifest: Value = serde_json::from_str(&echo_manifest()).unwrap();
+    manifest["errors"] = serde_json::json!([{
+        "code": DECLARED_ERROR,
+        "status": 410,
+        "retryable": true,
+        "messages": {"en-US": "Closed", "fr": "Fermé"}
+    }]);
+    PluginManifest::from_json(manifest.to_string().as_bytes()).unwrap()
+}
+
 fn snapshot(authority: String) -> PluginRuntimeSnapshot {
-    let raw = echo_manifest();
+    snapshot_for_manifest(authority, echo_manifest())
+}
+fn snapshot_for_manifest(authority: String, raw: String) -> PluginRuntimeSnapshot {
     let digest = digest_bytes(raw.as_bytes());
     let now = chrono::Utc::now().timestamp_millis();
     PluginRuntimeSnapshot {
@@ -114,7 +136,7 @@ fn catalog_descriptor(
 }
 /// The catalog request payload of [`catalog_descriptor`].
 fn catalog_payload(bundle: bool) -> Value {
-    serde_json::json!({"descriptor": catalog_descriptor(bundle)})
+    serde_json::json!({"descriptor": catalog_descriptor(bundle), "digest": null})
 }
 /// A policy backend with no user grant at all: plugin operations never need one.
 fn policy() -> Arc<InMemoryCapabilityGrants> {
@@ -132,7 +154,7 @@ fn plugin_code(result: &Result<CapabilityDispatchResult>) -> Option<&str> {
 async fn dispatch_refuses_an_absent_disabled_or_revoked_plugin() {
     let ctx = identity(SignedActorType::User);
     let reader = Arc::new(Projection(Mutex::new(None)));
-    let routes = Arc::new(PluginRouteBook::new().with_plugin_invocation(Arc::new(crate::infrastructure::adapters::plugin_invocation_grpc::PluginInvocationGrpcAdapter::default())).with_runtime_authorization(
+    let routes = Arc::new(PluginRouteBook::new().with_plugin_invocation(Arc::new(crate::infrastructure::adapters::plugin_invocation_grpc::PluginInvocationGrpcAdapter::plaintext_loopback_fixture())).with_runtime_authorization(
         reader.clone(),
         Some(Arc::new(
             PluginCallSigner::new("call".into(), [29; 32]).unwrap(),
@@ -262,7 +284,12 @@ async fn projection_reads_distinguish_a_lapse_from_no_installation_and_storage_f
             }
         } else {
             assert_eq!(plugin_code(&operation), Some(PLUGIN_NOT_INSTALLED));
-            assert!(read.unwrap().data["plugins"].as_array().unwrap().is_empty());
+            assert!(
+                read.unwrap().data["catalog"]["plugins"]
+                    .as_array()
+                    .unwrap()
+                    .is_empty()
+            );
         }
     }
 }
@@ -276,7 +303,7 @@ async fn an_installed_plugin_needs_no_user_grant_and_the_emergency_switch_still_
     let reader = Arc::new(Projection(Mutex::new(Some(snapshot(
         plugin.authority.clone(),
     )))));
-    let routes = Arc::new(PluginRouteBook::new().with_plugin_invocation(Arc::new(crate::infrastructure::adapters::plugin_invocation_grpc::PluginInvocationGrpcAdapter::default())).with_runtime_authorization(reader, Some(signer)));
+    let routes = Arc::new(PluginRouteBook::new().with_plugin_invocation(Arc::new(crate::infrastructure::adapters::plugin_invocation_grpc::PluginInvocationGrpcAdapter::plaintext_loopback_fixture())).with_runtime_authorization(reader, Some(signer)));
     let ctx = identity(SignedActorType::User);
     let policy = policy();
     let backend: Arc<dyn CapabilityPolicyBackend> = policy.clone();
@@ -308,6 +335,74 @@ async fn an_installed_plugin_needs_no_user_grant_and_the_emergency_switch_still_
         ),
         ("app-a", "u1", "example.echo.run", "r1", "echo-1", 2)
     );
+}
+
+#[tokio::test]
+async fn routes_bound_compact_utf8_input_and_sign_fresh_tickets() {
+    use flare_im_core_capability_core::plugin::manifest::{
+        DEFAULT_HTTP_BODY_BYTES, MAX_HTTP_BODY_BYTES,
+    };
+    use flare_im_core_service_kit::plugin_platform::CAPABILITY_INPUT_TOO_LARGE;
+
+    let signer = Arc::new(PluginCallSigner::new("call".into(), [29; 32]).unwrap());
+    let mut verifier = PluginCallVerifier::default();
+    verifier.insert("call".into(), signer.public_key()).unwrap();
+    let endpoint = PluginServer::start(Arc::new(|_, _| Ok(Value::Null))).await;
+    let reader = Arc::new(Projection(Mutex::new(None)));
+    let routes = Arc::new(PluginRouteBook::new()
+        .with_plugin_invocation(Arc::new(crate::infrastructure::adapters::plugin_invocation_grpc::PluginInvocationGrpcAdapter::plaintext_loopback_fixture()))
+        .with_runtime_authorization(reader.clone(), Some(signer)));
+    let ctx = identity(SignedActorType::User);
+    let backend: Arc<dyn CapabilityPolicyBackend> = policy();
+    let mut request = command();
+
+    for (declared, limit) in [
+        (Some(16), 16),
+        (None, DEFAULT_HTTP_BODY_BYTES),
+        (Some(MAX_HTTP_BODY_BYTES), MAX_HTTP_BODY_BYTES),
+    ] {
+        let mut manifest: Value = serde_json::from_str(&echo_manifest()).unwrap();
+        if let Some(declared) = declared {
+            manifest["capabilities"][0]["operations"][0]["http"]["maxBodyBytes"] = declared.into();
+        }
+        *reader.0.lock().unwrap() = Some(snapshot_for_manifest(
+            endpoint.authority.clone(),
+            manifest.to_string(),
+        ));
+        let limit = usize::try_from(limit).unwrap();
+        let exact = "é".repeat((limit - 2) / 2);
+        request.payload = Some(Value::String(exact.clone()));
+        assert_eq!(request.payload.as_ref().unwrap().to_string().len(), limit);
+        let count = endpoint.calls().len();
+        for _ in 0..2 {
+            assert!(
+                dispatch_remote(&ctx, &request, &routes, &backend, Duration::from_secs(3))
+                    .await
+                    .unwrap()
+                    .success
+            );
+        }
+        let calls = endpoint.calls();
+        let now = chrono::Utc::now().timestamp_millis();
+        let claims = verifier.verify(&calls[count].ticket, now).unwrap();
+        let second = verifier.verify(&calls[count + 1].ticket, now).unwrap();
+        claims.matches_input(&calls[count].payload).unwrap();
+        assert_eq!(claims.input_sha256, second.input_sha256);
+        assert_eq!(claims.request_id, second.request_id);
+        assert_ne!(claims.jti, second.jti);
+        assert!(uuid::Uuid::parse_str(&claims.jti).is_ok());
+
+        request.payload = Some(Value::String(exact + "x"));
+        assert!(
+            claims
+                .matches_input(request.payload.as_ref().unwrap())
+                .is_err()
+        );
+        let refused =
+            dispatch_remote(&ctx, &request, &routes, &backend, Duration::from_secs(3)).await;
+        assert_eq!(plugin_code(&refused), Some(CAPABILITY_INPUT_TOO_LARGE));
+        assert_eq!(endpoint.calls().len(), count + 2);
+    }
 }
 
 fn identity(actor: SignedActorType) -> Ctx {
@@ -352,7 +447,7 @@ async fn authorization_storage_wait_is_bounded_by_dispatch_deadline() {
     }
     let ctx = identity(SignedActorType::User);
     let routes =
-        Arc::new(PluginRouteBook::new().with_plugin_invocation(Arc::new(crate::infrastructure::adapters::plugin_invocation_grpc::PluginInvocationGrpcAdapter::default())).with_runtime_authorization(Arc::new(Pending), None));
+        Arc::new(PluginRouteBook::new().with_plugin_invocation(Arc::new(crate::infrastructure::adapters::plugin_invocation_grpc::PluginInvocationGrpcAdapter::plaintext_loopback_fixture())).with_runtime_authorization(Arc::new(Pending), None));
     let backend: Arc<dyn CapabilityPolicyBackend> = policy();
     assert!(matches!(
         dispatch_remote(

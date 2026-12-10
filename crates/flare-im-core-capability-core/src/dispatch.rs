@@ -25,6 +25,15 @@ pub struct CapabilityDispatchResult {
     pub capability_id: String,
     pub data: Value,
     pub error: Option<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub plugin_rejection: Option<PluginRejection>,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct PluginRejection {
+    pub code: String,
+    pub status: u16,
+    pub retryable: bool,
 }
 
 impl CapabilityDispatchResult {
@@ -41,6 +50,7 @@ impl CapabilityDispatchResult {
             capability_id: capability_id.into(),
             data,
             error: None,
+            plugin_rejection: None,
         }
     }
 
@@ -57,6 +67,7 @@ impl CapabilityDispatchResult {
             capability_id: capability_id.into(),
             data: Value::Null,
             error: Some(message.into()),
+            plugin_rejection: None,
         }
     }
 }

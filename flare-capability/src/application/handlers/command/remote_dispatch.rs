@@ -14,16 +14,21 @@ use crate::domain::aggregate::capability::{
     CapabilityDispatchCommand, CapabilityDispatchResult, CapabilityError, Result,
     VerifiedDispatchOrigin, require_dispatch_app,
 };
-use crate::domain::ports::capability::{
-    CapabilityPolicyBackend, PluginCall, PluginInvocationPort, PluginRefusal, PluginReply,
-};
+use crate::domain::ports::capability::{CapabilityPolicyBackend, PluginCall};
 use flare_im_core_capability_core::plugin::{
-    authorization::PluginInvocation, invocation::PluginCallClaims, resource::HostCapability,
-    runtime::PluginRuntimeSnapshot,
+    authorization::PluginInvocation,
+    invocation::{PluginCallClaims, PluginCallSigner, input_sha256},
+    manifest::{HttpAudience, HttpBinding},
+    resource::HostCapability,
+    runtime::{PluginRuntimeSnapshot, ResolvedPlugin},
 };
 use flare_im_core_service_kit::plugin_platform::{PLUGIN_NOT_INSTALLED, PLUGIN_PROJECTION_LAPSED};
 
+use super::capability_dispatch::DispatchGuards;
+
 mod catalog;
+mod plugin_reply;
+pub(super) use plugin_reply::{PluginAnswer, call_plugin, plugin_answer};
 
 /// The local control projection is the sole remote routing/authorization source.
 /// No endpoint self-registration or diagnostic route can grant execution. A
@@ -32,16 +37,17 @@ mod catalog;
 ///
 /// Authorization and the plugin call share `timeout`; posting the card a result carries
 /// ([`super::plugin_card::PluginCardPoster`]) runs after it with its own bounded attempts.
-pub(crate) async fn dispatch_remote(
+pub(super) async fn dispatch_remote_with_guards(
     ctx: &Ctx,
     req: &CapabilityDispatchCommand,
     routes: &Arc<PluginRouteBook>,
     policy: &Arc<dyn CapabilityPolicyBackend>,
     timeout: Duration,
+    guards: &mut DispatchGuards<'_>,
 ) -> Result<CapabilityDispatchResult> {
     let invoked = tokio::time::timeout(
         timeout,
-        invoke_authorized(ctx, req, routes, policy, timeout),
+        invoke_authorized(ctx, req, routes, policy, timeout, guards),
     )
     .await
     .map_err(|_| {
@@ -51,6 +57,25 @@ pub(crate) async fn dispatch_remote(
         Invoked::Answered(result) => Ok(result),
         Invoked::Plugin(call) => complete_call(ctx, routes, req, *call).await,
     }
+}
+
+#[cfg(test)]
+pub(crate) async fn dispatch_remote(
+    ctx: &Ctx,
+    req: &CapabilityDispatchCommand,
+    routes: &Arc<PluginRouteBook>,
+    policy: &Arc<dyn CapabilityPolicyBackend>,
+    timeout: Duration,
+) -> Result<CapabilityDispatchResult> {
+    dispatch_remote_with_guards(
+        ctx,
+        req,
+        routes,
+        policy,
+        timeout,
+        &mut DispatchGuards::default(),
+    )
+    .await
 }
 
 /// What the authorized part of a dispatch produced.
@@ -118,27 +143,13 @@ fn validate_plugin_snapshot(snapshot: &PluginRuntimeSnapshot, now: i64) -> Resul
         .map_err(|_| authorization_unavailable())
 }
 
-/// Operations a user ticket never invokes: the console's admin operations and the platform's
-/// lifecycle callbacks (`entityLifecycle.unbound`).
-pub(crate) fn restricted_operations(
-    manifest: &flare_im_core_capability_core::plugin::PluginManifest,
-) -> std::collections::BTreeSet<String> {
-    let mut restricted = manifest.admin_operations();
-    restricted.extend(manifest.service_operation_ids());
-    restricted.extend(
-        manifest
-            .event_subscriptions
-            .iter()
-            .map(|s| s.operation.clone()),
-    );
-    restricted.extend(
-        manifest
-            .client_extensions
-            .contributions
-            .iter()
-            .filter_map(|c| c.entity_lifecycle.as_ref().map(|l| l.unbound.clone())),
-    );
-    restricted
+/// A user ticket authorizes only operations with a user HTTP binding.
+pub(super) fn is_user_operation(
+    op: &flare_im_core_capability_core::plugin::manifest::PluginOperation,
+) -> bool {
+    op.http
+        .as_ref()
+        .is_some_and(|binding| binding.audience == HttpAudience::User)
 }
 
 /// Where in `snapshot.plugins` the plugin is that a user may invoke `operation` of (plugin platform
@@ -156,9 +167,7 @@ async fn authorize_user_operation(
     policy: &Arc<dyn CapabilityPolicyBackend>,
     now: i64,
 ) -> Result<usize> {
-    use flare_im_core_service_kit::plugin_platform::{
-        PLUGIN_DISABLED, PLUGIN_FEATURE_DISABLED, PLUGIN_NOT_INSTALLED, PLUGIN_PERMISSION_DENIED,
-    };
+    use flare_im_core_service_kit::plugin_platform::{PLUGIN_DISABLED, PLUGIN_NOT_INSTALLED};
     let mut denial = (
         PLUGIN_NOT_INSTALLED,
         "plugin is not installed for this application",
@@ -180,22 +189,32 @@ async fn authorize_user_operation(
         break;
     }
     let index = found.ok_or_else(|| plugin_denied(denial.0, denial.1))?;
-    let projected = &snapshot.plugins[index];
-    if restricted_operations(projected.manifest()).contains(operation) {
+    authorize_projected_user_operation(&snapshot.plugins[index], app, user, operation, policy, now)
+        .await?;
+    Ok(index)
+}
+
+async fn authorize_projected_user_operation(
+    projected: &ResolvedPlugin,
+    app: &str,
+    user: &str,
+    operation: &str,
+    policy: &Arc<dyn CapabilityPolicyBackend>,
+    now: i64,
+) -> Result<()> {
+    use flare_im_core_service_kit::plugin_platform::{
+        PLUGIN_DISABLED, PLUGIN_FEATURE_DISABLED, PLUGIN_PERMISSION_DENIED,
+    };
+    if !projected
+        .manifest()
+        .operation(operation)
+        .is_some_and(is_user_operation)
+    {
         return Err(plugin_denied(
             PLUGIN_PERMISSION_DENIED,
             "operation is not a user operation of this plugin",
         ));
     }
-    policy
-        .ensure_not_suspended(app, operation)
-        .await
-        .map_err(|error| match error {
-            CapabilityError::PolicyDenied(_) => {
-                plugin_denied(PLUGIN_DISABLED, "plugin operation is stopped")
-            }
-            other => other,
-        })?;
     projected
         .authorize(&PluginInvocation {
             app_id: app,
@@ -211,13 +230,36 @@ async fn authorize_user_operation(
                 "operation is not approved for this application",
             )
         })?;
+    policy
+        .ensure_not_suspended(app, operation)
+        .await
+        .map_err(|error| match error {
+            CapabilityError::PolicyDenied(_) => {
+                plugin_denied(PLUGIN_DISABLED, "plugin operation is stopped")
+            }
+            other => other,
+        })?;
     if projected.closed().operations.contains(operation) {
         return Err(plugin_denied(
             PLUGIN_FEATURE_DISABLED,
             "feature is not open for this application",
         ));
     }
-    Ok(index)
+    Ok(())
+}
+
+pub(super) fn bounded_input(
+    input: &Value,
+    binding: &HttpBinding,
+) -> Result<crate::domain::aggregate::JsonDocument> {
+    let payload = crate::domain::aggregate::JsonDocument::from(input);
+    if payload.as_str().len() > binding.body_limit() {
+        return Err(plugin_denied(
+            flare_im_core_service_kit::plugin_platform::CAPABILITY_INPUT_TOO_LARGE,
+            "input exceeds the declared plugin route limit",
+        ));
+    }
+    Ok(payload)
 }
 
 async fn invoke_authorized(
@@ -226,6 +268,7 @@ async fn invoke_authorized(
     routes: &Arc<PluginRouteBook>,
     policy: &Arc<dyn CapabilityPolicyBackend>,
     timeout: Duration,
+    guards: &mut DispatchGuards<'_>,
 ) -> Result<Invoked> {
     let app = require_dispatch_app(req)?;
     let user = req
@@ -245,11 +288,11 @@ async fn invoke_authorized(
         .require_user_binding(&app, user, request_id)
         .map_err(|_| denied(()))?;
     if req.capability_id == flare_im_core_capability_core::plugin::ui::UI_CATALOG_OPERATION {
-        let descriptor = crate::application::handlers::query::catalog_selection::read_descriptor(
+        let request = crate::application::handlers::query::catalog_selection::read_catalog_request(
             req.payload.as_ref(),
             routes.catalog_selection.web_bundles(),
         )?;
-        return catalog::client_ui_catalog(&app, request_id, routes, policy, &descriptor)
+        return catalog::client_ui_catalog(&app, user, request_id, routes, policy, &request)
             .await
             .map(Invoked::Answered);
     }
@@ -262,6 +305,13 @@ async fn invoke_authorized(
     };
     let now = chrono::Utc::now().timestamp_millis();
     validate_plugin_snapshot(&snapshot, now)?;
+    let declared_command = snapshot.plugins.iter().find(|projected| {
+        projected
+            .manifest()
+            .operation(&req.capability_id)
+            .is_some_and(|op| op.is_command())
+    });
+    guards.command_plugin = declared_command.map(|projected| projected.grant.plugin_id.clone());
     let plugin =
         authorize_user_operation(&snapshot, &app, user, &req.capability_id, policy, now).await?;
     let projected = &snapshot.plugins[plugin];
@@ -269,46 +319,42 @@ async fn invoke_authorized(
     let operation = manifest
         .operation(&req.capability_id)
         .ok_or_else(|| denied(()))?;
+    guards.command_plugin = operation
+        .is_command()
+        .then(|| projected.grant.plugin_id.clone());
+    guards.admit(&app, user, &projected.grant.plugin_id)?;
     let timeout = timeout.min(Duration::from_millis(u64::from(operation.timeout_ms)));
     let input = req.payload.as_ref().unwrap_or(&Value::Null);
+    let binding = operation.http.as_ref().ok_or_else(|| denied(()))?;
+    let payload = bounded_input(input, binding)?;
     card_binding_guard(routes, &app, manifest, req, input).await?;
-    let claims = PluginCallClaims {
-        app_id: app.clone(),
-        plugin_id: projected.grant.plugin_id.clone(),
-        plugin_version: projected.grant.plugin_version.clone(),
-        manifest_digest: projected.grant.manifest_digest.clone(),
-        deployment_id: projected.deployment.deployment_id.clone(),
-        grant_id: projected.grant.grant_id.clone(),
-        grant_revision: projected.grant.revision,
-        configuration_digest: projected.configuration_digest.clone(),
-        actor_id: user.into(),
-        operation: req.capability_id.clone(),
-        request_id: request_id.into(),
-        conversation_id: req.conversation_id.clone(),
-        issued_at_ms: now,
-        expires_at_ms: now
-            .saturating_add(timeout.as_millis().min(120000) as i64)
-            .min(projected.grant.valid_until_ms),
-    };
-    let ticket = routes
-        .invocation_signer
-        .as_ref()
-        .ok_or_else(|| denied(()))?
-        .sign(&claims, now)
-        .map_err(|_| denied(()))?;
+    let ticket = sign_user_call(
+        routes.invocation_signer.as_deref(),
+        projected,
+        req,
+        user,
+        request_id,
+        timeout,
+    )?;
     let invocation = routes.plugin_invocation()?;
     let result = tokio::time::timeout(
         timeout,
-        invoke_once(
-            ctx,
-            req,
-            PluginEndpoint {
-                plugin_id: &manifest.plugin_id,
-                grpc_authority: &projected.deployment.grpc_authority,
-            },
+        call_plugin(
             invocation,
+            PluginCall {
+                grpc_authority: &projected.deployment.grpc_authority,
+                plugin_id: &manifest.plugin_id,
+                operation: &req.capability_id,
+                app_id: &app,
+                user_id: Some(user),
+                request_id,
+                trace_id: ctx.trace_id(),
+                payload,
+                ticket: &ticket,
+                reauthentication_proof: None,
+            },
+            manifest,
             timeout,
-            &ticket,
         ),
     )
     .await
@@ -323,6 +369,50 @@ async fn invoke_authorized(
         plugin,
         declares_publish,
     })))
+}
+
+fn sign_user_call(
+    signer: Option<&PluginCallSigner>,
+    projected: &ResolvedPlugin,
+    request: &CapabilityDispatchCommand,
+    user: &str,
+    request_id: &str,
+    timeout: Duration,
+) -> Result<String> {
+    let denied =
+        || CapabilityError::PolicyDenied("plugin authorization is unavailable or denied".into());
+    let now = chrono::Utc::now().timestamp_millis();
+    let input = request.payload.as_ref().unwrap_or(&Value::Null);
+    let input_sha256 = input_sha256(input).map_err(|_| {
+        CapabilityError::from(
+            ErrorBuilder::new(ErrorCode::InvalidParameter, "INVALID_CAPABILITY_REQUEST")
+                .build_error(),
+        )
+    })?;
+    let claims = PluginCallClaims {
+        app_id: projected.grant.app_id.clone(),
+        plugin_id: projected.grant.plugin_id.clone(),
+        plugin_version: projected.grant.plugin_version.clone(),
+        manifest_digest: projected.grant.manifest_digest.clone(),
+        deployment_id: projected.deployment.deployment_id.clone(),
+        grant_id: projected.grant.grant_id.clone(),
+        grant_revision: projected.grant.revision,
+        configuration_digest: projected.configuration_digest.clone(),
+        actor_id: user.into(),
+        operation: request.capability_id.clone(),
+        request_id: request_id.into(),
+        jti: uuid::Uuid::new_v4().to_string(),
+        input_sha256,
+        conversation_id: request.conversation_id.clone(),
+        issued_at_ms: now,
+        expires_at_ms: now
+            .saturating_add(timeout.as_millis().min(120000) as i64)
+            .min(projected.grant.valid_until_ms),
+    };
+    signer
+        .ok_or_else(denied)?
+        .sign(&claims, now)
+        .map_err(|_| denied())
 }
 
 /// After a successful plugin call: post the card the result carries (`data.message`, replaced by
@@ -530,171 +620,3 @@ fn publish_call_result(
 #[cfg(test)]
 #[path = "remote_dispatch_tests.rs"]
 mod tests;
-
-/// The plugin a dispatch was authorized to call.
-#[derive(Clone, Copy)]
-struct PluginEndpoint<'a> {
-    plugin_id: &'a str,
-    grpc_authority: &'a str,
-}
-
-async fn invoke_once(
-    ctx: &Ctx,
-    req: &CapabilityDispatchCommand,
-    endpoint: PluginEndpoint<'_>,
-    invocation: &dyn PluginInvocationPort,
-    timeout: Duration,
-    ticket: &str,
-) -> Result<CapabilityDispatchResult> {
-    let app_id = require_dispatch_app(req)?;
-    let user_id = req.user_id.clone().unwrap_or_default();
-    let request_id = req
-        .request_id
-        .clone()
-        .filter(|s| !s.is_empty())
-        .unwrap_or_else(|| uuid::Uuid::new_v4().to_string());
-    let origin = ctx
-        .get_data::<VerifiedDispatchOrigin>()
-        .ok_or_else(|| CapabilityError::PolicyDenied("verified dispatch origin required".into()))?;
-    origin
-        .require_user_binding(&app_id, &user_id, &request_id)
-        .map_err(|_| CapabilityError::PolicyDenied("dispatch identity mismatch".into()))?;
-    call_plugin(
-        invocation,
-        PluginCall {
-            grpc_authority: endpoint.grpc_authority,
-            plugin_id: endpoint.plugin_id,
-            operation: &req.capability_id,
-            app_id: &app_id,
-            user_id: (!user_id.is_empty()).then_some(user_id.as_str()),
-            request_id: &request_id,
-            trace_id: ctx.trace_id(),
-            payload: req.payload.as_ref().unwrap_or(&Value::Null).into(),
-            ticket,
-            reauthentication_proof: None,
-        },
-        timeout,
-    )
-    .await
-}
-
-/// Sends `call` once. A plugin rejection is `success: false` with its `errorCode`, whether the
-/// plugin answered `ok: false` or refused definitely (see [`PluginAnswer`]).
-pub(crate) async fn call_plugin(
-    invocation: &dyn PluginInvocationPort,
-    call: PluginCall<'_>,
-    timeout: Duration,
-) -> Result<CapabilityDispatchResult> {
-    let reply = invocation.invoke(&call, timeout).await?;
-    Ok(match plugin_answer(&call, reply) {
-        PluginAnswer::Answered(result) => result,
-        PluginAnswer::Refused { reason, .. } => {
-            rejection(call.request_id, call.plugin_id, call.operation, &reason, "")
-        }
-    })
-}
-
-/// How a plugin endpoint answered one call.
-#[derive(Debug)]
-pub(crate) enum PluginAnswer {
-    /// The plugin ran the command: a result, or its own refusal (`ok: false`, `success: false`).
-    Answered(CapabilityDispatchResult),
-    /// The plugin, or its host before running the command, refused definitely (invalid input,
-    /// failed precondition, not found, conflict, refused credential, unimplemented). `reason` is
-    /// the refusal's machine reason (may be empty). A host refuses the ticket itself with
-    /// `Unauthenticated` (it does not verify under the deployment's keys, or the header is missing
-    /// or repeated) or `PermissionDenied` (it does not match the call): the command never ran. A
-    /// host whose projection is not current answers not ready instead, which is not a refusal
-    /// (the outcome stays open and is retried).
-    Refused { code: PluginRefusal, reason: String },
-}
-
-impl PluginAnswer {
-    /// A refusal of the host's ticket checks rather than of the plugin's business rules: the
-    /// command never ran.
-    pub(crate) fn is_credential_refusal(&self) -> bool {
-        matches!(
-            self,
-            Self::Refused {
-                code: PluginRefusal::Unauthenticated | PluginRefusal::PermissionDenied,
-                ..
-            }
-        )
-    }
-}
-
-/// What `call` answered, keeping a definite refusal apart from a plugin answer.
-pub(crate) fn plugin_answer(call: &PluginCall<'_>, reply: PluginReply) -> PluginAnswer {
-    match reply {
-        PluginReply::Completed(data) => PluginAnswer::Answered(CapabilityDispatchResult::ok(
-            call.request_id,
-            call.plugin_id,
-            call.operation,
-            data.value(),
-        )),
-        PluginReply::Rejected {
-            error_code,
-            error_message,
-        } => {
-            // Only staff read a plugin's explanation; a member's dispatch answers the code alone.
-            let message = if call.user_id.is_none() {
-                error_message.as_str()
-            } else {
-                ""
-            };
-            PluginAnswer::Answered(rejection(
-                call.request_id,
-                call.plugin_id,
-                call.operation,
-                &error_code,
-                message,
-            ))
-        }
-        PluginReply::Refused { refusal, reason } => PluginAnswer::Refused {
-            code: refusal,
-            reason,
-        },
-    }
-}
-
-/// The code a plugin refusal is answered with: the plugin's own code when well formed and not in
-/// the platform's namespaces, otherwise `PLUGIN_REJECTED`. `PLUGIN_` and `CAPABILITY_` codes are
-/// the platform's (`PLUGIN_CARD_NOT_POSTED`, `PLUGIN_DISABLED`, `CAPABILITY_OUTCOME_UNKNOWN`):
-/// clients act on them (roll back a pending card, drop the catalog, retry), so a plugin must not
-/// be able to answer one.
-pub(crate) fn plugin_error_code(error_code: &str) -> &str {
-    use flare_im_core_service_kit::plugin_platform::{PLUGIN_REJECTED, is_error_code};
-    if is_error_code(error_code)
-        && !error_code.starts_with("PLUGIN_")
-        && !error_code.starts_with("CAPABILITY_")
-    {
-        error_code
-    } else {
-        PLUGIN_REJECTED
-    }
-}
-
-/// A rejection the plugin answered: `success: false` and its `errorCode` as
-/// [`plugin_error_code`] keeps it, with the plugin's `errorMessage` as written when it is 1 to
-/// 1024 bytes (Core does not read it; a longer one is dropped). Only an admin call (no user)
-/// passes one. The API gateway answers it 422 with that code.
-fn rejection(
-    request_id: &str,
-    plugin_id: &str,
-    operation: &str,
-    error_code: &str,
-    error_message: &str,
-) -> CapabilityDispatchResult {
-    let mut data = serde_json::json!({ "errorCode": plugin_error_code(error_code) });
-    if (1..=1024).contains(&error_message.len()) {
-        data["errorMessage"] = Value::String(error_message.to_owned());
-    }
-    CapabilityDispatchResult {
-        request_id: request_id.to_string(),
-        plugin_id: plugin_id.to_string(),
-        capability_id: operation.to_string(),
-        success: false,
-        data,
-        error: Some("plugin command rejected".into()),
-    }
-}

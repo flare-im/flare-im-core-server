@@ -1,53 +1,80 @@
-//! 按自然分钟桶的 `Dispatch` 限流（应用 + 用户维度，防滥用）。
+//! Fixed-window admission by application, user and plugin.
 
-use std::sync::atomic::{AtomicU64, Ordering};
-use std::time::{SystemTime, UNIX_EPOCH};
+use std::collections::HashMap;
+use std::sync::Mutex;
+use std::time::Duration;
 
-use dashmap::DashMap;
+use tokio::time::Instant;
 
-/// 每分钟每个 key 最多 `max` 次成功 `check_and_record`。
+use crate::domain::ports::capability::DispatchAdmission;
+
+const WINDOW: Duration = Duration::from_secs(60);
+const MAX_ACTIVE_KEYS: usize = 100_000;
+
+#[derive(Default)]
+struct Window {
+    bucket: u64,
+    counts: HashMap<(String, String, String), u32>,
+}
+
 pub struct DispatchRateLimiter {
     max: u32,
-    /// key -> (minute_bucket, count)
-    state: DashMap<String, (u64, u32)>,
-    denied_total: AtomicU64,
+    started: Instant,
+    window: Mutex<Window>,
 }
 
 impl DispatchRateLimiter {
     pub fn new(max_per_minute: u32) -> Self {
         Self {
             max: max_per_minute,
-            state: DashMap::new(),
-            denied_total: AtomicU64::new(0),
+            started: Instant::now(),
+            window: Mutex::new(Window::default()),
         }
     }
+}
 
-    pub fn denied_total(&self) -> u64 {
-        self.denied_total.load(Ordering::Relaxed)
-    }
-
-    /// 超过配额返回 `false`。
-    pub fn check_and_record(&self, app_id: &str, user_id: &str) -> bool {
-        let bucket = SystemTime::now()
-            .duration_since(UNIX_EPOCH)
-            .map(|d| d.as_secs() / 60)
-            .unwrap_or(0);
-        let key = format!("{app_id}\x1f{user_id}");
-        let mut entry = self.state.entry(key).or_insert((bucket, 0));
-        if entry.0 != bucket {
-            *entry = (bucket, 0);
+impl DispatchAdmission for DispatchRateLimiter {
+    fn admit(&self, app_id: &str, user_id: &str, plugin_id: &str) -> bool {
+        let bucket = self.started.elapsed().as_secs() / WINDOW.as_secs();
+        let Ok(mut state) = self.window.lock() else {
+            return false;
+        };
+        if bucket > state.bucket {
+            state.bucket = bucket;
+            state.counts.clear();
         }
-        if entry.1 >= self.max {
-            self.denied_total.fetch_add(1, Ordering::Relaxed);
+        let full = state.counts.len() >= MAX_ACTIVE_KEYS;
+        let key = (app_id.to_owned(), user_id.to_owned(), plugin_id.to_owned());
+        let count = if full {
+            let Some(count) = state.counts.get_mut(&key) else {
+                return false;
+            };
+            count
+        } else {
+            state.counts.entry(key).or_default()
+        };
+        if *count >= self.max {
             return false;
         }
-        entry.1 += 1;
+        *count += 1;
         true
     }
 }
 
-impl crate::domain::ports::capability::DispatchAdmission for DispatchRateLimiter {
-    fn admit(&self, app_id: &str, user_id: &str) -> bool {
-        self.check_and_record(app_id, user_id)
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[tokio::test(start_paused = true)]
+    async fn dispatch_quota_is_scoped_and_recovers() {
+        let limiter = DispatchRateLimiter::new(2);
+        assert!(limiter.admit("a", "u", "p"));
+        assert!(limiter.admit("a", "u", "p"));
+        assert!(!limiter.admit("a", "u", "p"));
+        assert!(limiter.admit("b", "u", "p"));
+        assert!(limiter.admit("a", "v", "p"));
+        assert!(limiter.admit("a", "u", "q"));
+        tokio::time::advance(WINDOW).await;
+        assert!(limiter.admit("a", "u", "p"));
     }
 }

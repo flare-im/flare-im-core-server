@@ -15,6 +15,8 @@ use flare_im_core_capability_core::plugin::invocation::{
 use flare_im_server_runtime::error::Result;
 
 use crate::application::handlers::command::app_notice::AppNoticeHandler;
+use flare_im_core_service_kit::discovery::PluginChannels;
+
 use crate::application::handlers::command::app_notice_relay::AppNoticeRelay;
 use crate::application::handlers::command::app_projection::AppProjectionHandler;
 use crate::application::handlers::command::plugin_route_book::PluginRouteBook;
@@ -58,7 +60,6 @@ mod capability_extension {
     use crate::application::queries::PluginRegistryQueries;
     use crate::bootstrap::config::CapabilityConfig;
     use crate::domain::ports::capability::CapabilityPolicyBackend;
-    use crate::domain::ports::capability::DispatchAdmission;
     use crate::domain::ports::capability_audit::CapabilityAuditLog;
     use crate::infrastructure::adapters::capability::DispatchRateLimiter;
     use crate::infrastructure::adapters::capability_runtime_config::CapabilityRuntimeConfig;
@@ -86,6 +87,7 @@ mod capability_extension {
         config: &CapabilityConfig,
         db_pool: Option<Arc<PgPool>>,
         plugin_routes: Arc<PluginRouteBook>,
+        plugin_channels: Arc<super::PluginChannels>,
     ) -> Result<CapabilityExtensionStack> {
         use crate::infrastructure::adapters::capability::direct_recipient_resolver::DirectConversationRecipientResolver;
         use crate::infrastructure::adapters::capability::{
@@ -99,7 +101,7 @@ mod capability_extension {
         tracing::info!(
             max_payload_bytes = runtime.max_payload_json_bytes,
             dispatch_timeout_ms = config.service.runtime.dispatch_timeout_ms,
-            dispatch_rate_per_minute = ?runtime.dispatch_max_per_minute,
+            dispatch_rate_per_minute = runtime.dispatch_max_per_minute,
             plugin_call_timeout_ms = config.service.runtime.plugin_call_timeout_ms,
             "capability runtime settings loaded"
         );
@@ -115,10 +117,7 @@ mod capability_extension {
              trace. Do not run a billed deployment this way."
             );
         }
-        let rate_limiter = runtime
-            .dispatch_max_per_minute
-            .filter(|&n| n > 0)
-            .map(|n| Arc::new(DispatchRateLimiter::new(n)) as Arc<dyn DispatchAdmission>);
+        let rate_limiter = Arc::new(DispatchRateLimiter::new(runtime.dispatch_max_per_minute));
         let capability_metrics = Arc::new(CapabilityInvocationMetrics::default());
 
         let registry_pool = db_pool.clone();
@@ -145,14 +144,15 @@ mod capability_extension {
             Arc::new(registry.clone()),
             Arc::clone(&plugin_routes),
             Arc::clone(&capability_policy),
-            rate_limiter,
+            Some(rate_limiter),
             DispatchLimits {
                 max_payload_json_bytes: runtime.max_payload_json_bytes,
                 dispatch_timeout: runtime.dispatch_timeout,
                 plugin_call_timeout: runtime.plugin_call_timeout,
             },
             Arc::clone(&capability_metrics),
-        );
+        )
+        .with_audit(audit.clone());
         let plugin_admin = PluginAdminHandler::new(
             Arc::clone(&plugin_routes),
             audit.clone(),
@@ -166,7 +166,8 @@ mod capability_extension {
         );
         if let Some(pool) = registry_pool {
             capability_grpc = capability_grpc.with_plugin_registry(
-                plugin_registry(config, pool, &plugin_routes, audit.clone()).await?,
+                plugin_registry(config, pool, &plugin_routes, plugin_channels, audit.clone())
+                    .await?,
                 super::control_verifier(section)?,
             );
         }
@@ -192,6 +193,7 @@ mod capability_extension {
         config: &CapabilityConfig,
         pool: Arc<PgPool>,
         plugin_routes: &Arc<PluginRouteBook>,
+        plugin_channels: Arc<super::PluginChannels>,
         audit: Option<Arc<dyn CapabilityAuditLog>>,
     ) -> Result<Arc<PluginRegistryHandler>> {
         let section = &config.service;
@@ -206,6 +208,7 @@ mod capability_extension {
         let reconciler = super::plugin_reconcile::reconciler(
             repository.clone(),
             plugin_routes.as_ref(),
+            plugin_channels,
             development,
         );
         let staging: Option<Arc<dyn crate::domain::ports::plugin_package::PackageStaging>> =
@@ -590,6 +593,7 @@ mod plugin_reconcile {
     pub(super) fn reconciler(
         repository: Arc<dyn PluginRegistryRepository>,
         routes: &PluginRouteBook,
+        plugin_channels: Arc<super::PluginChannels>,
         development: bool,
     ) -> Option<Arc<PluginReconciler>> {
         let Some(signer) = routes.invocation_signer.clone() else {
@@ -598,7 +602,7 @@ mod plugin_reconcile {
         };
         Some(Arc::new(PluginReconciler::new(
             repository,
-            Arc::new(GrpcPluginRuntime),
+            Arc::new(GrpcPluginRuntime(plugin_channels)),
             signer,
             Arc::new(ReconcileSignal::default()),
             development,
@@ -676,8 +680,7 @@ mod plugin_routes {
         };
         Ok(routes
             .with_state_publisher(publisher)
-            .with_web_bundles(plugin.web_bundles)
-            .with_payment_provider(plugin.payment_provider.clone()))
+            .with_web_bundles(plugin.web_bundles))
     }
 
     /// The platform card path and the entity lifecycle outbox (plugin platform v2 §1, §3), on a
@@ -1179,7 +1182,7 @@ pub(crate) async fn initialize(
     extensions: crate::bootstrap::wire::CapabilityExtensions,
     consul: &flare_im_core_service_kit::discovery::ConsulAgent,
 ) -> Result<ApplicationContext> {
-    // 进程级 gRPC 通道解析器：插件调用、资源桥、卡片投递、实时推送与 Hook 测试调用共用。
+    // Core 服务的通道解析器供资源桥、卡片投递、实时推送和 Hook 测试调用共用。
     let channels = Arc::new(
         flare_im_core_service_kit::discovery::GrpcChannelResolver::new(
             consul.clone(),
@@ -1195,15 +1198,18 @@ pub(crate) async fn initialize(
     );
 
     let db_pool = hook_config_repository.as_ref().map(|r| r.connection_pool());
-    let plugin_routes = plugin_route_book(db_pool.as_ref(), &channels, section).await?;
+    let plugin_channels = plugin_channels(&section.plugin).await?;
+    let plugin_routes =
+        plugin_route_book(db_pool.as_ref(), &channels, &plugin_channels, section).await?;
     let CapabilityExtensionStack {
         capability_registry,
         capability_policy,
         capability_grpc,
         capability_runtime,
         capability_switches,
-    } = init_capability_extension_stack(config, db_pool.clone(), Arc::clone(&plugin_routes))
-        .await?;
+    } = init_capability_extension_stack(
+        config, db_pool.clone(), Arc::clone(&plugin_routes), plugin_channels,
+    ).await?;
     let entity_lifecycle_worker =
         plugin_routes::lifecycle_worker(&plugin_routes, capability_runtime.plugin_call_timeout);
 
@@ -1385,10 +1391,25 @@ fn management_layers(section: &CapabilitySection) -> Result<ManagementLayers> {
     })
 }
 
+async fn plugin_channels(
+    settings: &crate::bootstrap::config::PluginSettings,
+) -> Result<Arc<PluginChannels>> {
+    let ca = match &settings.tls_ca_certificate_file {
+        Some(path) => Some(tokio::fs::read(path).await.map_err(|error| {
+            flare_im_server_runtime::error::FlareError::system(format!(
+                "read plugin TLS trust root: {error}"
+            ))
+        })?),
+        None => None,
+    };
+    Ok(Arc::new(PluginChannels::new(ca, settings.allow_insecure_local)))
+}
+
 /// 插件路由簿：插件调用适配器 + 运行时授权 + 卡片投递。
 async fn plugin_route_book(
     db_pool: Option<&Arc<sqlx::PgPool>>,
     channels: &Arc<flare_im_core_service_kit::discovery::GrpcChannelResolver>,
+    plugin_channels: &Arc<PluginChannels>,
     section: &CapabilitySection,
 ) -> Result<Arc<crate::application::handlers::command::plugin_route_book::PluginRouteBook>> {
     Ok(Arc::new(
@@ -1397,7 +1418,7 @@ async fn plugin_route_book(
                 crate::application::handlers::command::plugin_route_book::PluginRouteBook::new().with_plugin_invocation(
                     Arc::new(
                         crate::infrastructure::adapters::plugin_invocation_grpc::PluginInvocationGrpcAdapter {
-                            channels: Arc::clone(channels),
+                            channels: Arc::clone(plugin_channels),
                         },
                     ),
                 ),

@@ -14,9 +14,13 @@
 
 use std::sync::Arc;
 use std::sync::atomic::{AtomicU64, Ordering};
-use std::time::Duration;
+use std::time::{Duration, Instant};
 
+use flare_im_core_service_kit::plugin_platform::{
+    CAPABILITY_DISPATCH_RATE_LIMITED, PLUGIN_REJECTED, is_error_code,
+};
 use flare_im_server_runtime::base::context::Ctx;
+use flare_im_server_runtime::error::{ErrorBuilder, ErrorCode};
 
 use crate::application::commands::capability_dispatch::DispatchCapability;
 use crate::domain::aggregate::capability::{
@@ -26,17 +30,19 @@ use crate::domain::aggregate::capability::{
 use crate::domain::ports::capability::{
     CapabilityDispatchRoute, CapabilityPolicyBackend, DispatchAdmission, DispatchRouteSource,
 };
+use crate::domain::ports::capability_audit::{CapabilityAuditLog, PolicyAuditEvent};
 
 use crate::application::handlers::command::plugin_route_book::PluginRouteBook;
 
 /// `CapabilityService.Dispatch` 的应用入口：装配端口后调用领域服务。
-pub async fn dispatch_capability_command(
+async fn dispatch_capability_command(
     ctx: &Ctx,
     dispatch_routes: &[Arc<dyn CapabilityDispatchRoute>],
     plugin_routes: &Arc<PluginRouteBook>,
     policy: &Arc<dyn CapabilityPolicyBackend>,
     plugin_timeout: Duration,
     req: &CapabilityDispatchCommand,
+    guards: &mut DispatchGuards<'_>,
 ) -> Result<CapabilityDispatchResult> {
     let app = require_dispatch_app(req)?;
     if req.user_id.is_none() {
@@ -63,7 +69,15 @@ pub async fn dispatch_capability_command(
         }
     }
 
-    super::remote_dispatch::dispatch_remote(ctx, req, plugin_routes, policy, plugin_timeout).await
+    super::remote_dispatch::dispatch_remote_with_guards(
+        ctx,
+        req,
+        plugin_routes,
+        policy,
+        plugin_timeout,
+        guards,
+    )
+    .await
 }
 
 /// 可观测计数（后续可对接 Prometheus / OTel）。
@@ -113,9 +127,8 @@ pub struct DispatchLimits {
 #[derive(Debug)]
 pub enum DispatchFailure {
     /// 载荷超过上限（字节）。
-    PayloadTooLarge(usize),
+    PayloadTooLarge,
     InvalidPayload(String),
-    RateLimited,
     /// 端到端超时。
     Deadline(Duration),
     Capability(CapabilityError),
@@ -129,6 +142,7 @@ pub struct CapabilityDispatchHandler {
     admission: Option<Arc<dyn DispatchAdmission>>,
     limits: DispatchLimits,
     metrics: Arc<CapabilityInvocationMetrics>,
+    audit: Option<Arc<dyn CapabilityAuditLog>>,
 }
 
 impl CapabilityDispatchHandler {
@@ -147,7 +161,13 @@ impl CapabilityDispatchHandler {
             admission,
             limits,
             metrics,
+            audit: None,
         }
+    }
+
+    pub(crate) fn with_audit(mut self, audit: Option<Arc<dyn CapabilityAuditLog>>) -> Self {
+        self.audit = audit;
+        self
     }
 
     pub async fn dispatch(
@@ -155,21 +175,10 @@ impl CapabilityDispatchHandler {
         ctx: &Ctx,
         command: DispatchCapability,
     ) -> std::result::Result<CapabilityDispatchResult, DispatchFailure> {
+        let started = Instant::now();
         if command.payload_json.len() > self.limits.max_payload_json_bytes {
             self.metrics.dispatch_err.fetch_add(1, Ordering::Relaxed);
-            return Err(DispatchFailure::PayloadTooLarge(
-                self.limits.max_payload_json_bytes,
-            ));
-        }
-        if let Some(admission) = &self.admission {
-            // 限流键的应用就是已通过规范写法检查的应用（必然非空）。
-            let user = command.user_id.as_deref().unwrap_or("_");
-            if !admission.admit(&command.app_id, user) {
-                self.metrics
-                    .dispatch_rate_limited
-                    .fetch_add(1, Ordering::Relaxed);
-                return Err(DispatchFailure::RateLimited);
-            }
+            return Err(DispatchFailure::PayloadTooLarge);
         }
         let payload = if command.payload_json.trim().is_empty() {
             serde_json::Value::Null
@@ -186,6 +195,10 @@ impl CapabilityDispatchHandler {
             request_id: command.request_id,
             message_id: command.message_id,
         };
+        let mut guards = DispatchGuards {
+            admission: self.admission.as_deref(),
+            ..DispatchGuards::default()
+        };
         let routes = self.routes.dispatch_routes().await;
         let dispatch = dispatch_capability_command(
             ctx,
@@ -194,13 +207,33 @@ impl CapabilityDispatchHandler {
             &self.policy,
             self.limits.plugin_call_timeout,
             &command,
+            &mut guards,
         );
-        match tokio::time::timeout(self.limits.dispatch_timeout, dispatch).await {
+        let result = tokio::time::timeout(self.limits.dispatch_timeout, dispatch).await;
+        if let (Some(audit), Some(plugin_id)) = (&self.audit, guards.command_plugin) {
+            record_command(
+                audit.as_ref(),
+                &command,
+                &plugin_id,
+                started.elapsed(),
+                ctx.trace_id(),
+                &result,
+            )
+            .await;
+        }
+        match result {
             Ok(Ok(result)) => {
                 self.metrics.dispatch_ok.fetch_add(1, Ordering::Relaxed);
                 Ok(result)
             }
             Ok(Err(error)) => {
+                if matches!(&error, CapabilityError::Flare(error) if error.reason() == CAPABILITY_DISPATCH_RATE_LIMITED)
+                {
+                    self.metrics
+                        .dispatch_rate_limited
+                        .fetch_add(1, Ordering::Relaxed);
+                    return Err(DispatchFailure::Capability(error));
+                }
                 self.metrics.dispatch_err.fetch_add(1, Ordering::Relaxed);
                 let kind = match &error {
                     CapabilityError::Timeout(_) => "timeout",
@@ -223,6 +256,82 @@ impl CapabilityDispatchHandler {
     }
 }
 
+#[derive(Default)]
+pub(super) struct DispatchGuards<'a> {
+    admission: Option<&'a dyn DispatchAdmission>,
+    pub(super) command_plugin: Option<String>,
+}
+
+impl DispatchGuards<'_> {
+    pub(super) fn admit(&self, app: &str, user: &str, plugin: &str) -> Result<()> {
+        if self
+            .admission
+            .is_some_and(|limiter| !limiter.admit(app, user, plugin))
+        {
+            return Err(ErrorBuilder::new(
+                ErrorCode::ResourceExhausted,
+                CAPABILITY_DISPATCH_RATE_LIMITED,
+            )
+            .details("per-user plugin quota exceeded; retry with backoff")
+            .build_error()
+            .into());
+        }
+        Ok(())
+    }
+}
+
+async fn record_command(
+    audit: &dyn CapabilityAuditLog,
+    command: &CapabilityDispatchCommand,
+    plugin_id: &str,
+    elapsed: Duration,
+    trace_id: &str,
+    result: &std::result::Result<Result<CapabilityDispatchResult>, tokio::time::error::Elapsed>,
+) {
+    let result_code = match result {
+        Ok(Ok(result)) if result.success => "OK",
+        Ok(Ok(result)) => result
+            .plugin_rejection
+            .as_ref()
+            .map_or(PLUGIN_REJECTED, |rejection| rejection.code.as_str()),
+        Ok(Err(CapabilityError::Plugin { code, .. })) => code,
+        Ok(Err(CapabilityError::Flare(error))) => error.reason(),
+        Ok(Err(CapabilityError::PolicyDenied(_))) => "PERMISSION_DENIED",
+        Ok(Err(CapabilityError::NotRegistered(_))) => "NOT_FOUND",
+        Ok(Err(CapabilityError::NotSupported(_))) => "UNIMPLEMENTED",
+        Ok(Err(CapabilityError::Timeout(_))) | Err(_) => "DEADLINE_EXCEEDED",
+        Ok(Err(CapabilityError::System(_))) => "INTERNAL",
+    };
+    let declared = matches!(result, Ok(Ok(result)) if result.plugin_rejection.is_some());
+    let result_code = if declared || is_error_code(result_code) {
+        result_code
+    } else {
+        PLUGIN_REJECTED
+    };
+    let event = PolicyAuditEvent {
+        action: "plugin_command_dispatch",
+        app_id: command.app_id.as_deref().unwrap_or_default(),
+        actor_id: command.user_id.as_deref(),
+        target_user_id: None,
+        capability_id: Some(&command.capability_id),
+        detail: serde_json::json!({
+            "actorKind": "user",
+            "pluginId": plugin_id,
+            "resultCode": result_code,
+            "durationMs": elapsed.as_millis() as u64,
+            "requestId": command.request_id,
+        })
+        .into(),
+        trace_id: (!trace_id.is_empty()).then_some(trace_id),
+    };
+    if tokio::time::timeout(Duration::from_secs(2), audit.record_policy_event(event))
+        .await
+        .is_err()
+    {
+        tracing::error!("plugin command audit deadline exceeded");
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use std::sync::atomic::{AtomicBool, Ordering};
@@ -233,7 +342,7 @@ mod tests {
     use flare_im_server_runtime::Context;
     use flare_im_server_runtime::base::context::Ctx;
 
-    use super::dispatch_capability_command;
+    use super::{DispatchGuards, dispatch_capability_command};
     use crate::domain::aggregate::capability::{
         CapabilityDispatchCommand, CapabilityDispatchResult, CapabilityError, Result,
     };
@@ -314,6 +423,7 @@ mod tests {
             &policy,
             Duration::from_millis(50),
             &cmd(capability_id),
+            &mut DispatchGuards::default(),
         )
         .await
     }
@@ -428,6 +538,7 @@ mod tests {
                 &policy,
                 Duration::from_millis(50),
                 &req,
+                &mut DispatchGuards::default(),
             )
             .await
             .expect_err("a dispatch without an app must be denied");

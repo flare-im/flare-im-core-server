@@ -19,12 +19,20 @@ use crate::domain::aggregate::capability::{CapabilityError, Result};
 use crate::domain::ports::capability::{
     PluginCall, PluginInvocationPort, PluginRefusal, PluginReply,
 };
-use flare_im_core_service_kit::discovery::GrpcChannelResolver;
+use flare_im_core_service_kit::discovery::PluginChannels;
 
 /// Invokes plugins over gRPC through the process's channel resolver.
-#[derive(Default)]
 pub struct PluginInvocationGrpcAdapter {
-    pub channels: std::sync::Arc<GrpcChannelResolver>,
+    pub channels: std::sync::Arc<PluginChannels>,
+}
+
+#[cfg(test)]
+impl PluginInvocationGrpcAdapter {
+    pub(crate) fn plaintext_loopback_fixture() -> Self {
+        Self {
+            channels: std::sync::Arc::new(PluginChannels::new(None, true)),
+        }
+    }
 }
 
 #[async_trait::async_trait]
@@ -34,7 +42,6 @@ impl PluginInvocationPort for PluginInvocationGrpcAdapter {
         let channel = self
             .channels
             .resolve(call.grpc_authority)
-            .await
             .map_err(|error| {
                 tracing::warn!(stage = "channel", "plugin invocation transport unavailable");
                 CapabilityError::System(error)
@@ -97,7 +104,6 @@ impl PluginInvocationPort for PluginInvocationGrpcAdapter {
         if !response.ok {
             return Ok(PluginReply::Rejected {
                 error_code: response.error_code,
-                error_message: response.error_message,
             });
         }
         Ok(PluginReply::Completed(

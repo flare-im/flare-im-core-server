@@ -1,8 +1,8 @@
 //! Contribution variant selection for the client catalog (`flare.plugin.ui.catalog`).
 //!
-//! A client sends what it can render (`{"descriptor": ClientUiDescriptor}`); every contribution
-//! of every plugin goes out as the first variant that client satisfies, or as an upgrade
-//! placeholder ([`UiContribution::select_with_bundles`]). Clients of the same build send the same
+//! A client sends what it can render (`{"descriptor": ClientUiDescriptor, "digest": string | null}`); every contribution
+//! of every plugin is selected using [`UiContribution::select_with_bundles`]. Web-only pages
+//! and forms are omitted when no variant fits. Clients of the same build send the same
 //! descriptor, so the selection of a projection is cached by `(app, projection version,
 //! descriptor hash, web bundle fingerprint)`. The fingerprint covers the web bundles the snapshot
 //! serves: a withdrawal in the registry changes it without a new projection version.
@@ -13,13 +13,14 @@ use std::collections::{HashMap, HashSet};
 use std::sync::{Arc, Mutex};
 
 use flare_im_core_capability_core::plugin::bundle::WebBundleDecl;
-use flare_im_core_capability_core::plugin::manifest::UiContribution;
+use flare_im_core_capability_core::plugin::manifest::{UiContribution, UiContributionKind};
 use flare_im_core_capability_core::plugin::runtime::PluginRuntimeSnapshot;
-use flare_im_core_capability_core::plugin::ui::ClientUiDescriptor;
+use flare_im_core_capability_core::plugin::ui::{ClientUiDescriptor, UiCatalogRequest};
 use flare_im_core_service_kit::metrics::REGISTRY;
 use flare_im_server_runtime::error::{ErrorCode, FlareError};
 use once_cell::sync::Lazy;
 use prometheus::{IntCounterVec, Opts};
+use serde::Deserialize;
 use serde_json::Value;
 
 use crate::domain::aggregate::capability::{CapabilityError, Result};
@@ -34,41 +35,33 @@ const MAX_DESCRIPTOR_LABELS: usize = 256;
 /// Hex digits of the descriptor hash used as its label.
 const DESCRIPTOR_LABEL_HEX: usize = 12;
 
-/// A missing, unreadable or out-of-bounds descriptor: `INVALID_ARGUMENT`. There is no catalog
-/// without one.
-pub(crate) fn invalid_descriptor() -> CapabilityError {
-    CapabilityError::Flare(FlareError::localized(
-        ErrorCode::InvalidParameter,
-        "a valid client UI descriptor is required",
-    ))
-}
-
-/// The descriptor of a catalog request, validated. With web bundles switched off for the
-/// deployment its `bundle` is dropped first, so only declarative variants are selected and
-/// clients that differ only in their bundle runtime share one selection.
-pub(crate) fn read_descriptor(
+pub(crate) fn read_catalog_request(
     payload: Option<&Value>,
     web_bundles: bool,
-) -> Result<ClientUiDescriptor> {
-    let payload = payload
-        .filter(|payload| !payload.is_null())
-        .ok_or_else(invalid_descriptor)?;
-    // The size bound applies to the descriptor as sent, before it is parsed.
-    let raw = payload.get("descriptor").ok_or_else(invalid_descriptor)?;
-    let mut descriptor = ClientUiDescriptor::from_value(raw).map_err(|_| invalid_descriptor())?;
+) -> Result<UiCatalogRequest> {
+    let invalid = || {
+        CapabilityError::Flare(FlareError::localized(
+            ErrorCode::InvalidParameter,
+            "a valid client UI descriptor and catalog digest field are required",
+        ))
+    };
+    let mut request =
+        UiCatalogRequest::deserialize(payload.ok_or_else(invalid)?).map_err(|_| invalid())?;
     if !web_bundles {
-        descriptor.bundle = None;
+        request.descriptor.bundle = None;
     }
-    Ok(descriptor)
+    Ok(request)
 }
 
-/// A contribution as one client gets it, with how it was chosen (`variant`, `fallback`,
-/// `upgrade`, `unsupported`; [`flare_im_core_capability_core::plugin::ui::Selected::outcome`]).
+/// A contribution's selection outcome, including omissions. The contribution identity
+/// and permissions are retained for authorization before recording metrics.
 #[derive(Debug, Clone, PartialEq)]
 pub(crate) struct SelectedContribution {
     pub contribution: UiContribution,
     pub outcome: &'static str,
 }
+
+pub(crate) const OMITTED_WEB_ONLY: &str = "omitted_web_only";
 
 /// Every contribution selected for `descriptor`, in manifest order, with `bundles` the web
 /// bundles this application may run (approved, not withdrawn, projected with its addresses).
@@ -82,7 +75,13 @@ pub(crate) fn select_contributions(
         .iter()
         .map(|contribution| {
             let selected = contribution.select_with_bundles(descriptor, bundles);
-            let outcome = selected.outcome();
+            let outcome = if selected.contribution().upgrade.is_some()
+                && unavailable_web_only(contribution, descriptor, bundles)
+            {
+                OMITTED_WEB_ONLY
+            } else {
+                selected.outcome()
+            };
             let mut contribution = selected.into_contribution();
             contribution.preview = None;
             SelectedContribution {
@@ -91,6 +90,37 @@ pub(crate) fn select_contributions(
             }
         })
         .collect()
+}
+
+fn unavailable_web_only(
+    contribution: &UiContribution,
+    descriptor: &ClientUiDescriptor,
+    bundles: &[WebBundleDecl],
+) -> bool {
+    if !matches!(
+        contribution.kind,
+        UiContributionKind::Page | UiContributionKind::ComposerAction
+    ) || contribution.variants.is_empty()
+        || !contribution
+            .variants
+            .iter()
+            .all(|variant| variant.bundle.is_some())
+    {
+        return false;
+    }
+    // Keep the explicit upgrade floor if that build could actually run the presentation.
+    if let Some(&floor) = contribution.min_client.get(&descriptor.platform)
+        && descriptor.app_build < floor
+    {
+        let mut upgraded = descriptor.clone();
+        upgraded.app_build = floor;
+        return contribution
+            .select_with_bundles(&upgraded, bundles)
+            .contribution()
+            .upgrade
+            .is_some();
+    }
+    true
 }
 
 /// The selection of one projection for one descriptor, by `(plugin id, manifest digest)`.
@@ -107,7 +137,7 @@ pub(crate) fn web_bundle_fingerprint(snapshot: &PluginRuntimeSnapshot) -> u64 {
         if projected.web_bundles.is_empty() {
             continue;
         }
-        projected.grant.manifest_digest.hash(&mut hasher);
+        (&projected.grant.plugin_id, &projected.grant.manifest_digest).hash(&mut hasher);
         for bundle in &projected.web_bundles {
             (
                 &bundle.id,
@@ -245,8 +275,9 @@ impl CatalogSelection {
     }
 }
 
-/// `plugin_catalog_selection_total{outcome}`: contributions served by how they were chosen
-/// (`variant`, `fallback`, `upgrade`, `unsupported`); `plugin_catalog_descriptor_total{descriptor_hash}`:
+/// `plugin_catalog_selection_total{outcome}`: served selections (`variant`, `fallback`,
+/// `upgrade`, `unsupported`) and authorized `omitted_web_only` contributions.
+/// `plugin_catalog_descriptor_total{descriptor_hash}`:
 /// catalog requests by descriptor (the first 12 hex digits of its hash; at most 256 values,
 /// then `other`).
 pub struct CatalogSelectionMetrics {
@@ -268,7 +299,7 @@ impl CatalogSelectionMetrics {
             selection: IntCounterVec::new(
                 Opts::new(
                     "plugin_catalog_selection_total",
-                    "Plugin UI contributions served in client catalogs by selection outcome",
+                    "Plugin UI contributions by client catalog selection outcome",
                 ),
                 &["outcome"],
             )

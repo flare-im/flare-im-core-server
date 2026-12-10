@@ -33,7 +33,9 @@
 use std::sync::Arc;
 use std::time::Duration;
 
-use flare_im_core_capability_core::plugin::invocation::{PluginCallSigner, PluginSystemCallClaims};
+use flare_im_core_capability_core::plugin::invocation::{
+    PluginCallSigner, PluginSystemCallClaims, input_sha256,
+};
 use flare_im_core_capability_core::plugin::manifest::{
     UNBOUND_REASON_POST_FAILED, UiContributionKind,
 };
@@ -198,7 +200,25 @@ impl EntityLifecycleWorker {
             .call_timeout
             .min(Duration::from_millis(u64::from(declared_timeout_ms)));
         let request_id = format!("lifecycle-{}", task.id);
-        let claims = lifecycle_claims(task, projected, &operation, &request_id, now, timeout);
+        let mut input = json!({ "entity": task.entity, "reason": task.reason });
+        if let Some(server_msg_id) = &task.server_msg_id {
+            input["serverMsgId"] = json!(server_msg_id);
+        }
+        let Ok(input_sha256) = input_sha256(&input) else {
+            return Disposition::Done(
+                LifecycleOutcome::Abandoned,
+                Some("system ticket input refused by the protocol".into()),
+            );
+        };
+        let claims = lifecycle_claims(
+            task,
+            projected,
+            &operation,
+            &request_id,
+            now,
+            timeout,
+            input_sha256,
+        );
         let ticket = match self.signer.sign_system(&claims, now) {
             Ok(ticket) => ticket,
             Err(_) => {
@@ -208,10 +228,6 @@ impl EntityLifecycleWorker {
                 );
             }
         };
-        let mut input = json!({ "entity": task.entity, "reason": task.reason });
-        if let Some(server_msg_id) = &task.server_msg_id {
-            input["serverMsgId"] = json!(server_msg_id);
-        }
         let call = PluginCall {
             grpc_authority: &projected.deployment.grpc_authority,
             plugin_id: &projected.grant.plugin_id,
@@ -226,7 +242,7 @@ impl EntityLifecycleWorker {
         };
         let outcome = tokio::time::timeout(timeout, self.invocation.invoke(&call, timeout))
             .await
-            .map(|reply| reply.map(|reply| plugin_answer(&call, reply)));
+            .map(|reply| reply.map(|reply| plugin_answer(&call, projected.manifest(), reply)));
         match outcome {
             Ok(Ok(answer)) => answered_disposition(task, answer),
             Ok(Err(error)) => retry(&error.to_string()),
@@ -286,6 +302,7 @@ fn lifecycle_claims(
     request_id: &str,
     now: i64,
     timeout: Duration,
+    input_sha256: String,
 ) -> PluginSystemCallClaims {
     PluginSystemCallClaims {
         app_id: task.app_id.clone(),
@@ -300,6 +317,8 @@ fn lifecycle_claims(
         entity: task.entity.clone(),
         reason: task.reason.clone(),
         request_id: request_id.to_owned(),
+        jti: uuid::Uuid::new_v4().to_string(),
+        input_sha256,
         issued_at_ms: now,
         expires_at_ms: now
             .saturating_add(timeout.as_millis().min(120_000) as i64)
@@ -340,11 +359,11 @@ fn answered_disposition(task: &LifecycleTask, answer: PluginAnswer) -> Dispositi
                     .unwrap_or("PLUGIN_REJECTED")
             )),
         ),
-        PluginAnswer::Refused { code, reason } => Disposition::Done(
+        PluginAnswer::Refused { code, .. } => Disposition::Done(
             LifecycleOutcome::Delivered,
             Some(format!(
                 "plugin refused {code:?} {}",
-                super::remote_dispatch::plugin_error_code(&reason)
+                flare_im_core_service_kit::plugin_platform::PLUGIN_REJECTED
             )),
         ),
     }

@@ -254,7 +254,7 @@ pub(crate) async fn harness() -> Harness {
     let sink = Arc::new(RecordingSink::default());
     let publisher: Arc<PluginStatePublisher> = publisher(bindings.clone(), sink.clone());
     let routes = Arc::new(
-        PluginRouteBook::new().with_plugin_invocation(Arc::new(crate::infrastructure::adapters::plugin_invocation_grpc::PluginInvocationGrpcAdapter::default()))
+        PluginRouteBook::new().with_plugin_invocation(Arc::new(crate::infrastructure::adapters::plugin_invocation_grpc::PluginInvocationGrpcAdapter::plaintext_loopback_fixture()))
             .with_runtime_authorization(reader.clone(), Some(signer))
             .with_state_publisher(Some(publisher)),
     );
@@ -285,7 +285,7 @@ const MANAGE: &str = "plugin:example.poll:manage";
 async fn projection_read_harness(timing: ProjectionReadTiming) -> Harness {
     let mut h = harness().await;
     let snapshot = h.reader.0.lock().unwrap().clone().unwrap();
-    h.routes = Arc::new(PluginRouteBook::new().with_plugin_invocation(Arc::new(crate::infrastructure::adapters::plugin_invocation_grpc::PluginInvocationGrpcAdapter::default())).with_runtime_authorization(
+    h.routes = Arc::new(PluginRouteBook::new().with_plugin_invocation(Arc::new(crate::infrastructure::adapters::plugin_invocation_grpc::PluginInvocationGrpcAdapter::plaintext_loopback_fixture())).with_runtime_authorization(
         Arc::new(ProjectionChangingDuringRead { snapshot, timing }),
         h.routes.invocation_signer.clone(),
     ));
@@ -505,6 +505,9 @@ async fn staff_reads_and_acts_through_a_staff_ticket_without_a_conversation() {
         "not a user ticket"
     );
     let claims = h.verifier.verify_staff(&call.ticket, now).unwrap();
+    claims.matches_input(&call.payload).unwrap();
+    assert!(claims.matches_input(&json!({"status": "changed"})).is_err());
+    assert!(uuid::Uuid::parse_str(&claims.jti).is_ok());
     assert_eq!(
         (
             claims.app_id.as_str(),
@@ -541,11 +544,11 @@ async fn staff_reads_and_acts_through_a_staff_ticket_without_a_conversation() {
     .await
     .unwrap();
     assert!(!removed.success);
-    assert_eq!(removed.error_code.as_deref(), Some("POLL_NOT_FOUND"));
+    assert_eq!(removed.error_code.as_deref(), Some("PLUGIN_REJECTED"));
 }
 
 #[tokio::test]
-async fn an_admin_refusal_carries_the_plugin_message() {
+async fn an_undeclared_admin_refusal_hides_the_plugin_message() {
     let plugin = PluginServer::start(Arc::new(|operation, _| match operation {
         "example.poll.remove" => Err("POLL_NOT_FOUND\n{\"zh-CN\":\"x\"}".into()),
         _ => Ok(json!({"items": []})),
@@ -564,8 +567,8 @@ async fn an_admin_refusal_carries_the_plugin_message() {
     .await
     .unwrap();
     assert!(!removed.success);
-    assert_eq!(removed.error_code.as_deref(), Some("POLL_NOT_FOUND"));
-    assert_eq!(removed.error_message.as_deref(), Some(r#"{"zh-CN":"x"}"#));
+    assert_eq!(removed.error_code.as_deref(), Some("PLUGIN_REJECTED"));
+    assert!(removed.data.get("errorMessage").is_none());
     let listed = dispatch_admin(
         &staff(READ),
         &h.routes,
@@ -577,7 +580,6 @@ async fn an_admin_refusal_carries_the_plugin_message() {
     .await
     .unwrap();
     assert!(listed.success);
-    assert_eq!(listed.error_message, None);
 }
 
 #[tokio::test]
@@ -964,10 +966,12 @@ async fn retries_of_one_staff_intent_carry_one_command_id_and_run_once() {
     }))
     .await;
     let signer = Arc::new(PluginCallSigner::new("call".into(), [33; 32]).unwrap());
+    let mut verifier = PluginCallVerifier::default();
+    verifier.insert("call".into(), signer.public_key()).unwrap();
     let reader = Arc::new(Projection(Mutex::new(Some(poll_snapshot(
         plugin.authority.clone(),
     )))));
-    let routes = Arc::new(PluginRouteBook::new().with_plugin_invocation(Arc::new(crate::infrastructure::adapters::plugin_invocation_grpc::PluginInvocationGrpcAdapter::default())).with_runtime_authorization(reader, Some(signer)));
+    let routes = Arc::new(PluginRouteBook::new().with_plugin_invocation(Arc::new(crate::infrastructure::adapters::plugin_invocation_grpc::PluginInvocationGrpcAdapter::plaintext_loopback_fixture())).with_runtime_authorization(reader, Some(signer)));
     let attempt = |staff_id: &'static str, request_id: &'static str, key: Option<&'static str>| {
         let routes = routes.clone();
         async move {
@@ -993,7 +997,13 @@ async fn retries_of_one_staff_intent_carry_one_command_id_and_run_once() {
     let calls = plugin.calls();
     let command_id = staff_command_id("staff-7", "close-7");
     assert!(command_id.len() <= 128 && command_id.starts_with("intent-"));
+    let now = chrono::Utc::now().timestamp_millis();
+    let mut ids = std::collections::BTreeSet::new();
     for call in &calls {
+        let claims = verifier.verify_staff(&call.ticket, now).unwrap();
+        claims.matches_input(&call.payload).unwrap();
+        assert!(claims.matches_input(&json!({"pollId": "poll-1"})).is_err());
+        assert!(ids.insert(claims.jti));
         assert_eq!(call.payload["commandId"], command_id.as_str());
         assert_eq!(call.payload["pollId"], "poll-1");
     }

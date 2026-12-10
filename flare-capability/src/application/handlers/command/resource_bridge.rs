@@ -215,7 +215,7 @@ impl ResourceBridge {
         let manifest = projected.manifest();
         let op = manifest.operation(&claims.operation).ok_or_else(denied)?;
         if !op.host_capabilities.contains(&request.capability())
-            || super::remote_dispatch::restricted_operations(manifest).contains(&claims.operation)
+            || !super::remote_dispatch::is_user_operation(op)
         {
             return Err(denied());
         }
@@ -636,8 +636,10 @@ impl ResourceBridge {
             .await?;
         let snapshot = self.snapshot(&claims.app_id, now).await?;
         let projected = grant_of(&snapshot, &claims.grant_id)?;
-        if super::remote_dispatch::restricted_operations(projected.manifest())
-            .contains(&claims.operation)
+        if !projected
+            .manifest()
+            .operation(&claims.operation)
+            .is_some_and(super::remote_dispatch::is_user_operation)
         {
             return Err(denied());
         }

@@ -267,7 +267,7 @@ mod tests {
             "runtime":{"kind":"grpc", "service":format!("{id}.v1.PluginService"),
                 "protocol":"flare.capability.v1"},
             "artifact":{"digest":artifact_digest},
-            "capabilities":[{"id":id,"operations":[{"id":"run","inputSchema":{"type":"object"},
+            "capabilities":[{"id":id,"operations":[{"id":"run","http":{"method":"POST","path":"/run"},"inputSchema":{"type":"object"},
                 "outputSchema":{"type":"object"},"permissionIds":[operation],
                 "idempotent":true,"timeoutMs":1000}]}],
             "permissions":[{"id":operation,"description":"Run","dataScopes":[],"riskLevel":"low"}],

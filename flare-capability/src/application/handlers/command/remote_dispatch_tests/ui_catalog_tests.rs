@@ -12,6 +12,7 @@ pub(super) async fn ui_catalog_uses_local_projection_and_strips_runtime_details(
     raw["clientExtensions"] = serde_json::json!({"platforms":["web"],"contributions":[{"kind":"message-content","id":"example.echo.card","schemaVersion":1,"requiredPermissions":["example.echo.run"],"schema":{"title":"Echo","fields":[],"actions":[{"id":"run","label":"Run","target":{"kind":"operation","operation":"example.echo.run"}}]}}],"nativeCapabilities":[]});
     let mut other = raw["capabilities"][0]["operations"][0].clone();
     other["id"] = serde_json::json!("other");
+    other["http"]["path"] = serde_json::json!("/other");
     raw["capabilities"][0]["operations"]
         .as_array_mut()
         .unwrap()
@@ -21,7 +22,7 @@ pub(super) async fn ui_catalog_uses_local_projection_and_strips_runtime_details(
     projected.plugins[0] =
         with_manifest(&projected.plugins[0], &serde_json::to_string(&raw).unwrap());
     let reader = Arc::new(Projection(Mutex::new(Some(projected.clone()))));
-    let routes = Arc::new(PluginRouteBook::new().with_plugin_invocation(Arc::new(crate::infrastructure::adapters::plugin_invocation_grpc::PluginInvocationGrpcAdapter::default())).with_runtime_authorization(reader.clone(), None));
+    let routes = Arc::new(PluginRouteBook::new().with_plugin_invocation(Arc::new(crate::infrastructure::adapters::plugin_invocation_grpc::PluginInvocationGrpcAdapter::plaintext_loopback_fixture())).with_runtime_authorization(reader.clone(), None));
     let mut command = command();
     command.capability_id = flare_im_core_capability_core::plugin::ui::UI_CATALOG_OPERATION.into();
     command.payload = Some(catalog_payload(false));
@@ -29,17 +30,22 @@ pub(super) async fn ui_catalog_uses_local_projection_and_strips_runtime_details(
     let result = dispatch_remote(&ctx, &command, &routes, &backend, Duration::from_secs(1))
         .await
         .unwrap();
-    assert_eq!(result.data["plugins"][0]["pluginId"], "example.echo");
+    assert_eq!(
+        result.data["catalog"]["plugins"][0]["pluginId"],
+        "example.echo"
+    );
     assert!(result.data.to_string().contains("example.echo.run"));
     assert!(!result.data.to_string().contains("grpcAuthority"));
     assert!(!result.data.to_string().contains("configurationDigest"));
     assert!(!result.data.to_string().contains("example.echo.other"));
     assert!(
-        result.data["plugins"][0].get("queryOperations").is_none(),
+        result.data["catalog"]["plugins"][0]
+            .get("queryOperations")
+            .is_none(),
         "no query operation is offered"
     );
     let catalog: flare_im_core_capability_core::plugin::ui::UiCatalog =
-        serde_json::from_value(result.data).unwrap();
+        serde_json::from_value(result.data["catalog"].clone()).unwrap();
     let schema = &catalog.plugins[0].extensions.contributions[0].schema;
     assert!(catalog.valid_until_ms <= grant_deadline);
     schema.validate().unwrap();
@@ -53,9 +59,14 @@ pub(super) async fn ui_catalog_uses_local_projection_and_strips_runtime_details(
     let result = dispatch_remote(&ctx, &command, &routes, &stopped, Duration::from_secs(1))
         .await
         .unwrap();
-    assert!(result.data["plugins"].as_array().unwrap().is_empty());
+    assert!(
+        result.data["catalog"]["plugins"]
+            .as_array()
+            .unwrap()
+            .is_empty()
+    );
     assert_eq!(
-        result.data["unavailable"],
+        result.data["catalog"]["unavailable"],
         serde_json::json!([{"pluginId": "example.echo", "reason": "disabled"}])
     );
     // Disabled or revoked installations are listed with their reason.
@@ -70,9 +81,14 @@ pub(super) async fn ui_catalog_uses_local_projection_and_strips_runtime_details(
         let result = dispatch_remote(&ctx, &command, &routes, &backend, Duration::from_secs(1))
             .await
             .unwrap();
-        assert!(result.data["plugins"].as_array().unwrap().is_empty());
+        assert!(
+            result.data["catalog"]["plugins"]
+                .as_array()
+                .unwrap()
+                .is_empty()
+        );
         assert_eq!(
-            result.data["unavailable"],
+            result.data["catalog"]["unavailable"],
             serde_json::json!([{"pluginId": "example.echo", "reason": reason}])
         );
     }
@@ -86,7 +102,7 @@ pub(super) async fn ui_catalog_requires_a_valid_client_ui_descriptor() {
     let reader = Arc::new(Projection(Mutex::new(Some(snapshot(
         "http://127.0.0.1:1".into(),
     )))));
-    let routes = Arc::new(PluginRouteBook::new().with_plugin_invocation(Arc::new(crate::infrastructure::adapters::plugin_invocation_grpc::PluginInvocationGrpcAdapter::default())).with_runtime_authorization(reader, None));
+    let routes = Arc::new(PluginRouteBook::new().with_plugin_invocation(Arc::new(crate::infrastructure::adapters::plugin_invocation_grpc::PluginInvocationGrpcAdapter::plaintext_loopback_fixture())).with_runtime_authorization(reader, None));
     let backend: Arc<dyn CapabilityPolicyBackend> = policy();
     let mut bad = serde_json::to_value(catalog_descriptor(false)).unwrap();
     bad["appBuild"] = serde_json::json!(-1);
@@ -94,12 +110,12 @@ pub(super) async fn ui_catalog_requires_a_valid_client_ui_descriptor() {
     let mut padded = serde_json::to_value(catalog_descriptor(false)).unwrap();
     padded["padding"] = serde_json::json!("x".repeat(5000));
     for payload in [
-        Some(serde_json::json!({"descriptor": padded})),
+        Some(serde_json::json!({"descriptor": padded, "digest": null})),
         None,
         Some(Value::Null),
         Some(serde_json::json!({})),
-        Some(serde_json::json!({"descriptor": {"platform": "web"}})),
-        Some(serde_json::json!({"descriptor": bad})),
+        Some(serde_json::json!({"descriptor": {"platform": "web"}, "digest": null})),
+        Some(serde_json::json!({"descriptor": bad, "digest": null})),
     ] {
         let mut request = command();
         request.capability_id =
@@ -158,7 +174,7 @@ pub(super) async fn ui_catalog_selects_contribution_variants_per_client_descript
         .with_web_bundles(vec![board_entry()])
         .unwrap();
     let reader = Arc::new(Projection(Mutex::new(Some(projected.clone()))));
-    let routes = Arc::new(PluginRouteBook::new().with_plugin_invocation(Arc::new(crate::infrastructure::adapters::plugin_invocation_grpc::PluginInvocationGrpcAdapter::default())).with_runtime_authorization(reader.clone(), None));
+    let routes = Arc::new(PluginRouteBook::new().with_plugin_invocation(Arc::new(crate::infrastructure::adapters::plugin_invocation_grpc::PluginInvocationGrpcAdapter::plaintext_loopback_fixture())).with_runtime_authorization(reader.clone(), None));
     let backend: Arc<dyn CapabilityPolicyBackend> = policy();
     let catalog = |routes: Arc<PluginRouteBook>, bundle: bool| {
         let ctx = ctx.clone();
@@ -171,7 +187,8 @@ pub(super) async fn ui_catalog_selects_contribution_variants_per_client_descript
             let result = dispatch_remote(&ctx, &request, &routes, &backend, Duration::from_secs(1))
                 .await
                 .unwrap();
-            let catalog: UiCatalog = serde_json::from_value(result.data).unwrap();
+            let catalog: UiCatalog =
+                serde_json::from_value(result.data["catalog"].clone()).unwrap();
             assert!(catalog.unavailable.is_empty());
             catalog.plugins[0].extensions.contributions[0].clone()
         }
@@ -206,7 +223,7 @@ pub(super) async fn ui_catalog_selects_contribution_variants_per_client_descript
 
     // Web bundles switched off: only declarative variants, whatever the client offers.
     let declarative = Arc::new(
-        PluginRouteBook::new().with_plugin_invocation(Arc::new(crate::infrastructure::adapters::plugin_invocation_grpc::PluginInvocationGrpcAdapter::default()))
+        PluginRouteBook::new().with_plugin_invocation(Arc::new(crate::infrastructure::adapters::plugin_invocation_grpc::PluginInvocationGrpcAdapter::plaintext_loopback_fixture()))
             .with_runtime_authorization(reader.clone(), None)
             .with_web_bundles(false),
     );
@@ -256,13 +273,15 @@ pub(super) fn board_entry() -> flare_im_core_capability_core::plugin::bundle::We
         sha256: "ab".repeat(32),
         size: 4096,
         bridge: 1,
+        flows: vec![],
+        uploads: vec![],
         digital_goods: false,
         urls: vec![
             "https://m1.example.com/b/board.fwb".into(),
             "https://m2.example.net/b/board.fwb".into(),
         ],
         files: Some(format!("https://m1.example.com/b/{}/", "ab".repeat(32))),
-        permissions: [BridgePermission::PluginQuery].into(),
+        permissions: [BridgePermission::PluginHttp].into(),
     }
 }
 
@@ -291,7 +310,7 @@ pub(super) async fn bundle_catalog(
         BundleRuntime, ClientUiDescriptor, UiCatalog, engine_vocabulary,
     };
     let ctx = identity(SignedActorType::User);
-    let routes = Arc::new(PluginRouteBook::new().with_plugin_invocation(Arc::new(crate::infrastructure::adapters::plugin_invocation_grpc::PluginInvocationGrpcAdapter::default())).with_runtime_authorization(reader, None));
+    let routes = Arc::new(PluginRouteBook::new().with_plugin_invocation(Arc::new(crate::infrastructure::adapters::plugin_invocation_grpc::PluginInvocationGrpcAdapter::plaintext_loopback_fixture())).with_runtime_authorization(reader, None));
     let backend: Arc<dyn CapabilityPolicyBackend> = policy();
     let descriptor = ClientUiDescriptor::new(
         &engine_vocabulary(),
@@ -306,11 +325,11 @@ pub(super) async fn bundle_catalog(
     );
     let mut request = command();
     request.capability_id = flare_im_core_capability_core::plugin::ui::UI_CATALOG_OPERATION.into();
-    request.payload = Some(serde_json::json!({ "descriptor": descriptor }));
+    request.payload = Some(serde_json::json!({ "descriptor": descriptor, "digest": null }));
     let result = dispatch_remote(&ctx, &request, &routes, &backend, Duration::from_secs(1))
         .await
         .unwrap();
-    let catalog: UiCatalog = serde_json::from_value(result.data).unwrap();
+    let catalog: UiCatalog = serde_json::from_value(result.data["catalog"].clone()).unwrap();
     catalog.plugins[0].clone()
 }
 
@@ -416,7 +435,7 @@ pub(super) fn served_web_bundles_need_the_manifest_the_registry_and_the_projecti
         sha256: "ab".repeat(32),
         urls: board_entry().urls,
         files: board_entry().files,
-        permissions: [BridgePermission::PluginQuery].into(),
+        permissions: [BridgePermission::PluginHttp].into(),
     };
     let approved: std::collections::BTreeMap<String, String> =
         [("board".to_owned(), "ab".repeat(32))].into();
@@ -455,13 +474,39 @@ pub(super) fn served_web_bundles_need_the_manifest_the_registry_and_the_projecti
 #[tokio::test]
 pub(super) async fn ui_catalog_query_operations_are_only_authorized_signed_queries() {
     let ctx = identity(SignedActorType::User);
-    let mut raw: Value = serde_json::from_str(&echo_manifest()).unwrap();
+    let mut raw = serde_json::to_value(manifest_with_error()).unwrap();
     raw["clientExtensions"] = serde_json::json!({"platforms":["web"],"contributions":[{"kind":"message-content","id":"example.echo.card","schemaVersion":1,"requiredPermissions":[],"schema":{"title":"Echo","actions":[{"id":"run","label":"Run","target":{"kind":"operation","operation":"example.echo.run"}}]}}]});
     let original = raw["capabilities"][0]["operations"][0].clone();
-    for id in ["allowed", "unapproved", "no-permission", "stopped"] {
+    for id in [
+        "allowed",
+        "unapproved",
+        "no-permission",
+        "no-scope",
+        "stopped",
+        "staff",
+        "workload",
+    ] {
         let mut query = original.clone();
         query["id"] = serde_json::json!(id);
-        query["mode"] = serde_json::json!("query");
+        query["http"] = serde_json::json!({"method":"GET","path":format!("/{id}")});
+        if id == "allowed" {
+            query["http"] = serde_json::json!({
+                "method": "GET", "path": "/items/{itemId}", "maxBodyBytes": 512
+            });
+            query["inputSchema"] = serde_json::json!({
+                "type": "object", "required": ["itemId"],
+                "properties": {"itemId": {"type": "string"}}
+            });
+        }
+        if id == "staff" {
+            query["http"]["audience"] = "staff".into();
+        }
+        if id == "workload" {
+            query.as_object_mut().unwrap().remove("http");
+        }
+        if id == "no-scope" {
+            query["permissionIds"] = serde_json::json!(["example.echo.scoped"]);
+        }
         if id == "no-permission" {
             query["permissionIds"] = serde_json::json!(["example.echo.private"]);
         }
@@ -470,7 +515,20 @@ pub(super) async fn ui_catalog_query_operations_are_only_authorized_signed_queri
             .unwrap()
             .push(query);
     }
+    raw["workloadOperations"] = serde_json::json!(["example.echo.workload"]);
+    raw["admin"] = serde_json::json!({
+        "contractVersion": flare_im_core_capability_core::plugin::admin::ADMIN_CONTRACT_VERSION,
+        "permissions":[{"id":"read","label":{"en-US":"Read"},"risk":"low"}],
+        "operations":[{"id":"example.echo.staff","permission":"read"}]
+    });
     let mut permission = raw["permissions"][0].clone();
+    permission["id"] = "example.echo.scoped".into();
+    permission["dataScopes"] = serde_json::json!(["example.echo.private"]);
+    raw["permissions"]
+        .as_array_mut()
+        .unwrap()
+        .push(permission.clone());
+    permission["dataScopes"] = serde_json::json!([]);
     permission["id"] = serde_json::json!("example.echo.private");
     raw["permissions"].as_array_mut().unwrap().push(permission);
     raw["clientExtensions"]["contributions"]
@@ -485,14 +543,25 @@ pub(super) async fn ui_catalog_query_operations_are_only_authorized_signed_queri
     let mut projected = snapshot("http://127.0.0.1:1".into());
     projected.plugins[0] =
         with_manifest(&projected.plugins[0], &serde_json::to_string(&raw).unwrap());
-    for id in ["allowed", "no-permission", "stopped"] {
+    for id in [
+        "allowed",
+        "no-permission",
+        "no-scope",
+        "stopped",
+        "staff",
+        "workload",
+    ] {
         projected.plugins[0]
             .grant
             .approved_operations
             .insert(format!("example.echo.{id}"));
     }
+    projected.plugins[0]
+        .grant
+        .approved_permissions
+        .insert("example.echo.scoped".into());
     let reader = Arc::new(Projection(Mutex::new(Some(projected))));
-    let routes = Arc::new(PluginRouteBook::new().with_plugin_invocation(Arc::new(crate::infrastructure::adapters::plugin_invocation_grpc::PluginInvocationGrpcAdapter::default())).with_runtime_authorization(reader, None));
+    let routes = Arc::new(PluginRouteBook::new().with_plugin_invocation(Arc::new(crate::infrastructure::adapters::plugin_invocation_grpc::PluginInvocationGrpcAdapter::plaintext_loopback_fixture())).with_runtime_authorization(reader, None));
     let backend_config = policy();
     backend_config.set_app_capability("app-a", "example.echo.stopped", false);
     let backend: Arc<dyn CapabilityPolicyBackend> = backend_config.clone();
@@ -503,20 +572,43 @@ pub(super) async fn ui_catalog_query_operations_are_only_authorized_signed_queri
         .await
         .unwrap();
     let catalog: flare_im_core_capability_core::plugin::ui::UiCatalog =
-        serde_json::from_value(result.data).unwrap();
+        serde_json::from_value(result.data["catalog"].clone()).unwrap();
     let plugin = &catalog.plugins[0];
     assert_eq!(
         plugin.query_operations,
         ["example.echo.allowed".into()].into()
     );
     assert!(plugin.query_operations.is_subset(&plugin.operations));
+    assert_eq!(
+        plugin
+            .http_routes
+            .keys()
+            .cloned()
+            .collect::<std::collections::BTreeSet<_>>(),
+        plugin.operations
+    );
+    assert_eq!(
+        plugin.http_routes["example.echo.run"].max_body_bytes,
+        Some(65536)
+    );
+    let allowed = &plugin.http_routes["example.echo.allowed"];
+    assert_eq!(
+        serde_json::to_value(allowed).unwrap(),
+        serde_json::json!({
+            "method": "GET", "path": "/items/{itemId}", "maxBodyBytes": 512, "audience": "user"
+        })
+    );
+    assert_eq!(allowed.path_params("/items/abc").unwrap()["itemId"], "abc");
+    assert_eq!(plugin.errors, manifest_with_error().errors);
     assert!(plugin.operations.contains("example.echo.run"));
     backend_config.set_app_capability("app-a", "example.echo.allowed", false);
     let closed = dispatch_remote(&ctx, &request, &routes, &backend, Duration::from_secs(1))
         .await
         .unwrap();
     assert!(
-        closed.data["plugins"][0].get("queryOperations").is_none(),
+        closed.data["catalog"]["plugins"][0]
+            .get("queryOperations")
+            .is_none(),
         "a stopped query is not offered"
     );
 }
@@ -527,7 +619,7 @@ pub(super) async fn scan_catalog_authorizes_its_resolver_without_an_observe_acti
     let mut raw: Value = serde_json::from_str(&echo_manifest()).unwrap();
     let mut query = raw["capabilities"][0]["operations"][0].clone();
     query["id"] = serde_json::json!("resolve");
-    query["mode"] = serde_json::json!("query");
+    query["http"] = serde_json::json!({"method":"GET","path":"/resolve"});
     raw["capabilities"][0]["operations"]
         .as_array_mut()
         .unwrap()
@@ -548,7 +640,7 @@ pub(super) async fn scan_catalog_authorizes_its_resolver_without_an_observe_acti
         .approved_operations
         .insert("example.echo.resolve".into());
     let reader = Arc::new(Projection(Mutex::new(Some(projected))));
-    let routes = Arc::new(PluginRouteBook::new().with_plugin_invocation(Arc::new(crate::infrastructure::adapters::plugin_invocation_grpc::PluginInvocationGrpcAdapter::default())).with_runtime_authorization(reader, None));
+    let routes = Arc::new(PluginRouteBook::new().with_plugin_invocation(Arc::new(crate::infrastructure::adapters::plugin_invocation_grpc::PluginInvocationGrpcAdapter::plaintext_loopback_fixture())).with_runtime_authorization(reader, None));
     let backend_config = policy();
     let backend: Arc<dyn CapabilityPolicyBackend> = backend_config.clone();
     let mut request = command();
@@ -558,7 +650,7 @@ pub(super) async fn scan_catalog_authorizes_its_resolver_without_an_observe_acti
         .await
         .unwrap();
     let catalog: flare_im_core_capability_core::plugin::ui::UiCatalog =
-        serde_json::from_value(result.data).unwrap();
+        serde_json::from_value(result.data["catalog"].clone()).unwrap();
     assert_eq!(
         catalog.plugins[0].query_operations,
         ["example.echo.resolve".into()].into()
@@ -576,7 +668,7 @@ pub(super) async fn scan_catalog_authorizes_its_resolver_without_an_observe_acti
         .await
         .unwrap();
     let catalog: flare_im_core_capability_core::plugin::ui::UiCatalog =
-        serde_json::from_value(closed.data).unwrap();
+        serde_json::from_value(closed.data["catalog"].clone()).unwrap();
     assert!(catalog.plugins[0].query_operations.is_empty());
     assert!(
         catalog.plugins[0]
@@ -603,8 +695,12 @@ pub(super) async fn native_catalog_exposes_only_approved_transient_commands() {
     ] {
         let mut op = original.clone();
         op["id"] = serde_json::json!(id);
+        op["http"]["path"] = serde_json::json!(format!("/{id}"));
+        if matches!(id, "challenge" | "unapproved" | "private" | "stopped") {
+            op["transient"] = serde_json::json!(true);
+        }
         if id == "query" {
-            op["mode"] = serde_json::json!("query");
+            op["http"]["method"] = serde_json::json!("GET");
         }
         if id == "durable" {
             op["inputSchema"] =
@@ -631,7 +727,6 @@ pub(super) async fn native_catalog_exposes_only_approved_transient_commands() {
     let mut projected = snapshot("http://127.0.0.1:1".into());
     projected.plugins[0] =
         with_manifest(&projected.plugins[0], &serde_json::to_string(&raw).unwrap());
-    // The legacy command has no durable identity, but remains independently authorized.
     for id in [
         "challenge",
         "durable",
@@ -645,8 +740,8 @@ pub(super) async fn native_catalog_exposes_only_approved_transient_commands() {
             .approved_operations
             .insert(format!("example.echo.{id}"));
     }
-    let reader = Arc::new(Projection(Mutex::new(Some(projected.clone()))));
-    let routes = Arc::new(PluginRouteBook::new().with_plugin_invocation(Arc::new(crate::infrastructure::adapters::plugin_invocation_grpc::PluginInvocationGrpcAdapter::default())).with_runtime_authorization(reader.clone(), None));
+    let reader = Arc::new(Projection(Mutex::new(Some(projected))));
+    let routes = Arc::new(PluginRouteBook::new().with_plugin_invocation(Arc::new(crate::infrastructure::adapters::plugin_invocation_grpc::PluginInvocationGrpcAdapter::plaintext_loopback_fixture())).with_runtime_authorization(reader, None));
     let backend_config = policy();
     backend_config.set_app_capability("app-a", "example.echo.stopped", false);
     let backend: Arc<dyn CapabilityPolicyBackend> = backend_config;
@@ -657,29 +752,17 @@ pub(super) async fn native_catalog_exposes_only_approved_transient_commands() {
         .await
         .unwrap();
     let catalog: flare_im_core_capability_core::plugin::ui::UiCatalog =
-        serde_json::from_value(result.data).unwrap();
+        serde_json::from_value(result.data["catalog"].clone()).unwrap();
     assert_eq!(
         catalog.plugins[0].transient_operations,
-        ["example.echo.challenge".into(), "example.echo.run".into()].into()
+        ["example.echo.challenge".into()].into()
     );
     assert!(
         catalog.plugins[0]
             .transient_operations
             .is_subset(&catalog.plugins[0].operations)
     );
-    raw["clientExtensions"]["nativeCapabilities"] = serde_json::json!([]);
-    raw["clientExtensions"]["contributions"][0]["schema"]["actions"] = serde_json::json!([]);
-    projected.plugins[0] =
-        with_manifest(&projected.plugins[0], &serde_json::to_string(&raw).unwrap());
-    *reader.0.lock().unwrap() = Some(projected);
-    let result = dispatch_remote(&ctx, &request, &routes, &backend, Duration::from_secs(1))
-        .await
-        .unwrap();
-    assert!(
-        result.data["plugins"][0]
-            .get("transientOperations")
-            .is_none()
-    );
+    assert!(catalog.plugins[0].operations.contains("example.echo.run"));
 }
 
 #[tokio::test]
@@ -688,11 +771,16 @@ pub(super) async fn ui_catalog_lists_the_authorized_transient_operations() {
     let mut raw: Value = serde_json::from_str(&echo_manifest()).unwrap();
     raw["clientExtensions"] = serde_json::json!({"platforms":["web"],"contributions":[{"kind":"message-content","id":"example.echo.card","schemaVersion":1,"requiredPermissions":[],"schema":{"title":"Echo","actions":[{"id":"run","label":"Run","target":{"kind":"operation","operation":"example.echo.run"}}]}}]});
     let original = raw["capabilities"][0]["operations"][0].clone();
-    for id in ["pay", "unapproved-pay"] {
+    let sealed = serde_json::json!({"kind":"pin", "field":"code", "prompt":"Enter code",
+        "confirmation":{"field":"repeatedCode", "prompt":"Confirm code"}});
+    for id in ["transient", "unapproved-transient"] {
         let mut transient = original.clone();
         transient["id"] = serde_json::json!(id);
-        transient["mode"] = serde_json::json!("command");
+        transient["http"]["path"] = serde_json::json!(format!("/{id}"));
         transient["transient"] = serde_json::json!(true);
+        transient["inputSchema"]["properties"]["code"] = serde_json::json!({"type":"string"});
+        transient["inputSchema"]["properties"]["repeatedCode"] = serde_json::json!({"type":"string"});
+        transient["sealed"] = sealed.clone();
         raw["capabilities"][0]["operations"]
             .as_array_mut()
             .unwrap()
@@ -704,9 +792,9 @@ pub(super) async fn ui_catalog_lists_the_authorized_transient_operations() {
     projected.plugins[0]
         .grant
         .approved_operations
-        .insert("example.echo.pay".into());
+        .insert("example.echo.transient".into());
     let reader = Arc::new(Projection(Mutex::new(Some(projected))));
-    let routes = Arc::new(PluginRouteBook::new().with_plugin_invocation(Arc::new(crate::infrastructure::adapters::plugin_invocation_grpc::PluginInvocationGrpcAdapter::default())).with_runtime_authorization(reader, None));
+    let routes = Arc::new(PluginRouteBook::new().with_plugin_invocation(Arc::new(crate::infrastructure::adapters::plugin_invocation_grpc::PluginInvocationGrpcAdapter::plaintext_loopback_fixture())).with_runtime_authorization(reader, None));
     let backend: Arc<dyn CapabilityPolicyBackend> = policy();
     let mut request = command();
     request.capability_id = flare_im_core_capability_core::plugin::ui::UI_CATALOG_OPERATION.into();
@@ -715,15 +803,19 @@ pub(super) async fn ui_catalog_lists_the_authorized_transient_operations() {
         .await
         .unwrap();
     assert_eq!(
-        result.data["plugins"][0]["transientOperations"],
-        serde_json::json!(["example.echo.pay"])
+        result.data["catalog"]["plugins"][0]["transientOperations"],
+        serde_json::json!(["example.echo.transient"])
+    );
+    assert_eq!(
+        result.data["catalog"]["plugins"][0]["sealedOperations"],
+        serde_json::json!({"example.echo.transient": sealed})
     );
     let catalog: flare_im_core_capability_core::plugin::ui::UiCatalog =
-        serde_json::from_value(result.data).unwrap();
+        serde_json::from_value(result.data["catalog"].clone()).unwrap();
     let plugin = &catalog.plugins[0];
     assert_eq!(
         plugin.transient_operations,
-        ["example.echo.pay".into()].into()
+        ["example.echo.transient".into()].into()
     );
     assert!(plugin.transient_operations.is_subset(&plugin.operations));
     assert!(!plugin.transient_operations.contains("example.echo.run"));
@@ -738,9 +830,10 @@ pub(super) async fn a_closed_feature_drops_the_page_actions_targeting_its_operat
     let mut raw: Value = serde_json::from_str(&echo_manifest()).unwrap();
     let mut other = raw["capabilities"][0]["operations"][0].clone();
     other["id"] = serde_json::json!("other");
+    other["http"]["path"] = serde_json::json!("/other");
     let mut home = other.clone();
     home["id"] = serde_json::json!("home");
-    home["mode"] = serde_json::json!("query");
+    home["http"] = serde_json::json!({"method":"GET","path":"/home"});
     raw["capabilities"][0]["operations"]
         .as_array_mut()
         .unwrap()
@@ -756,7 +849,7 @@ pub(super) async fn a_closed_feature_drops_the_page_actions_targeting_its_operat
             .insert(operation.into());
     }
     let reader = Arc::new(Projection(Mutex::new(None)));
-    let routes = Arc::new(PluginRouteBook::new().with_plugin_invocation(Arc::new(crate::infrastructure::adapters::plugin_invocation_grpc::PluginInvocationGrpcAdapter::default())).with_runtime_authorization(reader.clone(), None));
+    let routes = Arc::new(PluginRouteBook::new().with_plugin_invocation(Arc::new(crate::infrastructure::adapters::plugin_invocation_grpc::PluginInvocationGrpcAdapter::plaintext_loopback_fixture())).with_runtime_authorization(reader.clone(), None));
     let mut request = command();
     request.capability_id = flare_im_core_capability_core::plugin::ui::UI_CATALOG_OPERATION.into();
     request.payload = Some(catalog_payload(false));
@@ -769,12 +862,12 @@ pub(super) async fn a_closed_feature_drops_the_page_actions_targeting_its_operat
             .await
             .unwrap();
         assert_eq!(
-            result.data["plugins"][0]["queryOperations"],
+            result.data["catalog"]["plugins"][0]["queryOperations"],
             serde_json::json!(["example.echo.home"]),
             "every authorized query is listed, Observe actions or not"
         );
         let catalog: flare_im_core_capability_core::plugin::ui::UiCatalog =
-            serde_json::from_value(result.data).unwrap();
+            serde_json::from_value(result.data["catalog"].clone()).unwrap();
         let plugin = &catalog.plugins[0];
         assert_eq!(
             plugin.operations.contains("example.echo.run"),
@@ -823,12 +916,12 @@ pub(super) async fn projection_issued_ahead_of_core_clock_keeps_plugins_in_effec
     request.capability_id = flare_im_core_capability_core::plugin::ui::UI_CATALOG_OPERATION.into();
     request.payload = Some(catalog_payload(false));
     let reader = Arc::new(Projection(Mutex::new(Some(value.clone()))));
-    let routes = Arc::new(PluginRouteBook::new().with_plugin_invocation(Arc::new(crate::infrastructure::adapters::plugin_invocation_grpc::PluginInvocationGrpcAdapter::default())).with_runtime_authorization(reader, None));
+    let routes = Arc::new(PluginRouteBook::new().with_plugin_invocation(Arc::new(crate::infrastructure::adapters::plugin_invocation_grpc::PluginInvocationGrpcAdapter::plaintext_loopback_fixture())).with_runtime_authorization(reader, None));
     let catalog = dispatch_remote(&ctx, &request, &routes, &backend, Duration::from_secs(1))
         .await
         .unwrap();
     assert!(
-        catalog.data["unavailable"]
+        catalog.data["catalog"]["unavailable"]
             .as_array()
             .is_none_or(|unavailable| unavailable.is_empty()),
         "{}",
@@ -935,8 +1028,10 @@ async fn navigation_catalog_response(
     let response = dispatch_remote(&ctx, &request, &routes, &backend, Duration::from_secs(1))
         .await
         .unwrap();
-    assert_no_catalog_aliases(&response.data);
-    response.data
+    for plugin in response.data["catalog"]["plugins"].as_array().unwrap() {
+        assert_no_catalog_aliases(&plugin["extensions"]["contributions"]);
+    }
+    response.data["catalog"].clone()
 }
 
 fn assert_no_catalog_aliases(value: &Value) {
@@ -960,7 +1055,7 @@ fn variant_navigation_plugin() -> ResolvedPlugin {
     let mut raw: Value = serde_json::from_str(&echo_manifest()).unwrap();
     let mut read = raw["capabilities"][0]["operations"][0].clone();
     read["id"] = json!("read");
-    read["mode"] = json!("query");
+    read["http"] = json!({"method":"GET","path":"/read"});
     raw["capabilities"][0]["operations"]
         .as_array_mut()
         .unwrap()
@@ -1132,7 +1227,7 @@ fn assert_navigation_actions(
     actions: &[flare_im_core_capability_core::plugin::ui::UiAction],
     blocked: &str,
 ) {
-    use flare_im_core_capability_core::plugin::ui::UiActionTarget;
+    use flare_im_core_capability_core::plugin::ui::{UiActionContinuation, UiActionTarget};
     let ids: Vec<_> = actions.iter().map(|action| action.id.as_str()).collect();
     assert_eq!(
         ids,
@@ -1158,7 +1253,10 @@ fn assert_navigation_actions(
                 page: page.clone()
             },
         );
-        let transition = actions.last().unwrap().continuation.as_ref().unwrap();
+        let Some(UiActionContinuation::Page(transition)) = &actions.last().unwrap().continuation
+        else {
+            panic!("expected a page continuation");
+        };
         assert_eq!(transition.plugin_id.as_deref(), Some(id));
         assert_eq!(transition.page, page);
         assert_eq!(transition.input["ref"], "/result/id");

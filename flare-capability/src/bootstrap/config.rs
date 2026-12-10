@@ -87,15 +87,18 @@ fn default_plugin_events_jetstream() -> String {
 #[derive(Debug, Deserialize)]
 #[serde(deny_unknown_fields)]
 pub struct PluginSettings {
+    /// PEM trust bundle for runner-issued plugin certificates.
+    #[serde(default)]
+    pub tls_ca_certificate_file: Option<std::path::PathBuf>,
+    /// Allow explicit http:// on loopback only in the development tier.
+    #[serde(default)]
+    pub allow_insecure_local: bool,
     /// 开发模式（未签名插件可在标记为开发的应用里运行）。生产档位拒绝。
     #[serde(default)]
     pub development: bool,
     /// 是否下发插件 Web 包（L3）；关闭时客户端目录只选声明式变体。
     #[serde(default = "default_web_bundles")]
     pub web_bundles: bool,
-    /// 支付凭据校验的瞬时操作候选列表，按顺序选应用目录里可达的第一项。
-    #[serde(default)]
-    pub payment_provider: Vec<String>,
     /// 注册表信任的发布者公钥：JSON `[{"key_id","publisher_id","public_key_base64"}]`；不写则拒绝所有包。
     #[serde(default)]
     pub publisher_keys: Option<Secret>,
@@ -146,9 +149,10 @@ fn default_web_bundles() -> bool {
 impl Default for PluginSettings {
     fn default() -> Self {
         Self {
+            tls_ca_certificate_file: None,
+            allow_insecure_local: false,
             development: false,
             web_bundles: default_web_bundles(),
-            payment_provider: Vec::new(),
             publisher_keys: None,
             package_registration_enabled: false,
             package_staging: None,
@@ -173,17 +177,17 @@ pub(crate) fn valid_route(value: &str) -> bool {
         || flare_im_core_capability_core::plugin::runtime::valid_grpc_authority(value)
 }
 
-/// 操作 id：带点、只含字母数字与 `_.-`、不超过 128 字节。
-fn valid_operation(value: &str) -> bool {
-    value.len() <= 128
-        && value.contains('.')
-        && value
-            .bytes()
-            .all(|b| b.is_ascii_alphanumeric() || b"_.-".contains(&b))
-}
-
 impl Validate for PluginSettings {
     fn validate(&self, cx: &ValidateContext<'_>, out: &mut Problems) {
+        if self.allow_insecure_local && cx.deployment.tier != Tier::Development {
+            out.push("allow_insecure_local", "is only allowed in the development tier");
+        }
+        if self.tls_ca_certificate_file
+            .as_ref()
+            .is_some_and(|path| !path.is_absolute())
+        {
+            out.push("tls_ca_certificate_file", "must be an absolute path");
+        }
         if self.development && cx.deployment.tier == Tier::Production {
             out.push("development", "is not allowed with tier = \"production\"");
         }
@@ -200,14 +204,6 @@ impl Validate for PluginSettings {
                 "package_staging_public_endpoint",
                 "must be an http(s):// origin",
             );
-        }
-        for (index, operation) in self.payment_provider.iter().enumerate() {
-            if !valid_operation(operation.trim()) {
-                out.push(
-                    "payment_provider",
-                    format!("candidate {} must be an operation id", index + 1),
-                );
-            }
         }
         if self.call_signing_key.is_some()
             && self
@@ -291,10 +287,7 @@ impl CapabilityConfig {
     pub fn load(tree: &ConfigTree) -> Result<Self, ConfigError> {
         collect(|p| {
             let product = p.take(CoreProduct::load(tree));
-            let mut service: CapabilitySection = p.take(tree.service())?;
-            for operation in &mut service.plugin.payment_provider {
-                *operation = operation.trim().to_owned();
-            }
+            let service: CapabilitySection = p.take(tree.service())?;
             let postgres = p.take(flare_im_core_service_kit::config::postgres(
                 tree,
                 &service.postgres,
@@ -494,14 +487,6 @@ pub mod plugin_publishers {
 mod tests {
     use super::*;
 
-    #[test]
-    fn only_an_operation_id_names_a_provider() {
-        assert!(valid_operation("plugin.example.payments.ticket"));
-        assert!(!valid_operation("example"));
-        assert!(!valid_operation("plugin.example payments"));
-        assert!(!valid_operation(&format!("a.{}", "b".repeat(130))));
-    }
-
     fn load(extra: &str, tier: &str) -> Result<CapabilityConfig, ConfigError> {
         load_with_env(extra, tier, &[])
     }
@@ -586,72 +571,39 @@ postgres = "capability"
             hook_retention::HookRetentionConfig::default()
         );
         assert_eq!(config.service.runtime.dispatch_timeout_ms, 25_000);
+        assert_eq!(config.service.runtime.dispatch_max_per_minute, 120);
         assert!(config.service.plugin.web_bundles);
         assert!(!config.service.plugin.development);
-        assert!(config.service.plugin.payment_provider.is_empty());
         assert_eq!(config.plugin_events.unwrap().url, "nats://n:4222");
         assert_eq!(config.notice_channel, "flare:token:notice");
     }
 
-    const PAYMENT_PROVIDER_ENV: &str = "FLARE_CORE__SERVICES__CAPABILITY__PLUGIN__PAYMENT_PROVIDER";
-
     #[test]
-    fn payment_provider_accepts_ordered_lists() {
-        let env = PAYMENT_PROVIDER_ENV;
-        const FIRST: &str = "plugin.example.pay.ticket";
-        const SECOND: &str = "plugin.example.ledger.ticket";
-        let one = format!(r#"plugin = {{ payment_provider = [" {FIRST} "] }}"#);
-        let list = format!(r#"plugin = {{ payment_provider = ["{FIRST}", "{SECOND}"] }}"#);
-        let env_list = format!("[{SECOND},{FIRST}]");
-        let env_one = format!(r#"["{SECOND}"]"#);
-        for (config, overrides, expected) in [
-            (one.as_str(), &[][..], vec![FIRST]),
-            (list.as_str(), &[][..], vec![FIRST, SECOND]),
-            (
-                list.as_str(),
-                &[(env, env_list.as_str())][..],
-                vec![SECOND, FIRST],
-            ),
-            (list.as_str(), &[(env, env_one.as_str())][..], vec![SECOND]),
-            (list.as_str(), &[(env, "[]")][..], vec![]),
-        ] {
-            assert_eq!(
-                load_with_env(config, "development", overrides)
-                    .unwrap()
-                    .service
-                    .plugin
-                    .payment_provider,
-                expected
-            );
-        }
-        let error = load_with_env(
-            &one,
-            "development",
-            &[(env, "[plugin.example.pay.ticket,invalid]")],
-        )
-        .unwrap_err()
-        .to_string();
-        assert!(error.contains("plugin.payment_provider"), "{error}");
-        assert!(error.contains("candidate 2"), "{error}");
+    fn production_rejects_plugin_plaintext() {
+        let error = load(r#"plugin = { allow_insecure_local = true }"#, "production")
+            .expect_err("production refused local plaintext");
+        assert!(format!("{error:?}").contains("allow_insecure_local"));
     }
 
     #[test]
-    fn payment_provider_rejects_scalar_values() {
+    fn retired_plugin_setting_is_rejected_in_file_and_environment() {
         for result in [
-            load(
-                r#"plugin = { payment_provider = "plugin.example.pay.ticket" }"#,
-                "development",
-            ),
+            load(r#"plugin = { payment_provider = [] }"#, "development"),
             load_with_env(
                 "",
                 "development",
-                &[(PAYMENT_PROVIDER_ENV, "plugin.example.pay.ticket")],
+                &[(
+                    "FLARE_CORE__SERVICES__CAPABILITY__PLUGIN__PAYMENT_PROVIDER",
+                    "[example.echo.run]",
+                )],
             ),
         ] {
-            let error = result.unwrap_err().to_string();
+            let error = result.unwrap_err();
             assert!(
-                error.contains("services.capability.plugin.payment_provider")
-                    && error.contains("expected a sequence"),
+                error.problems.iter().any(|problem| {
+                    problem.path == "services.capability.plugin.payment_provider"
+                        && problem.message.starts_with("unknown field:")
+                }),
                 "{error}"
             );
         }
@@ -660,7 +612,7 @@ postgres = "capability"
     #[test]
     fn out_of_range_and_conflicting_values_are_refused() {
         let error = load(
-            "hook_executions = { retention_days = 0 }\nruntime = { dispatch_timeout_ms = 10 }\nplugin = { payment_provider = [\"example\"], call_signing_key = \"env:PG\" }",
+            "hook_executions = { retention_days = 0 }\nruntime = { dispatch_timeout_ms = 10 }\nplugin = { call_signing_key = \"env:PG\" }",
             "development",
         )
         .unwrap_err()
@@ -668,7 +620,6 @@ postgres = "capability"
         for path in [
             "hook_executions.retention_days",
             "runtime.dispatch_timeout_ms",
-            "plugin.payment_provider",
             "plugin.call_key_id",
         ] {
             assert!(error.contains(path), "{error}");

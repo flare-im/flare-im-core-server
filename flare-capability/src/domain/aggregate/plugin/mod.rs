@@ -14,7 +14,6 @@
 pub mod app_state;
 pub mod deployment;
 pub mod development;
-pub mod payment_provider;
 pub mod reconcile;
 pub mod resolve;
 pub mod version;

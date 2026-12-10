@@ -33,6 +33,7 @@ fn lifecycle_snapshot(authority: String) -> PluginRuntimeSnapshot {
     let mut raw: Value = serde_json::from_str(POLL_MANIFEST).unwrap();
     let mut unbound = raw["capabilities"][0]["operations"][0].clone();
     unbound["id"] = "unbound".into();
+    unbound.as_object_mut().unwrap().remove("http");
     raw["capabilities"][0]["operations"]
         .as_array_mut()
         .unwrap()
@@ -149,7 +150,7 @@ async fn fixture(
         reader.clone(),
         Arc::new(PluginCallSigner::new("call".into(), SIGNING_SEED).unwrap()),
         Arc::new(
-            crate::infrastructure::adapters::plugin_invocation_grpc::PluginInvocationGrpcAdapter::default(),
+            crate::infrastructure::adapters::plugin_invocation_grpc::PluginInvocationGrpcAdapter::plaintext_loopback_fixture(),
         ),
         Duration::from_secs(2),
     )
@@ -191,6 +192,13 @@ async fn a_recall_reaches_the_declared_unbound_operation_with_a_system_ticket() 
     );
     let now = chrono::Utc::now().timestamp_millis();
     let claims = verifier().verify_system(&call.ticket, now).unwrap();
+    claims.matches_input(&call.payload).unwrap();
+    assert!(
+        claims
+            .matches_input(&serde_json::json!({"entity": "different"}))
+            .is_err()
+    );
+    assert!(uuid::Uuid::parse_str(&claims.jti).is_ok());
     assert_eq!(
         (
             claims.app_id.as_str(),
@@ -234,7 +242,7 @@ async fn a_plugin_answer_ends_the_row_and_only_open_outcomes_retry() {
     let f = fixture(Arc::new(|_, _| Err("POLL_NOT_FOUND".into()))).await;
     assert!(matches!(
         f.worker.deliver(&task(1, "recalled")).await,
-        Disposition::Done(LifecycleOutcome::Delivered, Some(note)) if note.contains("POLL_NOT_FOUND")
+        Disposition::Done(LifecycleOutcome::Delivered, Some(note)) if note.contains("PLUGIN_REJECTED")
     ));
 
     // A card without an unbound operation: nothing to deliver.
@@ -336,7 +344,7 @@ async fn a_post_failed_whose_card_was_stored_after_all_is_skipped() {
         f.reader.clone(),
         Arc::new(PluginCallSigner::new("call".into(), SIGNING_SEED).unwrap()),
         Arc::new(
-            crate::infrastructure::adapters::plugin_invocation_grpc::PluginInvocationGrpcAdapter::default(),
+            crate::infrastructure::adapters::plugin_invocation_grpc::PluginInvocationGrpcAdapter::plaintext_loopback_fixture(),
         ),
         Duration::from_secs(2),
     );

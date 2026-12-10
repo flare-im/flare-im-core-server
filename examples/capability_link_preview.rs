@@ -411,7 +411,7 @@ mod link_preview_tests {
     #[test]
     fn a_call_needs_a_ticket_core_signed_for_exactly_this_call() {
         use flare_im_core_capability_core::plugin::invocation::{
-            PluginCallClaims, PluginCallSigner,
+            PluginCallClaims, PluginCallSigner, input_sha256,
         };
         use tonic::Code;
         let now = chrono::Utc::now().timestamp_millis();
@@ -430,6 +430,8 @@ mod link_preview_tests {
             actor_id: "u1".into(),
             operation: CAPABILITY_ID.into(),
             request_id: "r1".into(),
+            jti: "link-preview-fixture-1".into(),
+            input_sha256: input_sha256(&serde_json::json!({})).unwrap(),
             conversation_id: None,
             issued_at_ms: now,
             expires_at_ms: now + 10_000,

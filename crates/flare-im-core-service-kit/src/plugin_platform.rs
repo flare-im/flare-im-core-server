@@ -71,11 +71,13 @@ pub const PLUGIN_MESSAGE_RECALLED: &str = "PLUGIN_MESSAGE_RECALLED";
 /// The outcome of a command is unknown (timeout, transport failure): retry with the same request
 /// or command id.
 pub const CAPABILITY_OUTCOME_UNKNOWN: &str = "CAPABILITY_OUTCOME_UNKNOWN";
-/// A plugin rejection without a well-formed code of its own.
+/// A plugin rejection without a declared public code.
 pub const PLUGIN_REJECTED: &str = "PLUGIN_REJECTED";
+pub const CAPABILITY_INPUT_TOO_LARGE: &str = "CAPABILITY_INPUT_TOO_LARGE";
+pub const CAPABILITY_DISPATCH_RATE_LIMITED: &str = "CAPABILITY_DISPATCH_RATE_LIMITED";
 
 /// The platform reasons a plugin call is refused before or around the plugin, with the HTTP status
-/// the API gateway answers. A plugin's own rejection code is not listed: it passes through as 422.
+/// the API gateway answers.
 pub const PLATFORM_DENIAL_CODES: &[(&str, u16)] = &[
     (PLUGIN_NOT_INSTALLED, 404),
     (PLUGIN_DISABLED, 403),
@@ -86,6 +88,7 @@ pub const PLATFORM_DENIAL_CODES: &[(&str, u16)] = &[
     (PLUGIN_CARD_UNBOUND, 409),
     (PLUGIN_MESSAGE_RECALLED, 409),
     (PLUGIN_CARD_NOT_POSTED, 502),
+    (CAPABILITY_DISPATCH_RATE_LIMITED, 429),
 ];
 
 /// Whether `code` is a well-formed plugin error code: `[A-Z0-9_]{1,64}`.
