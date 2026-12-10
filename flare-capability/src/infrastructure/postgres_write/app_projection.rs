@@ -41,7 +41,10 @@ impl AppProjectionRepository for PostgresAppProjectionRepository {
     async fn replace_plugins(
         &self,
         projection: &flare_im_core_capability_core::plugin::runtime::PluginProjection,
-    ) -> Result<AppProjectionOutcome> {
+    ) -> Result<(
+        AppProjectionOutcome,
+        Option<flare_im_core_capability_core::plugin::runtime::PluginProjection>,
+    )> {
         crate::infrastructure::postgres_read::plugin_authorization::PostgresPluginAuthorization::new(self.pool.clone())
             .replace(projection)
             .await

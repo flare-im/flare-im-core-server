@@ -9,6 +9,7 @@ use flare_im_server_runtime::auth::credential_snapshot::CredentialSnapshot;
 use flare_im_server_runtime::error::Result;
 
 use crate::application::handlers::command::plugin_reconcile::ReconcileSignal;
+use crate::domain::aggregate::app_projection::renews_plugin_lease;
 use crate::domain::aggregate::{AppProjectionOutcome, AppProjectionRecord, ClientPolicyRecord};
 use crate::domain::ports::app_notice::AppNotices;
 use crate::domain::write_repo::AppProjectionRepository;
@@ -46,14 +47,16 @@ impl<R: AppProjectionRepository> AppProjectionHandler<R> {
         &self,
         snapshot: &PluginProjection,
     ) -> Result<AppProjectionOutcome> {
-        let outcome = self.repository.replace_plugins(snapshot).await?;
+        let (outcome, previous) = self.repository.replace_plugins(snapshot).await?;
         if outcome.accepted
             && let Some(signal) = &self.reconcile
         {
             signal.wake();
         }
-        // Committed above; an older or equal version changes nothing and says nothing.
+        // Committed above. An older or equal version changes nothing and says nothing; nor
+        // does a lease renewal, or every client would re-read the catalog every few seconds.
         if outcome.accepted
+            && !previous.is_some_and(|stored| renews_plugin_lease(&stored, snapshot))
             && let Some(notices) = &self.notices
             && let Err(error) = notices
                 .publish(&snapshot.app_id, PLUGIN_CATALOG_TOPIC, snapshot.version)

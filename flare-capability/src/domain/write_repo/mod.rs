@@ -11,11 +11,15 @@ pub mod plugin_state;
 /// 用 `async_trait`：实现被 tonic 服务持有并跨线程执行，future 必须是 `Send`。
 #[async_trait::async_trait]
 pub trait AppProjectionRepository: Send + Sync {
+    /// Also answers the projection a newer version replaced (none: there was none, or it no
+    /// longer reads as one).
     async fn replace_plugins(
         &self,
         _projection: &flare_im_core_capability_core::plugin::runtime::PluginProjection,
-    ) -> flare_im_server_runtime::error::Result<crate::domain::aggregate::AppProjectionOutcome>
-    {
+    ) -> flare_im_server_runtime::error::Result<(
+        crate::domain::aggregate::AppProjectionOutcome,
+        Option<flare_im_core_capability_core::plugin::runtime::PluginProjection>,
+    )> {
         Err(flare_im_server_runtime::error::FlareError::system(
             "plugin projection store unavailable",
         ))

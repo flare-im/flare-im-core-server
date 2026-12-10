@@ -63,7 +63,10 @@ impl PostgresPluginAuthorization {
         self.development = enabled;
         self
     }
-    pub async fn replace(&self, projection: &PluginProjection) -> Result<AppProjectionOutcome> {
+    pub async fn replace(
+        &self,
+        projection: &PluginProjection,
+    ) -> Result<(AppProjectionOutcome, Option<PluginProjection>)> {
         let now: i64 =
             sqlx::query_scalar("SELECT (extract(epoch FROM clock_timestamp())*1000)::bigint")
                 .fetch_one(self.pool.as_ref())
@@ -77,6 +80,13 @@ impl PostgresPluginAuthorization {
             .execute(&mut *tx)
             .await
             .map_err(unavailable)?;
+        let previous: Option<serde_json::Value> = sqlx::query_scalar(
+            "SELECT snapshot FROM plugin_authorization_snapshots WHERE app_id=$1 FOR UPDATE",
+        )
+        .bind(&snapshot.app_id)
+        .fetch_optional(&mut *tx)
+        .await
+        .map_err(unavailable)?;
         let version:Option<i64>=sqlx::query_scalar("INSERT INTO plugin_authorization_snapshots(app_id,version,snapshot,valid_until_ms) VALUES($1,$2,$3,$4) ON CONFLICT(app_id) DO UPDATE SET version=EXCLUDED.version,snapshot=EXCLUDED.snapshot,valid_until_ms=EXCLUDED.valid_until_ms WHERE plugin_authorization_snapshots.version<EXCLUDED.version RETURNING version")
             .bind(&snapshot.app_id).bind(snapshot.version as i64).bind(&json).bind(snapshot.valid_until_ms).fetch_optional(&mut *tx).await.map_err(unavailable)?;
         let accepted = version.is_some();
@@ -112,10 +122,13 @@ impl PostgresPluginAuthorization {
                 .map_err(unavailable)?;
         }
         tx.commit().await.map_err(unavailable)?;
-        Ok(AppProjectionOutcome {
-            accepted,
-            current_version: current as u64,
-        })
+        Ok((
+            AppProjectionOutcome {
+                accepted,
+                current_version: current as u64,
+            },
+            previous.and_then(|stored| serde_json::from_value(stored).ok()),
+        ))
     }
     pub async fn versions(&self, apps: &[String]) -> Result<Vec<(String, u64)>> {
         let rows:Vec<(String,i64)>=sqlx::query_as("SELECT app_id,version FROM plugin_authorization_snapshots WHERE cardinality($1::text[])=0 OR app_id=ANY($1)").bind(apps).fetch_all(self.pool.as_ref()).await.map_err(unavailable)?;
@@ -447,8 +460,18 @@ mod tests {
             plugins: vec![],
             bindings: Vec::new(),
         };
-        assert!(repo.replace(&snapshot).await.unwrap().accepted);
-        assert!(!repo.replace(&snapshot).await.unwrap().accepted);
+        let (first, previous) = repo.replace(&snapshot).await.unwrap();
+        assert!(first.accepted && previous.is_none());
+        let renewal = PluginProjection {
+            version: 21,
+            ..snapshot.clone()
+        };
+        let (renewed, previous) = repo.replace(&renewal).await.unwrap();
+        assert!(renewed.accepted);
+        // The replaced projection comes back, so a lease renewal can stay unannounced.
+        assert_eq!(previous, Some(snapshot.clone()));
+        assert!(!repo.replace(&renewal).await.unwrap().0.accepted);
+        let snapshot = renewal;
         assert!(
             repo.replace(&PluginProjection {
                 valid_until_ms: now + 59000,
@@ -464,8 +487,9 @@ mod tests {
             })
             .await
             .unwrap()
+            .0
             .current_version,
-            20
+            21
         );
         let restart = PostgresPluginAuthorization::new(pool.clone());
         let served = restart.plugin_snapshot("201").await.unwrap().unwrap();
@@ -479,7 +503,7 @@ mod tests {
         assert!(!restart.plugin_projection_lapsed("202").await.unwrap());
         assert_eq!(
             restart.versions(&[]).await.unwrap(),
-            vec![("201".into(), 20)]
+            vec![("201".into(), 21)]
         );
         crate::infrastructure::postgres_write::resource_budget::tests::run(pool.clone()).await;
         pool.close().await;

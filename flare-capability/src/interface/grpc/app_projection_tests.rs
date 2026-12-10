@@ -26,16 +26,24 @@ impl AppProjectionRepository for MemoryRepo {
     async fn replace_plugins(
         &self,
         p: &flare_im_core_capability_core::plugin::runtime::PluginProjection,
-    ) -> FlareResult<AppProjectionOutcome> {
+    ) -> FlareResult<(
+        AppProjectionOutcome,
+        Option<flare_im_core_capability_core::plugin::runtime::PluginProjection>,
+    )> {
         let mut rows = self.plugins.lock().unwrap();
         let current = rows.get(&p.app_id).map(|p| p.version).unwrap_or(0);
-        if p.version > current {
-            rows.insert(p.app_id.clone(), p.clone());
-        }
-        Ok(AppProjectionOutcome {
-            accepted: p.version > current,
-            current_version: current.max(p.version),
-        })
+        let previous = if p.version > current {
+            rows.insert(p.app_id.clone(), p.clone())
+        } else {
+            None
+        };
+        Ok((
+            AppProjectionOutcome {
+                accepted: p.version > current,
+                current_version: current.max(p.version),
+            },
+            previous,
+        ))
     }
     async fn plugin_versions(&self, ids: &[String]) -> FlareResult<Vec<(String, u64)>> {
         Ok(self
@@ -195,8 +203,9 @@ impl AppNotices for RecordedNotices {
     }
 }
 
-/// Only a projection that was accepted (a newer version) is announced, once, after the
-/// repository committed it; a replay or a refused projection says nothing.
+/// Only a projection that was accepted (a newer version) and changed what clients read is
+/// announced, once, after the repository committed it; a replay, a refused projection or a
+/// lease renewal says nothing.
 #[tokio::test]
 async fn an_accepted_plugin_projection_announces_the_catalog_change() {
     use flare_im_core_capability_core::plugin::runtime::PluginProjection;
@@ -204,21 +213,23 @@ async fn an_accepted_plugin_projection_announces_the_catalog_change() {
     let notices = Arc::new(RecordedNotices::default());
     let (repo, server) = server_with(Some(notices.clone() as Arc<dyn AppNotices>));
     let now = chrono::Utc::now().timestamp_millis();
+    // Versions 6 and 7 renew the lease of 5 (a later issue time, the same content); 8 changes
+    // the owner, which clients read.
     let body = |version: u64| PluginsProjectionUpsert {
         app_id: "app-a".into(),
         version,
         snapshot_json: serde_json::to_vec(&PluginProjection {
-            tenant_id: Some("tenant-1".into()),
+            tenant_id: Some(if version < 8 { "tenant-1" } else { "tenant-2" }.into()),
             app_id: "app-a".into(),
             version,
-            issued_at_ms: now,
-            valid_until_ms: now + 60000,
+            issued_at_ms: now - 10 + version as i64,
+            valid_until_ms: now + 60000 + version as i64,
             plugins: vec![],
             bindings: Vec::new(),
         })
         .unwrap(),
     };
-    for version in [5, 5, 4, 6] {
+    for version in [5, 5, 4, 6, 7, 8] {
         server
             .upsert_plugins(authed(body(version), "app-a"))
             .await
@@ -226,15 +237,15 @@ async fn an_accepted_plugin_projection_announces_the_catalog_change() {
     }
     assert!(
         server
-            .upsert_plugins(authed(body(7), "other"))
+            .upsert_plugins(authed(body(9), "other"))
             .await
             .is_err()
     );
     assert_eq!(
         *notices.0.lock().unwrap(),
-        vec![("app-a".to_string(), 5), ("app-a".to_string(), 6)]
+        vec![("app-a".to_string(), 5), ("app-a".to_string(), 8)]
     );
-    assert_eq!(repo.plugins.lock().unwrap()["app-a"].version, 6);
+    assert_eq!(repo.plugins.lock().unwrap()["app-a"].version, 8);
 }
 
 #[tokio::test]
