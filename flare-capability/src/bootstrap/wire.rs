@@ -486,6 +486,7 @@ pub(crate) mod message_events {
         routes: &PluginRouteBook,
         policy: Arc<dyn CapabilityPolicyBackend>,
         events: Option<&crate::bootstrap::config::PluginEventsMq>,
+        channels: Arc<super::PluginChannels>,
     ) -> Result<Vec<MqConsumerTask>> {
         let (Some(authorization), Some(signer)) = (
             routes.authorization.clone(),
@@ -520,7 +521,9 @@ pub(crate) mod message_events {
             authorization,
             policy,
             signer,
-            Arc::new(crate::infrastructure::adapters::plugin_event_grpc::PluginEventGrpcAdapter),
+            Arc::new(crate::infrastructure::adapters::plugin_event_grpc::PluginEventGrpcAdapter {
+                channels,
+            }),
         ));
         build_tasks(&config, handler).await
     }
@@ -1208,7 +1211,7 @@ pub(crate) async fn initialize(
         capability_runtime,
         capability_switches,
     } = init_capability_extension_stack(
-        config, db_pool.clone(), Arc::clone(&plugin_routes), plugin_channels,
+        config, db_pool.clone(), Arc::clone(&plugin_routes), Arc::clone(&plugin_channels),
     ).await?;
     let entity_lifecycle_worker =
         plugin_routes::lifecycle_worker(&plugin_routes, capability_runtime.plugin_call_timeout);
@@ -1247,9 +1250,7 @@ pub(crate) async fn initialize(
         )),
         capability_switches,
     );
-
     let app_notice = app_notice_service(config, notices.clone())?;
-
     let (extension_router, extension_verifier) =
         build_extension_router(&capability_registry, section).await?;
     let plugin_resource_bridge = resource_bridge::compose(
@@ -1266,6 +1267,7 @@ pub(crate) async fn initialize(
         &plugin_routes,
         Arc::clone(&capability_policy),
         config.plugin_events.as_ref(),
+        plugin_channels,
     )
     .await?;
     let audit_delivery = super::audit_delivery(db_pool, config.audit_nats_url.as_deref()).await?;

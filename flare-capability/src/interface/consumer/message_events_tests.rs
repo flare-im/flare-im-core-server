@@ -314,7 +314,7 @@ async fn delivery_test(jetstream: bool, system_policy: bool, unavailable_binding
             Arc::new(InMemoryCapabilityGrants::new())
         },
         signer,
-        Arc::new(PluginEventGrpcAdapter),
+        Arc::new(PluginEventGrpcAdapter::plaintext_loopback_fixture()),
     ));
     if system_policy {
         assert!(
