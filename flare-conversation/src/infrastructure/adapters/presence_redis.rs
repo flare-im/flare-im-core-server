@@ -1,6 +1,7 @@
 use std::sync::Arc;
 
 use chrono::{TimeZone, Utc};
+use flare_im_core_service_kit::redis_connection::{RedisConnectionLimits, SharedRedisConnection};
 use flare_im_server_runtime::error::{ErrorCode, Result, map_infra_error};
 use redis::{AsyncCommands, aio::ConnectionManager};
 
@@ -9,20 +10,25 @@ use crate::domain::ports::PresenceUpdate;
 use crate::domain::{DevicePresence, DeviceState};
 
 pub struct RedisPresenceRepository {
-    client: Arc<redis::Client>,
+    /// 构造时定下的共享连接，第一次用时建立，之后各调用复用。
+    redis: SharedRedisConnection,
     presence_prefix: String,
 }
 
 impl RedisPresenceRepository {
     pub fn new(client: Arc<redis::Client>, presence_prefix: String) -> Self {
         Self {
-            client,
+            redis: SharedRedisConnection::new(
+                client.as_ref().clone(),
+                RedisConnectionLimits::default(),
+            ),
             presence_prefix,
         }
     }
 
     async fn connection(&self) -> Result<ConnectionManager> {
-        ConnectionManager::new(self.client.as_ref().clone())
+        self.redis
+            .get()
             .await
             .map_err(|e| map_infra_error(e, ErrorCode::DatabaseError, "redis connection"))
     }

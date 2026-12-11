@@ -2,6 +2,7 @@ use std::sync::Arc;
 use std::time::{SystemTime, UNIX_EPOCH};
 
 use async_trait::async_trait;
+use flare_im_core_service_kit::redis_connection::{RedisConnectionLimits, SharedRedisConnection};
 use redis::aio::ConnectionManager;
 
 use crate::domain::ports::{UserSyncCompensationRepository, UserSyncCompensationTask};
@@ -12,20 +13,24 @@ const TASK_KEY_PREFIX: &str = "sync:user:compensation:task";
 const CLAIM_VISIBILITY_MS: i64 = 30_000;
 
 pub struct RedisUserSyncCompensationRepository {
-    client: Arc<redis::Client>,
+    /// 构造时定下的共享连接，第一次用时建立，之后各调用复用。
+    redis: SharedRedisConnection,
 }
 
 impl RedisUserSyncCompensationRepository {
     pub fn new(client: Arc<redis::Client>) -> Self {
-        Self { client }
+        Self {
+            redis: SharedRedisConnection::new(
+                client.as_ref().clone(),
+                RedisConnectionLimits::default(),
+            ),
+        }
     }
 
     async fn get_connection(&self) -> Result<ConnectionManager> {
-        ConnectionManager::new(self.client.as_ref().clone())
-            .await
-            .map_err(|err| {
-                FlareError::system(format!("Redis user sync compensation connect: {err}"))
-            })
+        self.redis.get().await.map_err(|err| {
+            FlareError::system(format!("Redis user sync compensation connect: {err}"))
+        })
     }
 
     fn task_key(task_id: &str) -> String {

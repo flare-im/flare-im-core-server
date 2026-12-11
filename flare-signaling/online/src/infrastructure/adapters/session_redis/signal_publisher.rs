@@ -1,6 +1,7 @@
 use std::collections::HashMap;
 use std::sync::Arc;
 
+use flare_im_core_service_kit::redis_connection::{RedisConnectionLimits, SharedRedisConnection};
 use flare_im_server_runtime::error::Result;
 
 use redis::{AsyncCommands, aio::ConnectionManager};
@@ -11,12 +12,18 @@ use crate::domain::ports::presence::SignalPublisher;
 const SIGNAL_CHANNEL_PREFIX: &str = "signal";
 
 pub struct RedisSignalPublisher {
-    client: Arc<redis::Client>,
+    /// 构造时定下的共享连接，第一次用时建立，之后各调用复用。
+    redis: SharedRedisConnection,
 }
 
 impl RedisSignalPublisher {
     pub fn new(client: Arc<redis::Client>) -> Self {
-        Self { client }
+        Self {
+            redis: SharedRedisConnection::new(
+                client.as_ref().clone(),
+                RedisConnectionLimits::default(),
+            ),
+        }
     }
 
     fn signal_channel(&self, topic: &str) -> String {
@@ -24,14 +31,12 @@ impl RedisSignalPublisher {
     }
 
     async fn connection(&self) -> Result<ConnectionManager> {
-        ConnectionManager::new(self.client.as_ref().clone())
-            .await
-            .map_err(|e| {
-                flare_im_server_runtime::error::FlareError::system(format!(
-                    "failed to open redis connection: {}",
-                    e
-                ))
-            })
+        self.redis.get().await.map_err(|e| {
+            flare_im_server_runtime::error::FlareError::system(format!(
+                "failed to open redis connection: {}",
+                e
+            ))
+        })
     }
 }
 

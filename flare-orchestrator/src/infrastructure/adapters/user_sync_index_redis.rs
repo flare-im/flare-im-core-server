@@ -2,6 +2,7 @@ use std::collections::{BTreeMap, BTreeSet, HashMap};
 use std::sync::Arc;
 
 use async_trait::async_trait;
+use flare_im_core_service_kit::redis_connection::{RedisConnectionLimits, SharedRedisConnection};
 use redis::aio::ConnectionManager;
 
 use crate::domain::ports::{ConversationChange, UserSyncIndexRepository};
@@ -84,7 +85,8 @@ return version
 "#;
 
 pub struct RedisUserSyncIndexRepository {
-    client: Arc<redis::Client>,
+    /// 构造时定下的共享连接，第一次用时建立，之后各调用复用。
+    redis: SharedRedisConnection,
     max_changes_per_user: usize,
     change_ttl_seconds: u64,
     record_chunk: usize,
@@ -97,7 +99,10 @@ impl RedisUserSyncIndexRepository {
         change_ttl_seconds: u64,
     ) -> Self {
         Self {
-            client,
+            redis: SharedRedisConnection::new(
+                client.as_ref().clone(),
+                RedisConnectionLimits::default(),
+            ),
             max_changes_per_user: max_changes_per_user.max(1),
             change_ttl_seconds,
             record_chunk: RECORD_CHANGE_CHUNK_DEFAULT,
@@ -113,7 +118,8 @@ impl RedisUserSyncIndexRepository {
     }
 
     async fn get_connection(&self) -> Result<ConnectionManager> {
-        ConnectionManager::new(self.client.as_ref().clone())
+        self.redis
+            .get()
             .await
             .map_err(|err| FlareError::system(format!("Redis user sync index connect: {err}")))
     }

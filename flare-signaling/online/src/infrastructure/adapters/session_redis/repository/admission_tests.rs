@@ -720,3 +720,31 @@ async fn admission_is_atomic_app_scoped_and_kicks_only_old_physical_connection()
         .await
         .unwrap();
 }
+
+/// 连续调用不再每次新建 Redis 连接：第一次建立之后，`CLIENT LIST` 的连接数不随调用次数增长。
+#[tokio::test]
+#[ignore = "requires isolated FLARE_CORE_TEST_REDIS_URL"]
+async fn repeated_calls_reuse_one_redis_connection() {
+    let url = std::env::var("FLARE_CORE_TEST_REDIS_URL").unwrap();
+    let mut probe = ConnectionManager::new(redis::Client::open(url.as_str()).unwrap())
+        .await
+        .unwrap();
+    let repository = test_repository(&url);
+    let clients = |list: String| list.lines().count();
+    let _ = repository.connection().await.unwrap();
+    let before: String = redis::cmd("CLIENT")
+        .arg("LIST")
+        .query_async(&mut probe)
+        .await
+        .unwrap();
+    for _ in 0..50 {
+        let _ = repository.connection().await.unwrap();
+        let _ = repository.kick_connection().await.unwrap();
+    }
+    let after: String = redis::cmd("CLIENT")
+        .arg("LIST")
+        .query_async(&mut probe)
+        .await
+        .unwrap();
+    assert_eq!(clients(after), clients(before));
+}

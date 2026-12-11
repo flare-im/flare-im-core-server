@@ -21,6 +21,7 @@ use flare_im_core_protocol_grpc::storage::{
     QueryConversationsMessageWindowsRequest, QueryMessagesBySeqRequest,
 };
 use flare_im_core_service_kit::discovery::ConsulAgent;
+use flare_im_core_service_kit::redis_connection::{RedisConnectionLimits, SharedRedisConnection};
 use flare_im_server_runtime::config::Registry;
 use flare_im_server_runtime::error::{ErrorBuilder, ErrorCode, FlareError};
 use prost::Message as _;
@@ -72,7 +73,8 @@ fn unsigned_read(reason: &str) -> FlareError {
 /// 实现 domain 的 Port trait，通过 gRPC 调用下游服务；会话版本索引读 Redis（未配置时不给版本提示）。
 #[derive(Clone)]
 pub struct GrpcSyncAdapters {
-    version_index_redis: Option<Arc<redis::Client>>,
+    /// 会话版本索引的共享连接：构造时定下，第一次用时建立，克隆出来的适配器共用。
+    version_index_redis: Option<Arc<SharedRedisConnection>>,
     consul: ConsulAgent,
     /// 静态地址簿或注册中心（`registry` 段）。
     registry: Arc<Registry>,
@@ -92,7 +94,12 @@ impl GrpcSyncAdapters {
         registry: Arc<Registry>,
     ) -> Self {
         Self {
-            version_index_redis,
+            version_index_redis: version_index_redis.map(|client| {
+                Arc::new(SharedRedisConnection::new(
+                    client.as_ref().clone(),
+                    RedisConnectionLimits::default(),
+                ))
+            }),
             consul,
             registry,
             channel_cache: Arc::default(),
@@ -152,15 +159,12 @@ impl GrpcSyncAdapters {
     async fn conversation_version_redis_connection(
         &self,
     ) -> Result<Option<ConnectionManager>, FlareError> {
-        let Some(client) = self.version_index_redis.as_ref() else {
+        let Some(redis) = self.version_index_redis.as_ref() else {
             return Ok(None);
         };
-        ConnectionManager::new(client.as_ref().clone())
-            .await
-            .map(Some)
-            .map_err(|err| {
-                FlareError::system(format!("Redis conversation version index connect: {err}"))
-            })
+        redis.get().await.map(Some).map_err(|err| {
+            FlareError::system(format!("Redis conversation version index connect: {err}"))
+        })
     }
 
     /// 会话版本索引键的应用：缺应用时报错，不读应用 "0" 的键（显式的 "0" 照常）。

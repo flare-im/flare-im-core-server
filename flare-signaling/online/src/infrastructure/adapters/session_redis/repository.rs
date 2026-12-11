@@ -2,6 +2,7 @@ use std::collections::HashMap;
 use std::sync::Arc;
 
 use chrono::{DateTime, TimeZone, Utc};
+use flare_im_core_service_kit::redis_connection::{RedisConnectionLimits, SharedRedisConnection};
 use flare_im_server_runtime::auth::KickSignal;
 use flare_im_server_runtime::error::Result;
 use redis::{AsyncCommands, aio::ConnectionManager};
@@ -244,10 +245,20 @@ fn push_device_signal_key(prefix: &str, app_id: &str, user_id: &str, device_id: 
 #[derive(Clone)]
 pub struct RedisConversationRepository {
     commands: Option<Arc<sqlx::PgPool>>,
-    client: Arc<redis::Client>,
-    /// kick 频道所在实例（token_store profile），与 signaling-gateway 的订阅端一致。
-    kick_client: Arc<redis::Client>,
+    /// 会话所在实例的连接：构造时定下，第一次用时建立，之后各调用复用（不再每次新建）。
+    redis: Arc<SharedRedisConnection>,
+    /// kick 频道所在实例（token_store profile），与 signaling-gateway 的订阅端一致；
+    /// 与会话同一实例时就是 `redis`。
+    kick_redis: Arc<SharedRedisConnection>,
     settings: RedisSessionSettings,
+}
+
+/// 一个 Redis 实例的进程内共享连接，用默认的建连与应答上限。
+fn shared_connection(client: redis::Client) -> Arc<SharedRedisConnection> {
+    Arc::new(SharedRedisConnection::new(
+        client,
+        RedisConnectionLimits::default(),
+    ))
 }
 
 // No split HGET/HDEL/unindex window: a concurrent login may replace the same device.
@@ -305,24 +316,25 @@ return redis.call('SREM', KEYS[2], ARGV[3])
 
 impl RedisConversationRepository {
     pub fn new(client: Arc<redis::Client>, settings: RedisSessionSettings) -> Self {
-        let kick_client = if settings.kick_redis_url == settings.redis_url {
-            client.clone()
+        let redis = shared_connection(client.as_ref().clone());
+        let kick_redis = if settings.kick_redis_url == settings.redis_url {
+            redis.clone()
         } else {
             match redis::Client::open(settings.kick_redis_url.as_str()) {
-                Ok(kick_client) => Arc::new(kick_client),
+                Ok(kick_client) => shared_connection(kick_client),
                 Err(error) => {
                     tracing::warn!(
                         %error,
                         "invalid kick redis url; KickApp will publish on the session redis instead"
                     );
-                    client.clone()
+                    redis.clone()
                 }
             }
         };
         Self {
             commands: None,
-            client,
-            kick_client,
+            redis,
+            kick_redis,
             settings,
         }
     }
@@ -370,14 +382,15 @@ impl RedisConversationRepository {
     }
 
     async fn connection(&self) -> Result<ConnectionManager> {
-        ConnectionManager::new(self.client.as_ref().clone())
-            .await
-            .map_err(|e| {
-                flare_im_server_runtime::error::FlareError::system(format!(
-                    "redis connection: {}",
-                    e
-                ))
-            })
+        self.redis.get().await.map_err(|e| {
+            flare_im_server_runtime::error::FlareError::system(format!("redis connection: {}", e))
+        })
+    }
+
+    async fn kick_connection(&self) -> Result<ConnectionManager> {
+        self.kick_redis.get().await.map_err(|e| {
+            flare_im_server_runtime::error::FlareError::system(format!("redis connection: {}", e))
+        })
     }
 
     fn to_timestamp(seconds: i64) -> Option<DateTime<Utc>> {
@@ -1138,14 +1151,7 @@ return 1
         connection_id: Option<&str>,
         reason: &str,
     ) -> Result<()> {
-        let mut conn = ConnectionManager::new(self.kick_client.as_ref().clone())
-            .await
-            .map_err(|e| {
-                flare_im_server_runtime::error::FlareError::system(format!(
-                    "redis connection: {}",
-                    e
-                ))
-            })?;
+        let mut conn = self.kick_connection().await?;
         let signal = KickSignal {
             app_id: app_id.to_owned(),
             user_id: user_id.to_owned(),
@@ -1181,23 +1187,20 @@ mod admission_tests;
 
 /// 在线状态发布者实现（基于 Redis Pub/Sub）
 pub struct RedisPresencePublisher {
-    client: Arc<redis::Client>,
+    redis: Arc<SharedRedisConnection>,
 }
 
 impl RedisPresencePublisher {
     pub fn new(client: Arc<redis::Client>) -> Self {
-        Self { client }
+        Self {
+            redis: shared_connection(client.as_ref().clone()),
+        }
     }
 
     async fn connection(&self) -> Result<ConnectionManager> {
-        ConnectionManager::new(self.client.as_ref().clone())
-            .await
-            .map_err(|e| {
-                flare_im_server_runtime::error::FlareError::system(format!(
-                    "redis connection: {}",
-                    e
-                ))
-            })
+        self.redis.get().await.map_err(|e| {
+            flare_im_server_runtime::error::FlareError::system(format!("redis connection: {}", e))
+        })
     }
 
     fn presence_channel(app_id: &str, user_id: &str) -> String {
