@@ -166,6 +166,7 @@ async fn authorize_user_operation(
     operation: &str,
     policy: &Arc<dyn CapabilityPolicyBackend>,
     now: i64,
+    resolved_plugin: &mut Option<String>,
 ) -> Result<usize> {
     use flare_im_core_service_kit::plugin_platform::{PLUGIN_DISABLED, PLUGIN_NOT_INSTALLED};
     let mut denial = (
@@ -189,6 +190,7 @@ async fn authorize_user_operation(
         break;
     }
     let index = found.ok_or_else(|| plugin_denied(denial.0, denial.1))?;
+    *resolved_plugin = Some(snapshot.plugins[index].grant.plugin_id.clone());
     authorize_projected_user_operation(&snapshot.plugins[index], app, user, operation, policy, now)
         .await?;
     Ok(index)
@@ -312,8 +314,16 @@ async fn invoke_authorized(
             .is_some_and(|op| op.is_command())
     });
     guards.command_plugin = declared_command.map(|projected| projected.grant.plugin_id.clone());
-    let plugin =
-        authorize_user_operation(&snapshot, &app, user, &req.capability_id, policy, now).await?;
+    let plugin = authorize_user_operation(
+        &snapshot,
+        &app,
+        user,
+        &req.capability_id,
+        policy,
+        now,
+        &mut guards.resolved_plugin,
+    )
+    .await?;
     let projected = &snapshot.plugins[plugin];
     let manifest = projected.manifest();
     let operation = manifest

@@ -904,11 +904,24 @@ pub(super) async fn projection_issued_ahead_of_core_clock_keeps_plugins_in_effec
     value.plugins[0].grant.valid_until_ms = value.valid_until_ms;
     value.validate(now).unwrap();
     let backend: Arc<dyn CapabilityPolicyBackend> = policy();
+    let mut resolved_plugin = None;
     assert_eq!(
-        authorize_user_operation(&value, "app-a", "u1", "example.echo.run", &backend, now)
-            .await
-            .unwrap(),
+        authorize_user_operation(
+            &value,
+            "app-a",
+            "u1",
+            "example.echo.run",
+            &backend,
+            now,
+            &mut resolved_plugin
+        )
+        .await
+        .unwrap(),
         0
+    );
+    assert_eq!(
+        resolved_plugin.as_deref(),
+        Some(value.plugins[0].grant.plugin_id.as_str())
     );
 
     let ctx = identity(SignedActorType::User);
@@ -936,9 +949,16 @@ pub(super) async fn projection_issued_ahead_of_core_clock_keeps_plugins_in_effec
             "expired" => grant.valid_until_ms = now,
             _ => grant.enabled = false,
         }
-        let result =
-            authorize_user_operation(&closed, "app-a", "u1", "example.echo.run", &backend, now)
-                .await;
+        let result = authorize_user_operation(
+            &closed,
+            "app-a",
+            "u1",
+            "example.echo.run",
+            &backend,
+            now,
+            &mut None,
+        )
+        .await;
         let Err(error) = result else {
             panic!("{close} must close the plugin");
         };

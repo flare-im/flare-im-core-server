@@ -235,15 +235,11 @@ impl CapabilityDispatchHandler {
                     return Err(DispatchFailure::Capability(error));
                 }
                 self.metrics.dispatch_err.fetch_add(1, Ordering::Relaxed);
-                let kind = match &error {
-                    CapabilityError::Timeout(_) => "timeout",
-                    CapabilityError::System(_) => "system",
-                    CapabilityError::Flare(_) => "infrastructure",
-                    _ => "refused",
-                };
-                if kind != "refused" {
-                    tracing::warn!(kind, "capability dispatch failed");
-                }
+                warn_dispatch_failure(
+                    &command.capability_id,
+                    guards.resolved_plugin.as_deref(),
+                    &error,
+                );
                 Err(DispatchFailure::Capability(error))
             }
             Err(_) => {
@@ -256,10 +252,27 @@ impl CapabilityDispatchHandler {
     }
 }
 
+fn warn_dispatch_failure(capability_id: &str, plugin_id: Option<&str>, error: &CapabilityError) {
+    let (kind, reason_code) = match error {
+        CapabilityError::Timeout(_) => ("timeout", "DEADLINE_EXCEEDED"),
+        CapabilityError::System(_) => ("system", "INTERNAL"),
+        CapabilityError::Flare(error) => ("infrastructure", error.reason()),
+        _ => return,
+    };
+    tracing::warn!(
+        kind,
+        capability_id,
+        plugin_id,
+        reason_code,
+        "capability dispatch failed"
+    );
+}
+
 #[derive(Default)]
 pub(super) struct DispatchGuards<'a> {
     admission: Option<&'a dyn DispatchAdmission>,
     pub(super) command_plugin: Option<String>,
+    pub(super) resolved_plugin: Option<String>,
 }
 
 impl DispatchGuards<'_> {
@@ -350,6 +363,47 @@ mod tests {
 
     use crate::application::handlers::command::plugin_route_book::PluginRouteBook;
     use crate::infrastructure::adapters::capability::CapabilityExtensionRegistry;
+
+    #[test]
+    fn dispatch_warning_logs_identifiers_and_reason_without_error_details() {
+        use flare_im_server_runtime::error::{ErrorBuilder, ErrorCode};
+
+        #[derive(Clone, Default)]
+        struct Captured(Arc<Mutex<Vec<u8>>>);
+        impl std::io::Write for Captured {
+            fn write(&mut self, bytes: &[u8]) -> std::io::Result<usize> {
+                self.0.lock().unwrap().extend_from_slice(bytes);
+                Ok(bytes.len())
+            }
+            fn flush(&mut self) -> std::io::Result<()> {
+                Ok(())
+            }
+        }
+        let captured = Captured::default();
+        let writer = captured.clone();
+        let subscriber = tracing_subscriber::fmt()
+            .without_time()
+            .with_ansi(false)
+            .with_writer(move || writer.clone())
+            .finish();
+        let error = ErrorBuilder::new(ErrorCode::ServiceUnavailable, "TEST_UNAVAILABLE")
+            .details("must not be logged")
+            .build_error()
+            .into();
+        tracing::subscriber::with_default(subscriber, || {
+            super::warn_dispatch_failure("example.echo.run", Some("example.echo"), &error);
+            super::warn_dispatch_failure("example.other.read", None, &error);
+        });
+        let output = String::from_utf8(captured.0.lock().unwrap().clone()).unwrap();
+        let (resolved, unresolved) = output.trim().split_once('\n').unwrap();
+        assert!(resolved.contains("kind=\"infrastructure\""));
+        assert!(resolved.contains("capability_id=\"example.echo.run\""));
+        assert!(resolved.contains("plugin_id=\"example.echo\""));
+        assert!(resolved.contains("reason_code=\"TEST_UNAVAILABLE\""));
+        assert!(unresolved.contains("capability_id=\"example.other.read\""));
+        assert!(!unresolved.contains("plugin_id="));
+        assert!(!output.contains("must not be logged"));
+    }
 
     /// 放行一切的策略后端：这些用例验的是**路由选择**，不是授权。
     struct AllowAll;
