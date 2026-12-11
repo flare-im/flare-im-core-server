@@ -1500,6 +1500,7 @@ dependencies = [
  "ed25519-dalek",
  "flare-capability",
  "flare-im-core-protocol-grpc",
+ "flare-im-core-service-kit",
  "flare-im-plugin-runtime",
  "flare-im-server-runtime",
  "tokio",

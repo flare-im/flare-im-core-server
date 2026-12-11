@@ -878,6 +878,7 @@ mod plugin_routes {
 }
 
 mod resource_bridge {
+    use super::PluginChannels;
     use crate::application::handlers::command::plugin_route_book::PluginRouteBook;
     use crate::application::handlers::command::realtime::RealtimeDeliveryHandler;
     use crate::application::handlers::command::resource_bridge::ResourceBridge;
@@ -938,6 +939,7 @@ mod resource_bridge {
         pool: Option<&Arc<sqlx::PgPool>>,
         service_dispatch: Option<&Arc<dyn ServiceDispatchFactory>>,
         channels: &Arc<GrpcChannelResolver>,
+        plugin_channels: &Arc<PluginChannels>,
         section: &CapabilitySection,
     ) -> Result<Option<PluginHostBridgeGrpc>> {
         let invalid =
@@ -998,6 +1000,7 @@ mod resource_bridge {
                 calls: verifier.clone(),
                 runtimes: runtimes.clone(),
                 signer: signer.clone(),
+                plugin_channels: Arc::clone(plugin_channels),
             })),
             None => {
                 tracing::warn!(
@@ -1111,6 +1114,8 @@ pub struct ServiceDispatchParts {
     pub runtimes: PluginRuntimeVerifier,
     /// Signs the delegated call to the providing plugin.
     pub signer: Arc<PluginCallSigner>,
+    /// The process's shared trust policy and channel cache for plugin endpoints.
+    pub plugin_channels: Arc<PluginChannels>,
 }
 
 /// Builds the router behind [`PluginServiceDispatch`] once the bridge's keys are known.
@@ -1259,6 +1264,7 @@ pub(crate) async fn initialize(
         db_pool.as_ref(),
         extensions.service_dispatch.as_ref(),
         &channels,
+        &plugin_channels,
         section,
     )
     .await?;

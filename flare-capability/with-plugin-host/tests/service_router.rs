@@ -20,6 +20,7 @@ use flare_capability::domain::ports::service_dispatch::{
 use flare_capability::domain::read_repo::PluginAuthorizationReader;
 use flare_capability::infrastructure::adapters::capability::InMemoryCapabilityGrants;
 use flare_capability_with_plugin_host::PluginHostServiceRouter;
+use flare_im_core_service_kit::discovery::PluginChannels;
 use flare_im_server_runtime::error::{FlareError, Result};
 
 /// `None`: nothing installed for the app. `Some(())`: the projection store is down.
@@ -84,6 +85,7 @@ fn router(projection: Projection) -> (Arc<dyn PluginServiceDispatch>, String) {
         calls: PluginCallVerifier::default(),
         runtimes,
         signer: Arc::new(PluginCallSigner::new("call".into(), [8; 32]).unwrap()),
+        plugin_channels: Arc::new(PluginChannels::new(None, false)),
     });
     (router, token)
 }

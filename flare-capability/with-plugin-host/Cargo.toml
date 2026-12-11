@@ -25,6 +25,7 @@ path = "src/main.rs"
 
 [dependencies]
 flare-capability = { path = ".." }
+flare-im-core-service-kit = { path = "../../crates/flare-im-core-service-kit" }
 flare-im-plugin-runtime = { path = "../../../flare-im-plugin-runtime/flare-im-plugin-host" }
 flare-im-server-runtime = { version = "1.0.0", path = "../../../flare-im-server-runtime", features = ["grpc"] }
 async-trait = "0.1"

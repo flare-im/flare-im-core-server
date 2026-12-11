@@ -15,9 +15,10 @@ use flare_capability::capability_core::plugin::{
 use flare_capability::domain::ports::service_dispatch::{
     PluginServiceDispatch, ServiceDispatchError,
 };
-use flare_im_plugin_runtime::service::PluginServiceRouter;
+use flare_im_core_service_kit::discovery::PluginChannels;
+use flare_im_plugin_runtime::service::{PluginServiceRouter, ServiceChannelPort};
 use std::sync::Arc;
-use tonic::{Code, Status};
+use tonic::{Code, Status, transport::Channel};
 
 /// The extensions of this binary: the plugin service router.
 pub fn extensions() -> CapabilityExtensions {
@@ -26,7 +27,7 @@ pub fn extensions() -> CapabilityExtensions {
     }
 }
 
-/// Builds [`PluginServiceRouter`] from Core's admission and keys.
+/// Builds [`PluginServiceRouter`] from Core's admission, keys and channel pool.
 pub struct PluginHostServiceRouter;
 
 impl ServiceDispatchFactory for PluginHostServiceRouter {
@@ -36,7 +37,16 @@ impl ServiceDispatchFactory for PluginHostServiceRouter {
             parts.calls,
             parts.runtimes,
             parts.signer,
+            Arc::new(ServiceChannelPoolAdapter(parts.plugin_channels)),
         )))
+    }
+}
+
+struct ServiceChannelPoolAdapter(Arc<PluginChannels>);
+
+impl ServiceChannelPort for ServiceChannelPoolAdapter {
+    fn channel(&self, authority: &str) -> Result<Channel, String> {
+        self.0.resolve(authority)
     }
 }
 
