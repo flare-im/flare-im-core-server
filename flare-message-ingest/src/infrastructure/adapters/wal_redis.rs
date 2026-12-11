@@ -15,6 +15,16 @@ use tokio::sync::OnceCell;
 use crate::domain::aggregate::MessageSubmission;
 use crate::domain::write_repo::{WalPendingMessage, WalRepository};
 
+/// WAL 条目写入后至少这么久才能被重放认领：主路径通常在这之内发布完并删掉条目，
+/// 刚写入、正在发布的条目不会被重放再发一次。
+pub(crate) const WAL_REPLAY_MIN_AGE_MS: i64 = 30_000;
+
+/// 待重放索引的分数是「最早可认领时刻」：新写入的条目从写入时刻加最小年龄起，
+/// 被认领后从租约到期起（见 `CLAIM_PENDING_SCRIPT`）。
+fn first_claimable_at_ms(written_at_ms: i64) -> i64 {
+    written_at_ms.saturating_add(WAL_REPLAY_MIN_AGE_MS)
+}
+
 const CLAIM_PENDING_SCRIPT: &str = r#"
 local pending_key = KEYS[1]
 local wal_key = KEYS[2]
@@ -243,7 +253,7 @@ impl WalRepository for RedisWalRepository {
                 .arg(payload)
                 .cmd("ZADD")
                 .arg(&pending_key)
-                .arg(now_ms)
+                .arg(first_claimable_at_ms(now_ms))
                 .arg(&wal_message_id);
 
             if _self.config.wal_ttl_seconds > 0 {
@@ -546,6 +556,30 @@ mod tests {
             },
             timeline: TimelineMetadata::default(),
         }
+    }
+
+    /// 待重放索引的分数是最早可认领时刻：刚写入的条目要等满最小年龄。
+    #[test]
+    fn a_fresh_entry_becomes_claimable_only_after_the_minimum_age() {
+        assert_eq!(first_claimable_at_ms(1_000), 1_000 + WAL_REPLAY_MIN_AGE_MS);
+        assert_eq!(first_claimable_at_ms(i64::MAX), i64::MAX);
+    }
+
+    /// 真 Redis：刚写入的条目不会被重放认领。
+    #[tokio::test]
+    #[ignore = "requires isolated FLARE_CORE_TEST_REDIS_URL"]
+    async fn a_fresh_entry_is_not_claimed_for_replay() {
+        let url = std::env::var("FLARE_CORE_TEST_REDIS_URL").unwrap();
+        let repo = RedisWalRepository::new(
+            Arc::new(redis::Client::open(url).unwrap()),
+            RedisWalSettings {
+                wal_hash_key: Some(format!("wal-min-age-{}", uuid::Uuid::new_v4().simple())),
+                wal_ttl_seconds: 60,
+                ..RedisWalSettings::default()
+            },
+        );
+        repo.append(&submission(), "app-1", None).await.unwrap();
+        assert!(repo.list_pending(10).await.unwrap().is_empty());
     }
 
     #[tokio::test]

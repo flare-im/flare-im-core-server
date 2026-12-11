@@ -8,7 +8,6 @@ use flare_im_core_contracts::timeline::TimelineMetadata;
 use flare_im_server_runtime::Context;
 use flare_im_server_runtime::error::Result;
 use tracing::instrument;
-use uuid::Uuid;
 
 use crate::application::handlers::command::MessageIngestService;
 use crate::domain::aggregate::PersistenceMode;
@@ -139,7 +138,7 @@ impl WalReplayHandler {
                 }
                 continue;
             };
-            let mut ctx = replay_ctx(&app_id);
+            let mut ctx = replay_ctx(&app_id, &message.server_id);
             if flare_im_core_service_kit::audit_effects::write_proof::requires_proof(&message)
                 || pending.write_proof.is_some()
             {
@@ -185,8 +184,10 @@ impl WalReplayHandler {
     }
 }
 
-fn replay_ctx(app_id: &str) -> Ctx {
-    Arc::new(Context::with_request_id(format!("wal-replay-{}", Uuid::new_v4())).with_app_id(app_id))
+/// 重放的请求 ID 由 server_msg_id 定：同一条消息每次重放都一样，日志能对上。
+/// broker 去重键（`x-message-id`）也是 server_msg_id，见发布端的 `message_headers`。
+fn replay_ctx(app_id: &str, server_msg_id: &str) -> Ctx {
+    Arc::new(Context::with_request_id(format!("wal-replay-{server_msg_id}")).with_app_id(app_id))
 }
 
 fn replay_persistence_mode(

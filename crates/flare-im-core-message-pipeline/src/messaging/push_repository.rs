@@ -106,10 +106,15 @@ impl MqPushRepository {
     }
 
     fn message_headers(&self, ctx: &Ctx, message: &Message) -> Result<HashMap<String, String>> {
-        let headers = Self::build_timeline_headers(
+        let mut headers = Self::build_timeline_headers(
             ctx,
             (message.created_at > 0).then_some(message.created_at),
         )?;
+        // broker 去重键（Nats-Msg-Id）取 server_msg_id：主路径和 WAL 重放发同一条消息时相同，
+        // 重复的那次被 broker 丢掉。没有它时发布端退回请求 ID，每次都不同，去重失效。
+        if !message.server_id.trim().is_empty() {
+            headers.insert("x-message-id".to_string(), message.server_id.clone());
+        }
         flare_im_core_service_kit::audit_effects::write_proof::queue_headers(
             ctx,
             message,
@@ -830,6 +835,39 @@ mod tests {
         fn name(&self) -> &str {
             "capturing-producer"
         }
+    }
+
+    /// 主路径和 WAL 重放发布同一条消息时请求 ID 不同，`x-message-id`（Nats-Msg-Id）都是
+    /// server_msg_id，broker 才能去重。
+    #[tokio::test]
+    async fn the_main_path_and_wal_replay_publish_under_the_server_msg_id() {
+        let producer = Arc::new(CapturingProducer::default());
+        let repo = MqPushRepository::new(producer.clone());
+        let message = Message {
+            server_id: "msg-1".to_string(),
+            conversation_id: "conversation-a".to_string(),
+            ..Message::default()
+        };
+        let mut ids = Vec::new();
+        for request_id in ["req-send", "wal-replay-msg-1"] {
+            let ctx: Ctx = Arc::new(Context::with_request_id(request_id).with_app_id("app-a"));
+            repo.publish_message(
+                &ctx,
+                message.clone(),
+                Vec::new(),
+                "conversation-a".into(),
+                false,
+            )
+            .await
+            .expect("publish should succeed");
+            let captured = producer.send.lock().unwrap().clone().expect("captured");
+            ids.push(
+                captured
+                    .headers
+                    .and_then(|h| h.get("x-message-id").cloned()),
+            );
+        }
+        assert_eq!(ids, vec![Some("msg-1".to_string()); 2]);
     }
 
     #[tokio::test]
