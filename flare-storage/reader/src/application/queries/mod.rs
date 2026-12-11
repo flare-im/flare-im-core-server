@@ -3,6 +3,9 @@
 /// 查询消息列表
 #[derive(Debug, Clone)]
 pub struct QueryMessagesQuery {
+    /// 按谁的可见性读：签名上下文里的用户。有值时套用他的可见下限（入群前、清空记录前的
+    /// 消息不返回）和按用户隐藏；`None` 是服务视角的共享读。
+    pub user_id: Option<String>,
     pub conversation_id: String,
     pub start_time: i64,
     pub end_time: i64,

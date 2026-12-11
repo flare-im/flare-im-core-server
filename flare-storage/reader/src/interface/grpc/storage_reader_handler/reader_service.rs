@@ -28,6 +28,7 @@ where
         let ctx = self.signed_read_ctx(&request)?;
         let req = request.into_inner();
         let query = QueryMessagesQuery {
+            user_id: bound_read_user(&ctx, String::new())?,
             conversation_id: req.conversation_id,
             start_time: req.start_time,
             end_time: req.end_time,

@@ -121,7 +121,7 @@ where
             .query_messages(
                 ctx,
                 &query.conversation_id,
-                None, // user_id
+                query.user_id.as_deref(),
                 start_time,
                 end_time,
                 query.limit,

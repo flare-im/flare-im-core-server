@@ -14,6 +14,7 @@ use std::sync::{Arc, Mutex};
 #[derive(Default)]
 struct RecordingStorage {
     seen_app_id: Arc<Mutex<Option<String>>>,
+    seen_user_id: Arc<Mutex<Option<String>>>,
 }
 
 #[async_trait]
@@ -22,13 +23,14 @@ impl MessageStorage for RecordingStorage {
         &self,
         _ctx: &flare_im_core_contracts::Ctx,
         _conversation_id: &str,
-        _user_id: Option<&str>,
+        user_id: Option<&str>,
         _start_time: Option<DateTime<Utc>>,
         _end_time: Option<DateTime<Utc>>,
         _limit: i32,
         _include_burned_placeholder: bool,
     ) -> AnyhowResult<Vec<Message>> {
-        unimplemented!()
+        *self.seen_user_id.lock().unwrap() = user_id.map(str::to_string);
+        Ok(Vec::new())
     }
 
     async fn query_messages_by_seq(
@@ -322,6 +324,35 @@ async fn default_storage_capabilities_are_reported_as_unsupported() {
         Some(ErrorCode::OperationNotSupported),
         "{export}"
     );
+}
+
+/// 按时间分页读按调用方用户的可见性读：用户交给存储，存储据此套用可见下限（入群前、
+/// 清空记录前的消息不返回）。以前写死 `None`，首屏读到的是不分用户的共享视图。
+#[tokio::test]
+async fn query_messages_reads_with_the_callers_visibility() {
+    let storage = Arc::new(RecordingStorage::default());
+    let seen_user = storage.seen_user_id.clone();
+    let handler = MessageStorageQueryHandler::new(storage);
+    let ctx: flare_im_core_contracts::Ctx =
+        Arc::new(Context::with_request_id("req-first-screen").with_app_id("app-a"));
+
+    handler
+        .handle_query_messages_with_pagination(
+            &ctx,
+            QueryMessagesQuery {
+                user_id: Some("new-member".to_string()),
+                conversation_id: "group-a".to_string(),
+                start_time: 0,
+                end_time: 0,
+                limit: 20,
+                cursor: None,
+                include_burned_placeholder: false,
+            },
+        )
+        .await
+        .expect("query should succeed");
+
+    assert_eq!(seen_user.lock().unwrap().as_deref(), Some("new-member"));
 }
 
 #[tokio::test]
