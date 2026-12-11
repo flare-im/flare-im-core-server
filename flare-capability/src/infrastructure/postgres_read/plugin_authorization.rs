@@ -38,7 +38,8 @@ pub struct PostgresPluginAuthorization {
     pool: Arc<PgPool>,
     manifests: ManifestCache,
     resolved: DashMap<String, Arc<CachedSnapshot>>,
-    /// `FLARE_CORE_PLUGIN_DEV_MODE`: without it no development row is ever served.
+    /// `services.capability.plugin.development` (refused in the production tier): without it no
+    /// development row is ever served.
     development: bool,
     cipher: Arc<PluginConfigCipher>,
 }
