@@ -466,6 +466,8 @@ async fn plugins_cannot_answer_platform_codes() {
         ),
         ("POLL_CLOSED", "PLUGIN_REJECTED"),
         ("grpc:failed_precondition:POLL_CLOSED", "PLUGIN_REJECTED"),
+        // A plugin kit's bare refusal: the plugin must send it under a code it declares.
+        ("INVALID_REQUEST", "PLUGIN_REJECTED"),
         ("not a code", "PLUGIN_REJECTED"),
     ] {
         let h = harness_answering(Arc::new(move |_, _| Err(answer.to_owned()))).await;
