@@ -185,7 +185,7 @@ impl WalReplayHandler {
 }
 
 /// 重放的请求 ID 由 server_msg_id 定：同一条消息每次重放都一样，日志能对上。
-/// broker 去重键（`x-message-id`）也是 server_msg_id，见发布端的 `message_headers`。
+/// broker 去重键（`x-message-id`）也是 server_msg_id，见发布端的 `publish_message`。
 fn replay_ctx(app_id: &str, server_msg_id: &str) -> Ctx {
     Arc::new(Context::with_request_id(format!("wal-replay-{server_msg_id}")).with_app_id(app_id))
 }

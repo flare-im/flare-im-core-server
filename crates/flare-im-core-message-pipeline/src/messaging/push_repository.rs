@@ -106,15 +106,10 @@ impl MqPushRepository {
     }
 
     fn message_headers(&self, ctx: &Ctx, message: &Message) -> Result<HashMap<String, String>> {
-        let mut headers = Self::build_timeline_headers(
+        let headers = Self::build_timeline_headers(
             ctx,
             (message.created_at > 0).then_some(message.created_at),
         )?;
-        // broker 去重键（Nats-Msg-Id）取 server_msg_id：主路径和 WAL 重放发同一条消息时相同，
-        // 重复的那次被 broker 丢掉。没有它时发布端退回请求 ID，每次都不同，去重失效。
-        if !message.server_id.trim().is_empty() {
-            headers.insert("x-message-id".to_string(), message.server_id.clone());
-        }
         flare_im_core_service_kit::audit_effects::write_proof::queue_headers(
             ctx,
             message,
@@ -365,11 +360,16 @@ impl PushRepository for MqPushRepository {
     ) -> Result<()> {
         const MAX_MESSAGE_SIZE: usize = 10 * 1024 * 1024;
 
-        // 构造 MqEnvelope
+        let mut headers = self.message_headers(ctx, &message)?;
+        // broker 去重键（Nats-Msg-Id）取 server_msg_id，只给主队列：主路径和 WAL 重放发同一条消息时
+        // 相同，重复的那次被丢掉。落库二段与主队列同在一个流，带同一个键会被当成重复丢掉。
+        if !message.server_id.trim().is_empty() {
+            headers.insert("x-message-id".to_string(), message.server_id.clone());
+        }
         let mut mq = mq_envelope_for_main_queue_message_with_headers(
             &message,
             recipient_user_ids,
-            self.message_headers(ctx, &message)?,
+            headers,
             large_conversation,
         );
         Self::finalize_mq_headers(&mut mq);
@@ -868,6 +868,48 @@ mod tests {
             );
         }
         assert_eq!(ids, vec![Some("msg-1".to_string()); 2]);
+    }
+
+    /// 同一条消息的主发布与落库二段发布同在一个流里：落库那条不能带主队列的去重键，
+    /// 否则 broker 把它当成重复丢掉，消息不落库。推送二段同样不带。
+    #[tokio::test]
+    async fn the_storage_and_push_publishes_do_not_reuse_the_main_dedup_key() {
+        let producer = Arc::new(CapturingProducer::default());
+        let repo = MqPushRepository::new(producer.clone());
+        let ctx: Ctx = Arc::new(Context::with_request_id("req-send").with_app_id("app-a"));
+        let message = Message {
+            server_id: "msg-1".to_string(),
+            conversation_id: "conversation-a".to_string(),
+            ..Message::default()
+        };
+        let conversation = || "conversation-a".to_string();
+        let dedup_key = |producer: &CapturingProducer| {
+            let sent = captured(producer).expect("captured");
+            (
+                sent.topic,
+                sent.headers.and_then(|h| h.get("x-message-id").cloned()),
+            )
+        };
+
+        repo.publish_message(&ctx, message.clone(), Vec::new(), conversation(), false)
+            .await
+            .expect("main publish");
+        let main = dedup_key(&producer);
+        repo.persistence_only_message(&ctx, message.clone(), conversation())
+            .await
+            .expect("storage publish");
+        let storage = dedup_key(&producer);
+        repo.push_only_message(&ctx, message, Vec::new(), conversation())
+            .await
+            .expect("push publish");
+        let push = dedup_key(&producer);
+
+        assert_eq!(
+            main,
+            (TOPIC_MESSAGE_MAIN.to_string(), Some("msg-1".to_string()))
+        );
+        assert_eq!(storage, (TOPIC_MESSAGE_CREATED.to_string(), None));
+        assert_eq!(push, (TOPIC_PUSH_MESSAGES.to_string(), None));
     }
 
     #[tokio::test]
