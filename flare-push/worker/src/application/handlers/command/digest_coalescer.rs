@@ -348,6 +348,8 @@ impl HeldDevice {
             // Seqs of different conversations do not compare.
             conversation_seq: 0,
             preview: newest.task.preview,
+            sound: newest.task.sound,
+            vibration: newest.task.vibration,
             digest_conversations: conversations,
         })
     }
@@ -749,6 +751,8 @@ mod tests {
         .unwrap();
         let mut second = task("conv-2", C2, PushDisposition::Loud, 3, 1);
         second.badge = Some(6);
+        second.sound = Some(false);
+        second.vibration = Some(true);
         absorb(&coalescer, &second).unwrap();
         let before = vendor_metrics::coalesced_count(Vendor::Fcm);
         assert!(before >= 3);
@@ -758,6 +762,8 @@ mod tests {
         assert_eq!(digest.digest_conversations, 2);
         assert_eq!(digest.count, 3);
         assert_eq!(digest.badge, Some(6), "the newest absolute badge");
+        assert_eq!(digest.sound, Some(false));
+        assert_eq!(digest.vibration, Some(true));
         assert!(digest.conversation_id.is_empty());
         assert_eq!(
             digest.collapse_key,

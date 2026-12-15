@@ -346,6 +346,7 @@ fn loud_request_carries_the_client_keys_and_the_override_identifiers() {
             "title": "新消息",
             "body": "[有人@你] 你收到一条新消息",
             "sound": "1",
+            "vibrate": "1",
             "sender_id": "",
             "sender_name": "",
             "kind": "group",
@@ -915,6 +916,7 @@ fn quiet_and_recall_updates_override_the_same_notification_without_sound() {
         assert_eq!(request.payload["count"], "4");
         assert_eq!(request.payload["badge"], "11");
         assert_eq!(request.payload["sound"], "0");
+        assert_eq!(request.payload["vibrate"], "0");
         assert!(!request.vendor_notification);
         let body = build_getui_single_cid_body(&request);
         assert!(body["push_channel"].get("android").is_none());

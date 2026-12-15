@@ -72,8 +72,9 @@ impl Interruption {
 pub struct PushAlert {
     /// 还没定语言的文案，见 [`PushAlert::text`]。
     pub copy: AlertCopy,
-    /// 处置允许响铃，且消息自身的展示设置要求响铃。
+    /// 处置、消息与接收者偏好同时允许的提醒效果。
     pub play_sound: bool,
+    pub vibrate: bool,
     pub show_badge: bool,
     /// 走厂商的高优先级投递（APNs 10、FCM high）；静默覆盖用普通优先级，由系统择机送达。
     pub high_priority: bool,
@@ -296,7 +297,7 @@ pub enum ClientText {
 /// - `disposition`、`alert_class`：小写蛇形的处置与提示等级。
 /// - `count`：这条通知代表的未读条数，至少为 1；`badge` 只在知道角标绝对值时带。
 /// - `title`、`body`：服务端渲染好的文案，见 [`ClientText`]。
-/// - `sound`：`1` 响铃、`0` 不响。
+/// - `sound` 和 `vibrate`：分别表示声音与振动，`1` 开启、`0` 关闭。
 /// - `sender_id`、`sender_name`、`kind`：见 [`Origin`]；值总是字符串，不知道时为空串
 ///   （`kind` 总有取值）。
 pub fn client_payload(
@@ -341,6 +342,10 @@ pub fn client_payload(
     payload.insert(
         "sound".into(),
         number(u64::from(alert.is_some_and(|alert| alert.play_sound))),
+    );
+    payload.insert(
+        "vibrate".into(),
+        number(u64::from(alert.is_some_and(|alert| alert.vibrate))),
     );
     let origin = alert.map_or_else(
         || Origin::anonymous(task_chat_kind(envelope)),
@@ -462,7 +467,8 @@ fn alert(
     };
     PushAlert {
         copy,
-        play_sound: loud && shown.play_sound,
+        play_sound: loud && shown.play_sound && envelope.sound.unwrap_or(true),
+        vibrate: loud && shown.play_sound && envelope.vibration.unwrap_or(true),
         show_badge: shown.show_badge,
         high_priority: loud,
         interruption: match disposition {

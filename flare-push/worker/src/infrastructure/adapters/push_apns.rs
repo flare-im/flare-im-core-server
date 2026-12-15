@@ -592,6 +592,7 @@ mod tests {
             "alert_class": "normal",
             "count": 1,
             "sound": 1,
+            "vibrate": 1,
             "sender_id": "",
             "sender_name": "",
             "kind": "group",

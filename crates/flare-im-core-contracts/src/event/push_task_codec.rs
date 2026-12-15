@@ -41,6 +41,8 @@ impl TryFrom<PushTaskEnvelope> for PushTask {
             conversation_seq: e.conversation_seq,
             idempotency_key: e.idempotency_key,
             digest_conversations: e.digest_conversations,
+            sound: e.sound,
+            vibration: e.vibration,
         })
     }
 }
@@ -68,6 +70,8 @@ impl From<PushTask> for PushTaskEnvelope {
             idempotency_key: t.idempotency_key,
             preview: t.preview.wire(),
             digest_conversations: t.digest_conversations,
+            sound: t.sound,
+            vibration: t.vibration,
         }
     }
 }
@@ -82,4 +86,23 @@ pub fn decode_push_task(payload: &[u8]) -> Result<PushTask, FlareError> {
     let envelope = PushTaskEnvelope::decode(payload)
         .map_err(|e| FlareError::deserialization_error(format!("decode PushTaskEnvelope: {e}")))?;
     PushTask::try_from(envelope)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn notification_switches_survive_broker_encoding() {
+        for sound in [None, Some(false), Some(true)] {
+            for vibration in [None, Some(false), Some(true)] {
+                let task = PushTask {
+                    sound,
+                    vibration,
+                    ..Default::default()
+                };
+                assert_eq!(decode_push_task(&encode_push_task(&task)).unwrap(), task);
+            }
+        }
+    }
 }

@@ -468,6 +468,9 @@ fn user_notification_settings_request(
         clear_quiet_hours: patch.clear_quiet_hours,
         preview: patch.preview,
         multi_device: patch.multi_device,
+        foreground_alerts: patch.foreground_alerts,
+        sound: patch.sound,
+        vibration: patch.vibration,
         base_settings_version: patch.base_settings_version,
     })
 }
@@ -679,6 +682,9 @@ mod tests {
             clear_quiet_hours: false,
             preview: Some(NotificationPreview::Hidden as i32),
             multi_device: None,
+            foreground_alerts: Some(false),
+            sound: Some(true),
+            vibration: None,
             base_settings_version: 4,
         }
         .encode_to_vec();
@@ -687,6 +693,9 @@ mod tests {
         assert!(!request.clear_quiet_hours);
         assert_eq!(request.preview, Some(NotificationPreview::Hidden as i32));
         assert_eq!(request.multi_device, None);
+        assert_eq!(request.foreground_alerts, Some(false));
+        assert_eq!(request.sound, Some(true));
+        assert_eq!(request.vibration, None);
         assert_eq!(request.base_settings_version, 4);
 
         let error = super::user_notification_settings_request(&[0xff, 0xff]).unwrap_err();

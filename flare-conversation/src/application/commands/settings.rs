@@ -26,6 +26,7 @@ pub struct UpdateUserNotificationSettingsCommand {
     pub preview: Option<i32>,
     /// `MultiDeviceAlertPolicy` 的线上取值。
     pub multi_device: Option<i32>,
+    pub switches: crate::domain::aggregate::notification_settings::NotificationSwitchesPatch,
     /// 客户端已知版本；0 表示不校验。
     pub base_settings_version: u64,
 }

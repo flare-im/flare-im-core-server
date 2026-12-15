@@ -8,7 +8,7 @@ use crate::domain::{QuietHoursChange, UserNotificationSettings, UserNotification
 use crate::infrastructure::mapping::{SETTINGS_COLUMNS, required_app, settings_from_row};
 
 /// 写入时各列的新值：`$3` 为真时整体替换勿扰四列（取消时写 NULL 与默认值），否则保留；预览与
-/// 多端策略为 NULL 时保留。插入与按版本更新共用这一段。
+/// 多端策略、提醒开关为 NULL 时保留。插入与按版本更新共用这一段。
 const SETTINGS_ASSIGNMENTS: &str = r#"
     quiet_start_minute = CASE WHEN $3::boolean THEN $4::smallint ELSE s.quiet_start_minute END,
     quiet_end_minute = CASE WHEN $3::boolean THEN $5::smallint ELSE s.quiet_end_minute END,
@@ -16,6 +16,9 @@ const SETTINGS_ASSIGNMENTS: &str = r#"
     quiet_allow_mentions = CASE WHEN $3::boolean THEN $7::boolean ELSE s.quiet_allow_mentions END,
     preview = COALESCE($8::smallint, s.preview),
     multi_device = COALESCE($9::smallint, s.multi_device),
+    foreground_alerts = COALESCE($10::boolean, s.foreground_alerts),
+    sound = COALESCE($11::boolean, s.sound),
+    vibration = COALESCE($12::boolean, s.vibration),
     settings_version = s.settings_version + 1,
     updated_at = CURRENT_TIMESTAMP"#;
 
@@ -83,11 +86,14 @@ impl NotificationSettingsWriteRepository for PostgresConversationRepository {
                 r#"
                 INSERT INTO user_notification_settings AS s (
                     app_id, user_id, quiet_start_minute, quiet_end_minute, quiet_weekdays,
-                    quiet_allow_mentions, preview, multi_device, settings_version, updated_at
+                    quiet_allow_mentions, preview, multi_device, foreground_alerts, sound, vibration,
+                    settings_version, updated_at
                 )
                 VALUES (
                     $1, $2, $4::smallint, $5::smallint, $6::smallint, $7::boolean,
-                    COALESCE($8::smallint, 0), COALESCE($9::smallint, 0), 1, CURRENT_TIMESTAMP
+                    COALESCE($8::smallint, 0), COALESCE($9::smallint, 0),
+                    COALESCE($10::boolean, TRUE), COALESCE($11::boolean, TRUE),
+                    COALESCE($12::boolean, TRUE), 1, CURRENT_TIMESTAMP
                 )
                 ON CONFLICT (app_id, user_id) DO UPDATE SET {SETTINGS_ASSIGNMENTS}
                 RETURNING {SETTINGS_COLUMNS}
@@ -97,7 +103,7 @@ impl NotificationSettingsWriteRepository for PostgresConversationRepository {
             format!(
                 r#"
                 UPDATE user_notification_settings AS s SET {SETTINGS_ASSIGNMENTS}
-                WHERE s.app_id = $1 AND s.user_id = $2 AND s.settings_version = $10
+                WHERE s.app_id = $1 AND s.user_id = $2 AND s.settings_version = $13
                 RETURNING {SETTINGS_COLUMNS}
                 "#
             )
@@ -111,7 +117,10 @@ impl NotificationSettingsWriteRepository for PostgresConversationRepository {
             .bind(weekdays)
             .bind(allow_mentions)
             .bind(preview)
-            .bind(multi_device);
+            .bind(multi_device)
+            .bind(patch.switches.foreground_alerts)
+            .bind(patch.switches.sound)
+            .bind(patch.switches.vibration);
         if patch.base_settings_version != 0 {
             query = query.bind(i64::try_from(patch.base_settings_version).unwrap_or(i64::MAX));
         }

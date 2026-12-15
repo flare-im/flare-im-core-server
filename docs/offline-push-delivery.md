@@ -282,10 +282,12 @@ Per device, `decide` gets:
   whether it names them (`unknown` when the content cannot be parsed, which only matters for
   mention-only);
 - the conversation preferences already read for mute and mention-only;
-- the user's notification settings (quiet hours, preview, multi-device policy) from
+- the user's notification settings (quiet hours, preview, multi-device policy, sound and vibration) from
   `ConversationInternalReadService.BatchGetUserNotificationSettings`, one batch per routing pass
   for the users that have candidate devices, cached in process for 60 seconds per (app, user),
-  defaults included; a failed read uses the defaults (no quiet hours, full preview, delay);
+  defaults included. A failed read uses the defaults (no quiet hours, full preview, delay, both effects enabled).
+  The router still reads the two effect switches when the gate is disabled. The foreground
+  switch only controls alerts inside the app.
 - the device's local minute of week, from the binding's IANA `time_zone` at the current instant
   (daylight saving included); a binding without a zone, or with one that is not recognised, is
   computed in UTC;
@@ -562,6 +564,7 @@ visible ASCII is a terminal rejection, because it becomes an HTTP header.
 | `count` | Unread messages the notification stands for; above 1 the title is prefixed `[N条] `, capped at `[99+条] ` |
 | `badge` | Absolute badge; absent leaves the badge alone |
 | `preview` | The recipient's preview (user setting made stricter by the app); unspecified means full |
+| `sound`, `vibration` | Independent recipient switches. An absent switch defaults to enabled. |
 | `digest_conversations` | Conversations a `digest` task stands for (its `count` is the messages) |
 | `conversation_seq` | Forwarded so client code can drop an older update |
 | `idempotency_key` | Task identity for acceptance receipts |
@@ -587,7 +590,8 @@ to `aps`, numbers as numbers; FCM `data` and the Getui transmission carry string
 | `count` | Unread messages the notification stands for, at least 1 |
 | `badge` | Absolute badge, only when the task carries one |
 | `title`, `body` | Server-rendered text, in FCM `data` to an Android device and in the Getui transmission only. On APNs, and FCM to an Apple device, they are in `aps.alert` (FCM: the `notification` block); the iOS platform module copies them into the map |
-| `sound` | `1` when the notification may ring, else `0` |
+| `sound` | `1` permits the system default sound, `0` disables it |
+| `vibrate` | `1` permits vibration where supported, `0` disables it |
 
 `show_badge`, `play_sound`, `collapse_key` and the Getui camelCase keys (`collapseId`,
 `alertClass`, `playSound`, `showBadge`, `userId`, `deviceId`, `payloadKind`, `provider`) are no
@@ -699,10 +703,12 @@ the count prefix are fixed Chinese strings like the other fallback texts, not lo
   alerts. No IM Server key/metadata hack is used. Mixed batches retain actual display-eligible
   messages.
 - Notification content supplies its actual title/body and sound/badge preferences when no
-  explicit `offline_push_info` overrides it. The disposition can only tighten this: sound is
-  sent for `loud` and `digest` only, and only when the content asks for it. APNs and Getui iOS
-  omit default sound for a quiet notice; Getui does not increment the badge when disabled.
-  The `sound` key tells client code whether it may ring. **Rendering FCM data messages and the
+  explicit `offline_push_info` overrides it. Only `loud` and `digest` alerts whose content
+  allows a sound can ring or vibrate. Each effect also requires its own recipient switch.
+  APNs and Getui iOS omit the default sound when disabled. System settings govern iOS
+  remote vibration and vendor-managed Android channels. Getui does not increment the
+  badge when disabled.
+  **Rendering FCM data messages and the
   Getui transmission on Android is owned by the platform module and not verified on devices**;
   APNs carries an absolute `aps.badge` only when the task supplies one, never a fabricated
   unread count.

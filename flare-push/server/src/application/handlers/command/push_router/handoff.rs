@@ -588,7 +588,7 @@ impl PushRouterHandler {
             headers: &headers,
             payload_kind: PushTaskPayloadKind::Message,
         };
-        let tasks = self
+        let mut tasks = self
             .catch_up_tasks(
                 ctx,
                 &template,
@@ -605,6 +605,7 @@ impl PushRouterHandler {
                 },
             )
             .await;
+        self.apply_ungated_switches(ctx, &mut tasks).await?;
         for task in tasks {
             let (disposition, lane, trace) = (task.disposition, task.lane, task.trace);
             self.publisher

@@ -16,7 +16,7 @@ use flare_im_core_contracts::Ctx;
 use flare_im_core_service_kit::metrics::PushServerMetrics;
 use flare_im_notify_rules::{
     ConversationKind, ConversationTag, Decision, DigestAlert, DueAction, Gate, GateInput,
-    PreviewMode, ReadOutcome, SlotAction, Tier, UserPrefs, fail_open,
+    PreviewMode, ReadOutcome, SlotAction, Tier, fail_open,
 };
 use flare_im_server_runtime::error::FlareError;
 
@@ -28,7 +28,7 @@ use crate::domain::aggregate::{
 };
 use crate::domain::ports::{
     BadgeWrite, CommitOutcome, DeviceSignalRepository, DueChange, GateCommit, NotifyGateStore,
-    UserNotifySettingsRepository, VersionedWrite,
+    VersionedWrite,
 };
 
 /// 比较后写入的尝试次数。进程内同一台设备的读改写已经排队，冲突只来自另一个实例同时写这台
@@ -251,7 +251,6 @@ pub struct NotifyGate {
     store: Arc<dyn NotifyGateStore>,
     fallback: Arc<dyn NotifyGateStore>,
     signals: Option<Arc<dyn DeviceSignalRepository>>,
-    settings: Option<Arc<dyn UserNotifySettingsRepository>>,
     policy: Arc<NotifyPolicy>,
     metrics: Option<Arc<PushServerMetrics>>,
     /// 同一台设备的读改写在进程内排队，按设备分段。
@@ -268,7 +267,6 @@ impl NotifyGate {
             store,
             fallback,
             signals: None,
-            settings: None,
             policy,
             metrics: None,
             device_locks: (0..DEVICE_LOCK_STRIPES)
@@ -287,11 +285,6 @@ impl NotifyGate {
 
     pub fn with_signals(mut self, signals: Arc<dyn DeviceSignalRepository>) -> Self {
         self.signals = Some(signals);
-        self
-    }
-
-    pub fn with_settings(mut self, settings: Arc<dyn UserNotifySettingsRepository>) -> Self {
-        self.settings = Some(settings);
         self
     }
 
@@ -332,29 +325,6 @@ impl NotifyGate {
 
     pub fn record_correction(&self, kind: &str) {
         self.metric(|metrics| metrics.record_correction(kind));
-    }
-
-    /// 这批用户的用户级通知设置。读不到的用户（以及读取失败时的全部用户）用默认值。
-    pub async fn user_prefs(
-        &self,
-        ctx: &Ctx,
-        app_id: &str,
-        user_ids: &[String],
-    ) -> HashMap<String, UserPrefs> {
-        let Some(settings) = self.settings.as_ref() else {
-            return HashMap::new();
-        };
-        match settings.settings_for(ctx, app_id, user_ids).await {
-            Ok(prefs) => prefs,
-            Err(error) => {
-                tracing::warn!(
-                    error = %error,
-                    users = user_ids.len(),
-                    "user notification settings unavailable; using defaults"
-                );
-                HashMap::new()
-            }
-        }
     }
 
     /// 这批设备的信号。读不到时当作没有信号：不知道设备回过前台，角标没有新基线。

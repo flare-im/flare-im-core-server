@@ -115,12 +115,37 @@ impl MultiDeviceAlertPolicy {
 }
 
 /// 一个用户的用户级通知设置。`Default` 就是从没设置过的用户的设置。
-#[derive(Clone, Debug, Default, PartialEq, Eq)]
+#[derive(Clone, Debug, PartialEq, Eq)]
 pub struct UserNotificationSettings {
     pub quiet_hours: Option<QuietHours>,
     pub preview: NotificationPreview,
     pub multi_device: MultiDeviceAlertPolicy,
+    pub foreground_alerts: bool,
+    pub sound: bool,
+    pub vibration: bool,
     pub settings_version: u64,
+}
+
+impl Default for UserNotificationSettings {
+    fn default() -> Self {
+        Self {
+            quiet_hours: None,
+            preview: NotificationPreview::default(),
+            multi_device: MultiDeviceAlertPolicy::default(),
+            foreground_alerts: true,
+            sound: true,
+            vibration: true,
+            settings_version: 0,
+        }
+    }
+}
+
+/// 各开关独立更新。缺省保留原值，显式 false 关闭。
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub struct NotificationSwitchesPatch {
+    pub foreground_alerts: Option<bool>,
+    pub sound: Option<bool>,
+    pub vibration: Option<bool>,
 }
 
 /// 勿扰时段这一项怎么改。
@@ -138,6 +163,7 @@ pub struct UserNotificationSettingsPatch {
     pub quiet_hours: QuietHoursChange,
     pub preview: Option<NotificationPreview>,
     pub multi_device: Option<MultiDeviceAlertPolicy>,
+    pub switches: NotificationSwitchesPatch,
     /// 客户端已知版本；0 表示不校验。
     pub base_settings_version: u64,
 }
@@ -150,6 +176,7 @@ impl UserNotificationSettingsPatch {
         clear_quiet_hours: bool,
         preview: Option<i32>,
         multi_device: Option<i32>,
+        switches: NotificationSwitchesPatch,
         base_settings_version: u64,
     ) -> Result<Self> {
         let quiet_hours = match (quiet_hours, clear_quiet_hours) {
@@ -181,6 +208,7 @@ impl UserNotificationSettingsPatch {
             quiet_hours,
             preview,
             multi_device,
+            switches,
             base_settings_version,
         };
         if patch.is_empty() {
@@ -194,6 +222,7 @@ impl UserNotificationSettingsPatch {
         self.quiet_hours == QuietHoursChange::Keep
             && self.preview.is_none()
             && self.multi_device.is_none()
+            && self.switches == NotificationSwitchesPatch::default()
     }
 
     /// 把补丁应用到 `current` 上（不动版本号）。存储层按同一语义写库，这里给出期望结果。
@@ -206,6 +235,12 @@ impl UserNotificationSettingsPatch {
             },
             preview: self.preview.unwrap_or(current.preview),
             multi_device: self.multi_device.unwrap_or(current.multi_device),
+            foreground_alerts: self
+                .switches
+                .foreground_alerts
+                .unwrap_or(current.foreground_alerts),
+            sound: self.switches.sound.unwrap_or(current.sound),
+            vibration: self.switches.vibration.unwrap_or(current.vibration),
             settings_version: current.settings_version,
         }
     }
@@ -334,9 +369,61 @@ mod tests {
     }
 
     #[test]
+    fn each_switch_is_a_valid_independent_patch() {
+        let mut user = UserNotificationSettings::default();
+        assert!(user.foreground_alerts && user.sound && user.vibration);
+        for (switches, expected) in [
+            (
+                NotificationSwitchesPatch {
+                    foreground_alerts: Some(false),
+                    ..Default::default()
+                },
+                (false, true, true),
+            ),
+            (
+                NotificationSwitchesPatch {
+                    sound: Some(false),
+                    ..Default::default()
+                },
+                (false, false, true),
+            ),
+            (
+                NotificationSwitchesPatch {
+                    vibration: Some(false),
+                    ..Default::default()
+                },
+                (false, false, false),
+            ),
+            (
+                NotificationSwitchesPatch {
+                    sound: Some(true),
+                    ..Default::default()
+                },
+                (false, true, false),
+            ),
+        ] {
+            let patch =
+                UserNotificationSettingsPatch::from_request(None, false, None, None, switches, 0)
+                    .unwrap();
+            user = patch.apply_to(&user);
+            assert_eq!(
+                (user.foreground_alerts, user.sound, user.vibration),
+                expected
+            );
+        }
+    }
+
+    #[test]
     fn a_patch_must_change_something() {
-        let error =
-            UserNotificationSettingsPatch::from_request(None, false, None, None, 3).unwrap_err();
+        let error = UserNotificationSettingsPatch::from_request(
+            None,
+            false,
+            None,
+            None,
+            Default::default(),
+            3,
+        )
+        .unwrap_err();
         assert_eq!(error.code(), Some(ErrorCode::InvalidParameter));
     }
 
@@ -347,6 +434,7 @@ mod tests {
             true,
             None,
             None,
+            Default::default(),
             0,
         )
         .unwrap_err();
@@ -366,6 +454,7 @@ mod tests {
                 false,
                 preview,
                 multi_device,
+                Default::default(),
                 0,
             )
             .unwrap_err();
@@ -380,9 +469,17 @@ mod tests {
             preview: NotificationPreview::Hidden,
             multi_device: MultiDeviceAlertPolicy::Immediate,
             settings_version: 4,
+            ..Default::default()
         };
-        let only_preview =
-            UserNotificationSettingsPatch::from_request(None, false, Some(2), None, 4).unwrap();
+        let only_preview = UserNotificationSettingsPatch::from_request(
+            None,
+            false,
+            Some(2),
+            None,
+            Default::default(),
+            4,
+        )
+        .unwrap();
         assert_eq!(only_preview.base_settings_version, 4);
         assert_eq!(
             only_preview.apply_to(&current),
@@ -392,7 +489,15 @@ mod tests {
             }
         );
 
-        let clear = UserNotificationSettingsPatch::from_request(None, true, None, None, 0).unwrap();
+        let clear = UserNotificationSettingsPatch::from_request(
+            None,
+            true,
+            None,
+            None,
+            Default::default(),
+            0,
+        )
+        .unwrap();
         assert_eq!(clear.apply_to(&current).quiet_hours, None);
         assert_eq!(
             clear.apply_to(&current).preview,
@@ -404,6 +509,7 @@ mod tests {
             false,
             None,
             Some(3),
+            Default::default(),
             0,
         )
         .unwrap();

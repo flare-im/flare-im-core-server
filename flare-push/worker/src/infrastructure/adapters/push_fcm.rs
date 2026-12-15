@@ -777,6 +777,7 @@ mod tests {
                         "title": "新消息",
                         "body": "你收到一条新消息",
                         "sound": "1",
+                        "vibrate": "1",
                         "sender_id": "",
                         "sender_name": "",
                         "kind": "group",

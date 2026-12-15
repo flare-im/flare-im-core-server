@@ -215,8 +215,59 @@ fn patch(
     multi_device: Option<i32>,
     base: u64,
 ) -> UserNotificationSettingsPatch {
-    UserNotificationSettingsPatch::from_request(quiet_hours, clear, preview, multi_device, base)
-        .unwrap()
+    UserNotificationSettingsPatch::from_request(
+        quiet_hours,
+        clear,
+        preview,
+        multi_device,
+        Default::default(),
+        base,
+    )
+    .unwrap()
+}
+
+#[tokio::test]
+#[ignore = "requires FLARE_CORE_CONVERSATION_TEST_DATABASE_URL pointing at a disposable PostgreSQL"]
+async fn switches_persist_across_insert_version_check_and_upsert() {
+    let url = std::env::var(ENV_DATABASE_URL)
+        .unwrap_or_else(|_| panic!("set {ENV_DATABASE_URL} to a disposable PostgreSQL instance"));
+    let (admin, pool, schema) = isolated_schema(&url).await;
+    let repo = Arc::new(PostgresConversationRepository::new(
+        Arc::new(pool.clone()),
+        test_settings(),
+    ));
+    let alice = user("app-a", "alice");
+    // 三个独立补丁既走版本检查也走无版本的 upsert。
+    for (switches, base, version, expected) in [
+        ((Some(false), None, None), 0, 1, (false, true, true)),
+        ((None, Some(false), None), 0, 2, (false, false, true)),
+        ((None, None, Some(false)), 2, 3, (false, false, false)),
+    ] {
+        let mut updates =
+            crate::domain::aggregate::notification_settings::NotificationSwitchesPatch::default();
+        (updates.foreground_alerts, updates.sound, updates.vibration) = switches;
+        let change =
+            UserNotificationSettingsPatch::from_request(None, false, None, None, updates, base)
+                .unwrap();
+        let result = repo
+            .update_user_notification_settings(&alice, "alice", &change)
+            .await
+            .unwrap();
+        assert_eq!(
+            (result.foreground_alerts, result.sound, result.vibration),
+            expected
+        );
+        assert_eq!(result.settings_version, version);
+        assert_eq!(result.preview, NotificationPreview::Unspecified);
+        assert_eq!(
+            repo.get_user_notification_settings(&alice, "alice")
+                .await
+                .unwrap(),
+            Some(result)
+        );
+    }
+
+    drop_schema(admin, pool, &schema).await;
 }
 
 #[tokio::test]
@@ -278,6 +329,7 @@ async fn user_notification_settings_are_versioned_partial_writes() {
             preview: NotificationPreview::Unspecified,
             multi_device: MultiDeviceAlertPolicy::Unspecified,
             settings_version: 1,
+            ..Default::default()
         }
     );
 
@@ -315,6 +367,7 @@ async fn user_notification_settings_are_versioned_partial_writes() {
             preview: NotificationPreview::SenderOnly,
             multi_device: MultiDeviceAlertPolicy::Immediate,
             settings_version: 3,
+            ..Default::default()
         }
     );
 

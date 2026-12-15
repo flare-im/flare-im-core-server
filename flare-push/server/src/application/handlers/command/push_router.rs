@@ -21,7 +21,7 @@ use crate::domain::aggregate::{
 };
 use crate::domain::ports::{
     BoundDevices, DeviceBindingRepository, MessageLookupRepository, NotifyPolicyRepository,
-    NotifyPreference, RecentConversationRepository,
+    NotifyPreference, RecentConversationRepository, UserNotifySettingsRepository,
 };
 use crate::domain::ports::{
     ConversationOnlineIndexReader, OnlineStatusReader, PushPayloadCodec, PushTaskPublisher,
@@ -34,6 +34,7 @@ use coalescer::*;
 mod task_shape;
 use task_shape::*;
 mod events;
+mod publication;
 
 #[derive(Clone)]
 pub struct PushRouterHandler {
@@ -56,6 +57,7 @@ pub struct PushRouterHandler {
     /// 防打扰闸门。接线后每台候选设备按提示规则决定响铃、静默更新、合并、推迟还是只更新角标，
     /// 并处理已读、撤回的修正；未接线时每条消息直接给每台设备发一条任务。
     notify_gate: Option<Arc<NotifyGate>>,
+    settings: Option<Arc<dyn UserNotifySettingsRepository>>,
     /// 群会话的波次，与闸门一起接线。未接线时群里每条消息都当场枚举接收者。
     notify_waves: Option<Arc<NotifyWaves>>,
     /// 群会话的接收者（成员与偏好，或大群的订阅者），按会话在进程内缓存 15 秒：一个波次只查一次。
@@ -183,6 +185,7 @@ impl PushRouterHandler {
             recent_conversations: None,
             metrics: None,
             notify_gate: None,
+            settings: None,
             notify_waves: None,
             audience_cache: waves::audience_cache(),
             offline_fanout_member_cap: DEFAULT_OFFLINE_FANOUT_MEMBER_CAP,
@@ -569,80 +572,6 @@ impl PushRouterHandler {
             }
         }
         Ok((offline_tasks, gated))
-    }
-
-    /// 并发发出一批任务：在线任务进在线主题，离线任务进各自优先级通道的主题。任何一条失败整批报错
-    /// （已经发出的那些靠幂等键在重投时去重）。
-    async fn publish_pending_tasks(
-        &self,
-        ctx: &flare_im_server_runtime::context::Ctx,
-        tasks: Vec<PendingPushTask>,
-    ) -> Result<()> {
-        let publisher = self.publisher.clone();
-        let metrics = self.metrics.clone();
-        let results = stream::iter(tasks)
-            .map(|task| {
-                let publisher = publisher.clone();
-                let metrics = metrics.clone();
-                let traced = task
-                    .trace
-                    .clone()
-                    .map(|trace| (trace, task.user_id.clone(), task.disposition, task.lane));
-                async move {
-                    if task.online {
-                        publisher
-                            .publish_online_task(ctx, Some(task.user_id.as_str()), task.task)
-                            .await
-                            .map(|()| None)
-                            .map_err(|e| {
-                                map_infra_error(
-                                    e,
-                                    ErrorCode::ServiceUnavailable,
-                                    "Failed to publish online push task",
-                                )
-                            })
-                    } else {
-                        publisher
-                            .publish_offline_task(
-                                ctx,
-                                task.lane,
-                                Some(task.user_id.as_str()),
-                                task.task,
-                            )
-                            .await
-                            .map_err(|e| {
-                                map_infra_error(
-                                    e,
-                                    ErrorCode::ServiceUnavailable,
-                                    "Failed to publish offline push task",
-                                )
-                            })?;
-                        if let Some(metrics) = &metrics {
-                            metrics.record_offline_task(disposition_label(task.disposition));
-                            metrics.record_offline_lane(task.lane.label());
-                        }
-                        // 决策链在收齐之后再记：并发的发布块里不借用 `self`，Future 才能跨线程。
-                        Ok(traced)
-                    }
-                }
-            })
-            .buffer_unordered(PUSH_TASK_PUBLISH_CONCURRENCY)
-            .collect::<Vec<_>>()
-            .await;
-
-        let mut failure = None;
-        for result in results {
-            match result {
-                Ok(Some((trace, user_id, disposition, lane))) => {
-                    self.trace_task(&user_id, &trace, disposition, lane);
-                }
-                Ok(None) => {}
-                Err(error) => {
-                    failure.get_or_insert(error);
-                }
-            }
-        }
-        failure.map_or(Ok(()), Err)
     }
 
     // A broker header is not authenticated, but a missing or noncanonical app

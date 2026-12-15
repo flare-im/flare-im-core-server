@@ -67,6 +67,9 @@ fn notification_settings_pass_through_as_opaque_payloads() {
         clear_quiet_hours: false,
         preview: Some(NotificationPreview::Hidden as i32),
         multi_device: None,
+        foreground_alerts: Some(true),
+        sound: None,
+        vibration: Some(false),
         base_settings_version: 4,
     };
     let request =
@@ -82,6 +85,9 @@ fn notification_settings_pass_through_as_opaque_payloads() {
 
     let settings = UserNotificationSettings {
         quiet_hours: Some(quiet),
+        foreground_alerts: Some(true),
+        sound: Some(true),
+        vibration: Some(false),
         settings_version: 5,
         ..Default::default()
     };

@@ -25,6 +25,13 @@ pub(super) struct PendingPushTask {
     pub(super) trace: Option<trace::TaskTrace>,
 }
 
+impl PendingPushTask {
+    pub(super) fn set_switches(&mut self, prefs: flare_im_notify_rules::UserPrefs) {
+        self.task.sound = Some(prefs.sound);
+        self.task.vibration = Some(prefs.vibration);
+    }
+}
+
 /// 一条离线任务走哪条优先级通道：不属于会话的推送走单聊通道，其余按会话类型与这个接收者的提示等级。
 pub(super) fn route_lane(
     conversation_id: &str,
@@ -334,6 +341,8 @@ pub(super) fn offline_task_shaped(
         badge: shape.badge,
         conversation_seq: spec.conversation_seq,
         preview: shape.preview,
+        sound: None,
+        vibration: None,
         digest_conversations: 0,
     }
 }

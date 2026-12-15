@@ -84,6 +84,9 @@ pub struct PushTask {
     /// 稳定的幂等键，同时作为 broker 的消息标识。
     pub idempotency_key: String,
     pub preview: NotificationPreview,
+    /// 该用户允许的提醒效果。无用户偏好的任务不填，静默处置始终优先。
+    pub sound: Option<bool>,
+    pub vibration: Option<bool>,
     /// 摘要通知代表的会话数（处置为 `Digest` 时）。
     pub digest_conversations: u32,
 }

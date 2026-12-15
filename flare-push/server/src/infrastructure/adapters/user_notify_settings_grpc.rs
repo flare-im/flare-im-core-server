@@ -147,6 +147,8 @@ pub fn user_prefs(settings: &UserNotificationSettings) -> UserPrefs {
         quiet_hours,
         preview,
         multi_device,
+        sound: settings.sound.unwrap_or(true),
+        vibration: settings.vibration.unwrap_or(true),
     }
 }
 
@@ -323,6 +325,9 @@ mod tests {
             preview: NotificationPreview::SenderOnly.wire(),
             multi_device: MultiDeviceAlertPolicy::BadgeOnly as i32,
             settings_version: 3,
+            foreground_alerts: Some(false),
+            sound: Some(false),
+            vibration: Some(true),
         };
         let prefs = user_prefs(&settings);
         let quiet = prefs.quiet_hours.expect("quiet hours");
@@ -331,6 +336,7 @@ mod tests {
         assert!(quiet.allow_mentions);
         assert_eq!(prefs.preview, PreviewMode::SenderOnly);
         assert_eq!(prefs.multi_device, MultiDevicePolicy::BadgeOnly);
+        assert!(!prefs.sound && prefs.vibration);
 
         let unknown = UserNotificationSettings {
             preview: 99,
@@ -340,5 +346,6 @@ mod tests {
         let prefs = user_prefs(&unknown);
         assert_eq!(prefs.preview, PreviewMode::Hidden, "认不出的预览宁可少露");
         assert_eq!(prefs.multi_device, MultiDevicePolicy::Delay);
+        assert!(prefs.sound && prefs.vibration);
     }
 }

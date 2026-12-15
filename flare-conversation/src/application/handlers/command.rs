@@ -290,6 +290,7 @@ where
             command.clear_quiet_hours,
             command.preview,
             command.multi_device,
+            command.switches,
             command.base_settings_version,
         )?;
         debug!(

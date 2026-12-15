@@ -12,6 +12,7 @@ use crate::application::commands::UpdateUserNotificationSettingsCommand;
 use crate::application::queries::{
     BatchGetUserNotificationSettingsQuery, ListNotificationSubscribersQuery,
 };
+use crate::domain::aggregate::notification_settings::NotificationSwitchesPatch;
 use crate::domain::{NotificationSubscriberPage, QuietHours, UserNotificationSettings};
 
 impl From<UserNotificationSettings> for ProtoUserNotificationSettings {
@@ -25,6 +26,9 @@ impl From<UserNotificationSettings> for ProtoUserNotificationSettings {
             }),
             preview: settings.preview.wire(),
             multi_device: settings.multi_device.wire(),
+            foreground_alerts: Some(settings.foreground_alerts),
+            sound: Some(settings.sound),
+            vibration: Some(settings.vibration),
             settings_version: settings.settings_version,
         }
     }
@@ -49,6 +53,11 @@ impl From<UpdateUserNotificationSettingsRequest> for UpdateUserNotificationSetti
             clear_quiet_hours: req.clear_quiet_hours,
             preview: req.preview,
             multi_device: req.multi_device,
+            switches: NotificationSwitchesPatch {
+                foreground_alerts: req.foreground_alerts,
+                sound: req.sound,
+                vibration: req.vibration,
+            },
             base_settings_version: req.base_settings_version,
         }
     }
@@ -99,6 +108,9 @@ mod tests {
             preview: NotificationPreview::SenderOnly,
             multi_device: MultiDeviceAlertPolicy::BadgeOnly,
             settings_version: 9,
+            foreground_alerts: false,
+            sound: true,
+            vibration: false,
         });
         let quiet = wire.quiet_hours.expect("quiet hours");
         assert_eq!(quiet.start_minute, 1320);
@@ -114,12 +126,32 @@ mod tests {
             flare_im_core_protocol::common::MultiDeviceAlertPolicy::BadgeOnly as i32
         );
         assert_eq!(wire.settings_version, 9);
+        assert_eq!(wire.foreground_alerts, Some(false));
+        assert_eq!(wire.sound, Some(true));
+        assert_eq!(wire.vibration, Some(false));
 
         let defaults = ProtoUserNotificationSettings::from(UserNotificationSettings::default());
         assert!(defaults.quiet_hours.is_none());
         assert_eq!(defaults.preview, 0);
         assert_eq!(defaults.multi_device, 0);
         assert_eq!(defaults.settings_version, 0);
+        assert_eq!(defaults.foreground_alerts, Some(true));
+        assert_eq!(defaults.sound, Some(true));
+        assert_eq!(defaults.vibration, Some(true));
+    }
+
+    #[test]
+    fn switch_patch_keeps_omissions_and_explicit_false_distinct() {
+        let command =
+            UpdateUserNotificationSettingsCommand::from(UpdateUserNotificationSettingsRequest {
+                foreground_alerts: None,
+                sound: Some(false),
+                vibration: Some(true),
+                ..Default::default()
+            });
+        assert_eq!(command.switches.foreground_alerts, None);
+        assert_eq!(command.switches.sound, Some(false));
+        assert_eq!(command.switches.vibration, Some(true));
     }
 
     #[test]

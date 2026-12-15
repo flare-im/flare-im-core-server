@@ -39,12 +39,10 @@ pub struct ApplicationContext {
 }
 
 /// 防打扰闸门与群会话的波次：状态在同一个推送 Redis，不可用时退到同一个进程内存储（两者的到期
-/// 条目都由闸门的到期循环领取）；设备信号读 Online 写在会话 Redis 里的标记；用户级设置经会话
-/// 服务读，进程内缓存 60 秒。
+/// 条目都由闸门的到期循环领取）；设备信号读 Online 写在会话 Redis 里的标记。
 async fn build_notify_gate(
     config: &PushServerConfig,
     metrics: Arc<PushServerMetrics>,
-    channels: &Arc<flare_im_core_service_kit::discovery::GrpcChannelResolver>,
 ) -> Result<Option<(Arc<NotifyGate>, Arc<NotifyWaves>)>> {
     let settings = &config.notify;
     if !settings.enabled {
@@ -62,11 +60,7 @@ async fn build_notify_gate(
     );
     let fallback = Arc::new(MemoryGateStore::fallback());
     let policy = Arc::new(settings.policy());
-    let user_settings = CachedUserNotifySettings::new(Arc::new(
-        ConversationUserNotifySettings::new(Arc::clone(channels)),
-    ));
     let mut gate = NotifyGate::new(store.clone(), fallback.clone(), policy.clone())
-        .with_settings(Arc::new(user_settings))
         .with_metrics(metrics.clone());
     // 设备信号只是提示：会话 Redis 连不上时闸门照常工作，只是不知道设备回过前台、角标没有基线。
     match RedisDeviceSignals::connect(&config.redis_url).await {
@@ -156,7 +150,10 @@ pub async fn initialize(
     );
     let device_bindings = build_device_bindings(&config).await?;
     let metrics = Arc::new(PushServerMetrics::new());
-    let notify = build_notify_gate(&config, metrics.clone(), &channels).await?;
+    let notify = build_notify_gate(&config, metrics.clone()).await?;
+    let user_settings = CachedUserNotifySettings::new(Arc::new(
+        ConversationUserNotifySettings::new(Arc::clone(&channels)),
+    ));
     let mut route_handler = PushRouterHandler::new(
         online_status.clone(),
         online_status,
@@ -166,6 +163,7 @@ pub async fn initialize(
     )
     // 同一个实现同时提供通知偏好、成员与订阅者的枚举：读的是同一份参与者数据。
     .with_notify_policy(policy)
+    .with_settings(Arc::new(user_settings))
     .with_message_lookup(Arc::new(StorageMessageLookup::new(Arc::clone(&channels))))
     // 网关失联的交接不带未确认条目，补提示范围向会话服务问。
     .with_recent_conversations(Arc::new(ConversationRecentUnread::new(Arc::clone(

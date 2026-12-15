@@ -131,14 +131,11 @@ struct Rig {
 
 fn rig(desktop: bool, prefs: UserPrefs, app: AppNotifyPolicy) -> Rig {
     let publisher = Arc::new(MockPushTaskPublisher::default());
-    let gate = Arc::new(
-        NotifyGate::new(
-            Arc::new(MemoryGateStore::primary()),
-            Arc::new(MemoryGateStore::fallback()),
-            Arc::new(NotifyPolicy::new(HashMap::from([(APP.to_string(), app)]))),
-        )
-        .with_settings(Arc::new(Settings(prefs))),
-    );
+    let gate = Arc::new(NotifyGate::new(
+        Arc::new(MemoryGateStore::primary()),
+        Arc::new(MemoryGateStore::fallback()),
+        Arc::new(NotifyPolicy::new(HashMap::from([(APP.to_string(), app)]))),
+    ));
     let router = PushRouterHandler::new(
         Arc::new(Reach { desktop }),
         Arc::new(MockConversationOnlineIndexReader {
@@ -149,6 +146,7 @@ fn rig(desktop: bool, prefs: UserPrefs, app: AppNotifyPolicy) -> Rig {
         publisher.clone(),
         Arc::new(GatewayPushPayloadCodec),
     )
+    .with_settings(Arc::new(Settings(prefs)))
     .with_notify_gate(gate.clone());
     Rig {
         router,
@@ -239,6 +237,29 @@ fn disposition(task: &PushTask) -> PushDisposition {
     task.disposition
 }
 
+#[tokio::test]
+async fn sound_and_vibration_reach_the_device_task_independently() {
+    for (sound, vibration) in [(true, false), (false, true), (false, false)] {
+        let prefs = UserPrefs {
+            sound,
+            vibration,
+            ..Default::default()
+        };
+        for gated in [false, true] {
+            let mut rig = rig(false, prefs, AppNotifyPolicy::default());
+            if !gated {
+                rig.router.notify_gate = None;
+            }
+            rig.send("m-1", 1).await;
+            let tasks = rig.tasks();
+            assert_eq!(tasks.len(), 1);
+            assert_eq!(disposition(&tasks[0]), PushDisposition::Loud);
+            assert_eq!(tasks[0].sound, Some(sound));
+            assert_eq!(tasks[0].vibration, Some(vibration));
+        }
+    }
+}
+
 /// 同一个群接连两条：第一条响铃，第二条被合并，间隔结束补一次静默的尾部刷新，条数是 2。
 /// iOS 设备的任务带角标绝对值。
 #[tokio::test]
@@ -311,7 +332,11 @@ async fn a_read_on_the_desktop_cancels_the_delayed_phone_alert() {
 /// 推迟期间没人读：到期后照常进闸门，响铃。
 #[tokio::test]
 async fn an_unread_delayed_alert_rings_when_due() {
-    let rig = rig(true, UserPrefs::default(), AppNotifyPolicy::default());
+    let prefs = UserPrefs {
+        vibration: false,
+        ..Default::default()
+    };
+    let rig = rig(true, prefs, AppNotifyPolicy::default());
     rig.send("m-1", 1).await;
     rig.send("m-2", 2).await;
     assert!(rig.tasks().is_empty());
@@ -325,6 +350,8 @@ async fn an_unread_delayed_alert_rings_when_due() {
     assert_eq!(loud.len(), 1);
     assert_eq!(loud[0].count, 2, "推迟期间来的两条一起算");
     assert_eq!(loud[0].message_id, "m-2");
+    assert_eq!(loud[0].sound, Some(true));
+    assert_eq!(loud[0].vibration, Some(false));
 }
 
 /// 多端「只更新角标」：别的设备在看时，iOS 手机只收到角标。
