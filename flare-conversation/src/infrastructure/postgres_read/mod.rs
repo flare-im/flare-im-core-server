@@ -24,6 +24,7 @@ mod member_queries;
 /// 用户级通知设置与会话通知订阅者的读取（`NotificationSettingsReadRepository`）。
 mod notification_settings;
 mod participants;
+mod receipts;
 mod search;
 #[cfg(test)]
 mod tests;
@@ -619,16 +620,26 @@ impl ConversationReadRepository for PostgresConversationRepository {
         // idx_messages_app_server_id 上的 ANY 查找：O(ids)。
         let rows = sqlx::query(
             r#"
-            SELECT server_id, seq, sender_id, status
-            FROM messages
-            WHERE app_id = $1
-              AND server_id = ANY($2)
-              AND conversation_id = $3
+            SELECT m.server_id, m.seq, m.sender_id, m.status
+            FROM messages m
+            JOIN conversations c USING (app_id, conversation_id)
+            JOIN conversation_participants viewer USING (app_id, conversation_id)
+            WHERE m.app_id = $1 AND m.server_id = ANY($2) AND m.conversation_id = $3
+              AND viewer.user_id = $4 AND viewer.quit_at IS NULL
+              AND m.seq > GREATEST(viewer.visible_from_seq, viewer.history_cleared_through_seq,
+                                   c.history_cleared_through_seq)
+              AND NOT EXISTS (
+                  SELECT 1 FROM message_visibility v
+                  WHERE v.app_id = m.app_id AND v.message_id = m.server_id
+                    AND (v.scope = 2 OR (v.scope = 1 AND v.user_id = $4))
+                    AND v.visibility_status IN (1, 2)
+              )
             "#,
         )
         .bind(app_id)
         .bind(server_msg_ids)
         .bind(conversation_id)
+        .bind(require_user_id(ctx)?)
         .fetch_all(&*self.pool)
         .await
         .map_err(|e| map_infra_error(e, ErrorCode::DatabaseError, "find receipt messages"))?;
@@ -641,6 +652,27 @@ impl ConversationReadRepository for PostgresConversationRepository {
                 status: row.get("status"),
             })
             .collect())
+    }
+
+    async fn reader_page(
+        &self,
+        ctx: &flare_im_server_runtime::context::Context,
+        conversation_id: &str,
+        message: &crate::domain::ReceiptMessage,
+        state: crate::domain::ReaderState,
+        cursor: &str,
+        limit: usize,
+    ) -> Result<crate::domain::MessageReaderPage> {
+        receipts::read_page(
+            &self.pool,
+            ctx,
+            conversation_id,
+            message,
+            state,
+            cursor,
+            limit,
+        )
+        .await
     }
 
     async fn search_conversations(

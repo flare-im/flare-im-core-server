@@ -55,6 +55,33 @@ impl MediaGrpcHandler {
 
 #[tonic::async_trait]
 impl MediaService for MediaGrpcHandler {
+    async fn resolve_user_image(
+        &self,
+        request: Request<flare_im_core_protocol_grpc::media::ResolveUserImageRequest>,
+    ) -> Result<Response<GetFileUrlResponse>, Status> {
+        let ctx = verified_ctx(&request)?;
+        let req = request.into_inner();
+        if [req.user_id.as_str(), req.file_id.as_str()]
+            .iter()
+            .any(|id| id.trim().is_empty() || id.len() > 128)
+        {
+            return Err(Status::invalid_argument("invalid image identity"));
+        }
+        let access = self
+            .query_handler
+            .handle_resolve_user_image(&ctx, &req.user_id, &req.file_id, req.validate_only)
+            .await
+            .into_grpc()?;
+        Ok(Response::new(GetFileUrlResponse {
+            expires_at: access
+                .as_ref()
+                .map(|url| to_proto_timestamp(url.expires_at)),
+            url: access.map(|url| url.url).unwrap_or_default(),
+            success: true,
+            ..Default::default()
+        }))
+    }
+
     async fn validate_application_media(
         &self,
         request: Request<flare_im_core_protocol_grpc::media::ValidateApplicationMediaRequest>,

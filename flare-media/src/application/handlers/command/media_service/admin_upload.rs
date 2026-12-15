@@ -100,7 +100,7 @@ impl MediaService {
         .await
     }
 
-    fn require_application_validator(&self, ctx: &Context) -> Result<()> {
+    fn require_media_service(ctx: &Context, allowed: &[String]) -> Result<()> {
         let app = require_app(ctx)?;
         let valid = ctx
             .get_data::<VerifiedContext>()
@@ -108,16 +108,12 @@ impl MediaService {
             .is_some_and(|claims| {
                 claims.actor_type == SignedActorType::Service
                     && claims.app_id == app
-                    && self
-                        .config
-                        .application_media_validators
-                        .iter()
-                        .any(|actor| actor == &claims.actor_id)
+                    && allowed.iter().any(|actor| actor == &claims.actor_id)
             });
         if !valid {
             return Err(flare_im_server_runtime::flare_err!(
                 ErrorCode::PermissionDenied,
-                "application media validator denied"
+                "media resolver denied"
             ));
         }
         Ok(())
@@ -129,7 +125,7 @@ impl MediaService {
         file_id: &str,
         purpose: MediaPurpose,
     ) -> Result<MediaFileMetadata> {
-        self.require_application_validator(ctx)?;
+        Self::require_media_service(ctx, &self.config.application_media_validators)?;
         if !purpose.is_application_image() {
             return Err(flare_im_server_runtime::flare_err!(
                 ErrorCode::InvalidParameter,
@@ -171,12 +167,44 @@ impl MediaService {
         .await
     }
 
+    pub async fn resolve_user_image(
+        &self,
+        ctx: &Context,
+        user: &str,
+        file_id: &str,
+        validate_only: bool,
+    ) -> Result<Option<PresignedUrl>> {
+        Self::require_media_service(ctx, &self.config.user_image_resolvers)?;
+        let metadata = self.load_scoped_metadata(ctx, file_id).await?;
+        if metadata.owner_kind != MediaOwnerKind::User
+            || metadata.owner_id.as_deref() != Some(user)
+            || metadata.purpose != MediaPurpose::Image
+            || metadata.status != MediaAssetStatus::Active
+            || !matches!(metadata.access_type, FileAccessType::Private)
+            || metadata
+                .storage_path()
+                .is_none_or(|path| path.starts_with("avatars/") || path.starts_with("staging/"))
+        {
+            return Err(flare_im_server_runtime::flare_err!(
+                ErrorCode::MessageNotFound,
+                "image not found"
+            ));
+        }
+        if validate_only {
+            return Ok(None);
+        }
+        self.presign_authorized_metadata(ctx, &metadata, 60)
+            .await
+            .map(Some)
+    }
+
     pub(super) async fn seal_admin_image_object(
         &self,
         session: &UploadSession,
         object_key: &str,
     ) -> Result<String> {
-        if session.actor_kind != UploadActorKind::Staff && session.purpose != MediaPurpose::Avatar {
+        if session.actor_kind != UploadActorKind::Staff && session.purpose == MediaPurpose::General
+        {
             return Ok(object_key.to_owned());
         }
         let policy = &self.config.admin_image_upload;

@@ -289,22 +289,15 @@ where
             )
             .build_error());
         };
-        let mut page = self
-            .message_readers(
-                ctx,
-                conversation_id,
-                server_msg_id,
-                query.state,
-                query.cursor.trim(),
-                limit,
-            )
-            .await?;
-        if !self.can_disclose_roster(ctx, conversation_id).await? {
-            page.user_ids.clear();
-            page.next_cursor.clear();
-            page.has_more = false;
-        }
-        Ok(page)
+        self.message_readers(
+            ctx,
+            conversation_id,
+            server_msg_id,
+            query.state,
+            query.cursor.trim(),
+            limit,
+        )
+        .await
     }
 
     /// 处理搜索会话查询

@@ -551,6 +551,9 @@ async fn application_validator_is_explicit_narrow_and_app_bound() {
     );
 }
 
+#[path = "user_image_tests.rs"]
+mod user_image_tests;
+
 #[tokio::test]
 async fn user_avatar_publication_seals_validated_bytes_and_returns_a_stable_url() {
     let objects = Arc::new(Objects::default());

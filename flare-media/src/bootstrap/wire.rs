@@ -207,6 +207,7 @@ async fn build_media_service(
     domain_config.admin_image_upload = config.admin_image_upload.clone();
     domain_config.application_media_validators =
         config.service.application_media_validators.clone();
+    domain_config.user_image_resolvers = config.service.user_image_resolvers.clone();
 
     Ok((
         Arc::new(

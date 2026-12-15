@@ -10,7 +10,7 @@ use flare_im_transport::conversation::is_group_chat_conversation;
 
 use super::ConversationQueryHandler;
 use crate::domain::aggregate::canonical_group_route;
-use crate::domain::ports::{MessageProvider, PresenceRepository};
+use crate::domain::ports::{MessageProvider, PresenceRepository, RosterDisclosure};
 use crate::domain::read_repo::{
     ConversationReadRepository, ConversationRosterOwnerRepository,
     NotificationSettingsReadRepository,
@@ -42,16 +42,17 @@ where
         self.roster_policy.as_ref().is_some_and(|p| p.configured())
     }
 
-    async fn full_roster_channels(
+    async fn allowed_channels(
         &self,
         ctx: &Context,
         channels: &[(String, bool)],
+        disclosure: RosterDisclosure,
     ) -> HashSet<String> {
         if channels.is_empty() {
             return HashSet::new();
         }
         let checked = match &self.roster_policy {
-            Some(policy) => policy.full_roster_channels(ctx, channels).await,
+            Some(policy) => policy.allowed_channels(ctx, channels, disclosure).await,
             None => Err(flare_im_server_runtime::error::ErrorBuilder::new(
                 flare_im_server_runtime::error::ErrorCode::ServiceUnavailable,
                 "conversation roster policy unavailable",
@@ -67,8 +68,18 @@ where
         ctx: &Context,
         conversation_id: &str,
     ) -> Result<bool> {
+        self.can_disclose(ctx, conversation_id, RosterDisclosure::Full)
+            .await
+    }
+
+    pub(super) async fn can_disclose(
+        &self,
+        ctx: &Context,
+        conversation_id: &str,
+        disclosure: RosterDisclosure,
+    ) -> Result<bool> {
         if trusted_internal_reader(ctx) || !is_group_chat_conversation(conversation_id) {
-            return Ok(true);
+            return Ok(disclosure != RosterDisclosure::OtherUnread);
         }
         let Some((channel_id, explicitly_external)) = self
             .conversation_repo
@@ -80,13 +91,17 @@ where
             )
             .await?
         else {
-            return Ok(true);
+            return Ok(disclosure != RosterDisclosure::OtherUnread);
         };
         if !canonical_group_route(conversation_id, &channel_id) {
             return Ok(false);
         }
         let allowed = self
-            .full_roster_channels(ctx, &[(channel_id.clone(), explicitly_external)])
+            .allowed_channels(
+                ctx,
+                &[(channel_id.clone(), explicitly_external)],
+                disclosure,
+            )
             .await;
         Ok(allowed.contains(&channel_id))
     }
@@ -129,7 +144,9 @@ where
             .collect();
         channels.sort_unstable();
         channels.dedup();
-        let allowed = self.full_roster_channels(ctx, &channels).await;
+        let allowed = self
+            .allowed_channels(ctx, &channels, RosterDisclosure::Full)
+            .await;
         for row in rows.iter_mut() {
             if !guarded(row) {
                 continue;

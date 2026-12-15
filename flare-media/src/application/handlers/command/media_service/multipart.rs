@@ -20,8 +20,8 @@ impl MediaService {
             init.namespace.as_deref(),
             init.business_tag.as_deref(),
         )?;
-        if purpose == MediaPurpose::Avatar {
-            self.public_avatar_policy(&init.mime_type, init.file_size.unwrap_or(0))?;
+        if purpose != MediaPurpose::General {
+            self.user_image_policy(&init.mime_type, init.file_size.unwrap_or(0), purpose)?;
         }
         init.metadata
             .insert("app_id".to_string(), app_id.to_string());

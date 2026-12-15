@@ -91,13 +91,25 @@ pub trait ConversationReadRepository: Send + Sync {
     ) -> Result<Vec<crate::domain::MemberReadPosition>>;
 
     /// 会话里 `server_msg_ids` 中存在的消息的 seq、发送者与状态（按服务端 ID 的索引查找，
-    /// O(ids)）；不属于该会话的 ID 不出现。不做调用者鉴权。
+    /// O(ids)）；只返回当前用户历史范围内、未隐藏的消息。
     async fn find_receipt_messages(
         &self,
         ctx: &flare_im_server_runtime::context::Context,
         conversation_id: &str,
         server_msg_ids: &[String],
     ) -> Result<Vec<crate::domain::ReceiptMessage>>;
+
+    /// One statement for counts and a bounded keyset page. A zero limit requests
+    /// counts only, without any identities or cursors.
+    async fn reader_page(
+        &self,
+        ctx: &flare_im_server_runtime::context::Context,
+        conversation_id: &str,
+        message: &crate::domain::ReceiptMessage,
+        state: crate::domain::ReaderState,
+        cursor: &str,
+        limit: usize,
+    ) -> Result<crate::domain::MessageReaderPage>;
 
     async fn search_conversations(
         &self,

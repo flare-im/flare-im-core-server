@@ -2,6 +2,102 @@
 
 use super::*;
 
+struct ReceiptGrant(std::sync::atomic::AtomicBool);
+
+#[async_trait::async_trait]
+impl crate::domain::ports::RosterPolicy for ReceiptGrant {
+    fn configured(&self) -> bool {
+        true
+    }
+
+    async fn allowed_channels(
+        &self,
+        _: &Context,
+        channels: &[(String, bool)],
+        disclosure: crate::domain::ports::RosterDisclosure,
+    ) -> FlareResult<std::collections::HashSet<String>> {
+        let allowed = disclosure == crate::domain::ports::RosterDisclosure::Full
+            || self.0.load(std::sync::atomic::Ordering::SeqCst);
+        Ok(channels
+            .iter()
+            .filter(|_| allowed)
+            .map(|(id, _)| id.clone())
+            .collect())
+    }
+}
+
+#[tokio::test]
+#[ignore = "requires FLARE_CORE_CONVERSATION_TEST_DATABASE_URL pointing at a disposable PostgreSQL"]
+async fn unread_grant_respects_history_sender_and_revocation_between_pages() {
+    use crate::domain::ReaderState::{Read, Unread};
+    use std::sync::atomic::{AtomicBool, Ordering};
+    let url = std::env::var(ENV_DATABASE_URL).expect("disposable PostgreSQL required");
+    let (admin, pool, schema) = isolated_schema(&url).await;
+    let cid = generate_group_conversation_id("receipts-window");
+    conversation(&pool, &cid, 2).await;
+    sqlx::query(
+        "UPDATE conversations SET channel_id = 'receipts-window', business_type = 'external'",
+    )
+    .execute(&pool)
+    .await
+    .unwrap();
+    member(&pool, &cid, "author", 0, false, false).await;
+    member(&pool, &cid, "viewer", 3, false, false).await;
+    many_members(&pool, &cid, "member", 501).await;
+    message(&pool, &cid, "old", 3, "author", SENT).await;
+    message(&pool, &cid, "visible", 4, "author", SENT).await;
+    message(&pool, &cid, "gone", 5, "author", RECALLED).await;
+    let repo = Arc::new(PostgresConversationRepository::new(
+        Arc::new(pool.clone()),
+        test_settings(),
+    ));
+    let grant = Arc::new(ReceiptGrant(AtomicBool::new(true)));
+    let handler = ConversationQueryHandler::<
+        _,
+        _,
+        crate::infrastructure::adapters::storage_reader_grpc::StorageReaderClient,
+    >::new(
+        repo,
+        Arc::new(EmptyPresence),
+        None,
+        ConversationDomainConfig::default(),
+    )
+    .with_roster_policy(grant.clone(), vec!["external".into()]);
+    let ctx = user("viewer");
+    for (id, side) in [
+        ("old", Unread),
+        ("gone", Unread),
+        ("missing", Unread),
+        ("visible", Read),
+    ] {
+        let error = handler
+            .message_readers(&ctx, &cid, id, side, "", 50)
+            .await
+            .unwrap_err();
+        assert_eq!(
+            error.code(),
+            Some(flare_im_server_runtime::error::ErrorCode::MessageNotFound)
+        );
+    }
+    let page = handler
+        .message_readers(&ctx, &cid, "visible", Unread, "", 200)
+        .await
+        .unwrap();
+    assert_eq!(page.counts.unwrap().unread_count, 502);
+    assert_eq!(page.user_ids.len(), 200);
+    assert!(!page.user_ids.iter().any(|id| id == "author"));
+    assert!(page.has_more);
+    grant.0.store(false, Ordering::SeqCst);
+    assert!(
+        handler
+            .message_readers(&ctx, &cid, "visible", Unread, &page.next_cursor, 200)
+            .await
+            .is_err()
+    );
+    drop(handler);
+    drop_schema(admin, pool, &schema).await;
+}
+
 #[tokio::test]
 #[ignore = "requires FLARE_CORE_CONVERSATION_TEST_DATABASE_URL pointing at a disposable PostgreSQL"]
 pub(super) async fn senders_see_who_read_their_group_messages_by_read_watermark() {

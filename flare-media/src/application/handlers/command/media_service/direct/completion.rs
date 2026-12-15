@@ -50,6 +50,19 @@ impl MediaService {
             ));
         }
         if session.actor_kind == UploadActorKind::User
+            && session.purpose == MediaPurpose::Image
+            && (metadata.owner_kind != MediaOwnerKind::User
+                || metadata.owner_id.as_deref() != Some(session.actor_id.as_str())
+                || metadata.purpose != MediaPurpose::Image
+                || !matches!(metadata.access_type, FileAccessType::Private)
+                || metadata.storage_path() != Some(Self::admin_image_final_key(session)?))
+        {
+            return Err(flare_im_server_runtime::flare_err!(
+                ErrorCode::PermissionDenied,
+                "registered image differs"
+            ));
+        }
+        if session.actor_kind == UploadActorKind::User
             && session.purpose == MediaPurpose::Avatar
             && (metadata.owner_kind != MediaOwnerKind::User
                 || metadata.owner_id.as_deref() != Some(session.actor_id.as_str())

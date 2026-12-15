@@ -28,9 +28,25 @@ pub fn trusted_internal_reader(ctx: &Context) -> bool {
 pub struct RosterVisibility {
     full_roster: HashSet<String>,
     unmanaged: HashSet<String>,
+    unread_roster: HashSet<String>,
+    sender_receipts: HashSet<String>,
 }
 
 impl RosterVisibility {
+    pub fn allows_sender_receipts(&self, channel_id: &str, explicitly_external: bool) -> bool {
+        if self.unmanaged.contains(channel_id) {
+            return !explicitly_external;
+        }
+        self.full_roster.contains(channel_id) || self.sender_receipts.contains(channel_id)
+    }
+
+    /// Neither an ordinary roster grant nor Core ownership is sufficient.
+    pub fn allows_unread_roster(&self, channel_id: &str) -> bool {
+        self.unread_roster.contains(channel_id)
+            && self.full_roster.contains(channel_id)
+            && !self.unmanaged.contains(channel_id)
+    }
+
     pub fn allows_full_roster(&self, channel_id: &str, explicitly_external: bool) -> bool {
         self.full_roster.contains(channel_id)
             || (!explicitly_external && self.unmanaged.contains(channel_id))
@@ -66,6 +82,18 @@ pub async fn check_channels(
             set_signed_context_token(&mut req, token)
                 .map_err(|_| Status::permission_denied("invalid roster viewer"))?;
             let response = client.check_roster_visibility(req).await?.into_inner();
+            visibility.sender_receipts.extend(
+                response
+                    .sender_receipt_channel_ids
+                    .into_iter()
+                    .filter(|id| ids.contains(id)),
+            );
+            visibility.unread_roster.extend(
+                response
+                    .unread_roster_channel_ids
+                    .into_iter()
+                    .filter(|id| ids.contains(id)),
+            );
             visibility.full_roster.extend(
                 response
                     .full_roster_channel_ids
@@ -91,10 +119,31 @@ mod tests {
     use super::RosterVisibility;
 
     #[test]
+    fn unread_roster_requires_an_explicit_matching_external_grant() {
+        let visibility = RosterVisibility {
+            full_roster: ["both".into(), "list".into(), "conflict".into()].into(),
+            unmanaged: ["native".into(), "conflict".into()].into(),
+            unread_roster: ["both".into(), "orphan".into(), "conflict".into()].into(),
+            sender_receipts: ["sender".into(), "conflict".into()].into(),
+        };
+        assert!(visibility.allows_unread_roster("both"));
+        for id in ["list", "orphan", "conflict", "native", "absent", "sender"] {
+            assert!(!visibility.allows_unread_roster(id));
+        }
+        assert!(visibility.allows_sender_receipts("sender", true));
+        assert!(!visibility.allows_full_roster("sender", true));
+        assert!(!visibility.allows_sender_receipts("absent", true));
+        assert!(!visibility.allows_sender_receipts("native", true));
+        assert!(visibility.allows_sender_receipts("native", false));
+        assert!(visibility.allows_sender_receipts("list", true));
+    }
+
+    #[test]
     fn explicit_unmanaged_does_not_override_external_ownership() {
         let visibility = RosterVisibility {
             full_roster: ["allowed".into()].into(),
             unmanaged: ["generic".into()].into(),
+            ..Default::default()
         };
         assert!(visibility.allows_full_roster("allowed", true));
         assert!(visibility.allows_full_roster("allowed", false));

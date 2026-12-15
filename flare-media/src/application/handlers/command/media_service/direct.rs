@@ -24,8 +24,8 @@ impl MediaService {
             Some(&metadata.namespace),
             Some(&metadata.business_tag),
         )?;
-        if purpose == MediaPurpose::Avatar {
-            self.public_avatar_policy(&metadata.mime_type, metadata.file_size)?;
+        if purpose != MediaPurpose::General {
+            self.user_image_policy(&metadata.mime_type, metadata.file_size, purpose)?;
         }
         self.initiate_direct_upload_as(
             ctx,
@@ -596,7 +596,7 @@ impl MediaService {
                 )
                 .await;
             if (session.actor_kind == UploadActorKind::Staff
-                || session.purpose == MediaPurpose::Avatar)
+                || session.purpose != MediaPurpose::General)
                 && persisted.is_ok()
                 && let Err(err) = object_repo.delete_object(&object_key).await
             {
@@ -774,45 +774,5 @@ pub(super) const DIRECT_COMPLETION_LEASE_SECONDS: i64 = 300;
 
 mod completion;
 
-fn direct_upload_object_key(
-    object_repo: &ObjectRepositoryRef,
-    metadata: &UploadFileSpec,
-    app_id: &str,
-    file_id: &str,
-    file_category: &str,
-    actor: UploadActorKind,
-    purpose: MediaPurpose,
-) -> String {
-    let key = object_repo.build_object_key_for(app_id, file_id, &metadata.file_name, file_category);
-    let key = if actor == UploadActorKind::User && purpose == MediaPurpose::Avatar {
-        format!("{}/{key}", crate::domain::PUBLIC_AVATAR_OBJECT_PREFIX)
-    } else {
-        key
-    };
-    if actor == UploadActorKind::Staff || purpose == MediaPurpose::Avatar {
-        format!("staging/{key}")
-    } else {
-        key
-    }
-}
-
-fn direct_upload_metadata(
-    metadata: &UploadFileSpec,
-    app_id: &str,
-    file_category: &str,
-) -> std::collections::HashMap<String, String> {
-    let mut pairs = metadata.metadata.clone();
-    pairs.insert("app_id".to_owned(), app_id.to_owned());
-    pairs
-        .entry(FILE_CATEGORY_METADATA_KEY.to_owned())
-        .or_insert_with(|| file_category.to_owned());
-    pairs
-}
-
-fn non_empty(value: &str) -> Option<String> {
-    if value.is_empty() {
-        None
-    } else {
-        Some(value.to_string())
-    }
-}
+mod object;
+use object::{direct_upload_metadata, direct_upload_object_key, non_empty};

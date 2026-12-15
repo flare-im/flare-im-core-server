@@ -152,11 +152,8 @@ where
         })
     }
 
-    /// One page of the members who have (`Read`) or have not (`Unread`) read the caller's message
-    /// `server_msg_id` in a group. Only the message's sender may ask. Another sender's message is
-    /// answered exactly as one that is not in the conversation, recalled or deleted: not found.
-    /// A refusal of its own would tell a member who joined later, and cannot see the history,
-    /// that an id names a message from before they joined.
+    /// The viewer and sender can differ only with a live, explicit unread grant.
+    /// Answer a refusal exactly as a hidden, recalled, deleted or absent message.
     pub async fn message_readers(
         &self,
         ctx: &Context,
@@ -165,8 +162,16 @@ where
         state: crate::domain::ReaderState,
         cursor: &str,
         limit: usize,
-    ) -> Result<crate::domain::MessageReaderPage> {
-        use crate::domain::MessageReaderPage;
+    ) -> Result<crate::domain::MessageReaderPage>
+    where
+        CR: crate::domain::read_repo::ConversationRosterOwnerRepository,
+    {
+        use crate::domain::{MessageReaderPage, ReaderState, ports::RosterDisclosure};
+        let not_found =
+            || ErrorBuilder::new(ErrorCode::MessageNotFound, "message not found").build_error();
+        if policy::member_read_viewer(ctx).is_none() {
+            return Err(not_found());
+        }
         let caller =
             policy::require_member_caller(&*self.conversation_repo, ctx, conversation_id).await?;
         let message = self
@@ -175,24 +180,33 @@ where
             .await?
             .into_iter()
             .find(|message| message.server_id == server_msg_id)
-            .filter(|message| message.has_receipts_for(&caller))
-            .ok_or_else(|| {
-                ErrorBuilder::new(ErrorCode::MessageNotFound, "message not found").build_error()
-            })?;
-        let Some(watermarks) = self
-            .group_read_watermarks(ctx, conversation_id, &caller)
-            .await?
-        else {
+            .ok_or_else(not_found)?;
+        let own = message.sender_id == caller;
+        let other_unread = !own
+            && state == ReaderState::Unread
+            && self
+                .can_disclose(ctx, conversation_id, RosterDisclosure::OtherUnread)
+                .await?;
+        if !message.can_list(&caller, state, other_unread) {
+            return Err(not_found());
+        }
+        if !flare_im_transport::conversation::is_group_chat_conversation(conversation_id) {
             return Ok(MessageReaderPage::default());
-        };
-        let (user_ids, next_cursor, has_more) = watermarks.page(message.seq, state, cursor, limit);
-        Ok(MessageReaderPage {
-            available: true,
-            counts: Some(watermarks.counts(message.seq)),
-            user_ids,
-            next_cursor,
-            has_more,
-        })
+        }
+        let disclose = !own
+            || self
+                .can_disclose(ctx, conversation_id, RosterDisclosure::SenderReceipts)
+                .await?;
+        self.conversation_repo
+            .reader_page(
+                ctx,
+                conversation_id,
+                &message,
+                state,
+                cursor,
+                if disclose { limit } else { 0 },
+            )
+            .await
     }
 
     /// `user_id` 的用户级通知设置；从没设置过时是默认值（版本 0）。

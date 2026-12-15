@@ -23,7 +23,7 @@ impl MediaService {
                 "invalid message attachment reference"
             ));
         }
-        let metadata = self.load_scoped_metadata(ctx, file_id).await?;
+        let metadata = self.get_readable_metadata(ctx, file_id).await?;
         self.presign_authorized_metadata(ctx, &metadata, expires_in)
             .await
     }
@@ -106,7 +106,8 @@ impl MediaService {
 }
 
 fn owns_visible_attachment(message: &Message, media: &MediaFileMetadata, message_id: &str) -> bool {
-    if message.server_id != message_id
+    if media.is_user_image()
+        || message.server_id != message_id
         || message.conversation_id.is_empty()
         || message.conversation_seq == 0
         || media.owner_id.as_deref().filter(|id| !id.is_empty()) != Some(message.sender_id.as_str())

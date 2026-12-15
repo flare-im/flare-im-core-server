@@ -40,6 +40,21 @@ impl MediaService {
         metadata: &MediaFileMetadata,
     ) -> Result<()> {
         let app = require_app(ctx)?;
+        if metadata.is_user_image() {
+            // Only the owner may use generic reads. Other viewers require the
+            // scoped resolver even if an unrelated file grant exists.
+            if metadata.status == MediaAssetStatus::Active
+                && matches!(metadata.access_type, FileAccessType::Private)
+                && authenticated_user(ctx)
+                    .is_some_and(|user| metadata.owner_id.as_deref() == Some(user))
+            {
+                return Ok(());
+            }
+            return Err(flare_im_server_runtime::flare_err!(
+                ErrorCode::PermissionDenied,
+                "private image read denied"
+            ));
+        }
         if metadata.owner_kind == MediaOwnerKind::Application {
             if metadata.owner_id.as_deref() == Some(app)
                 && metadata.purpose.is_application_image()

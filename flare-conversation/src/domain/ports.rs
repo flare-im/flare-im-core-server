@@ -86,17 +86,25 @@ pub trait MessageProvider: Send + Sync {
     }
 }
 
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum RosterDisclosure {
+    Full,
+    SenderReceipts,
+    OtherUnread,
+}
+
 /// 名册策略：名单由业务系统管理的群，调用者能否看完整名单由策略服务实时回答。
 #[async_trait::async_trait]
 pub trait RosterPolicy: Send + Sync {
     /// 部署是否配了策略服务。
     fn configured(&self) -> bool;
 
-    /// `channels` 每项是 `(channel_id, explicitly_external)`；返回其中允许调用者看完整名单的
+    /// `channels` 每项是 `(channel_id, explicitly_external)`；返回其中允许指定范围披露的
     /// channel_id。查询失败返回错误，调用方按 fail closed 处理（一个都不放）。
-    async fn full_roster_channels(
+    async fn allowed_channels(
         &self,
         ctx: &flare_im_server_runtime::context::Context,
         channels: &[(String, bool)],
+        disclosure: RosterDisclosure,
     ) -> Result<HashSet<String>>;
 }

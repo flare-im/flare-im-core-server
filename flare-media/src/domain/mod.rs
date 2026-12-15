@@ -36,6 +36,7 @@ pub struct MediaDomainConfig {
     pub admin_image_upload: AdminImageUploadPolicy,
     /// Explicit trusted Service actor ids for the two application-media RPCs. Empty denies all.
     pub application_media_validators: Vec<String>,
+    pub user_image_resolvers: Vec<String>,
 }
 
 impl MediaDomainConfig {
@@ -56,6 +57,7 @@ impl MediaDomainConfig {
             max_chunk_size_bytes,
             admin_image_upload: AdminImageUploadPolicy::default(),
             application_media_validators: Vec::new(),
+            user_image_resolvers: Vec::new(),
         }
     }
 }
@@ -155,6 +157,10 @@ impl Default for MediaFileMetadata {
 }
 
 impl MediaFileMetadata {
+    pub(crate) fn is_user_image(&self) -> bool {
+        self.owner_kind == MediaOwnerKind::User && self.purpose == MediaPurpose::Image
+    }
+
     pub fn storage_bucket(&self) -> Option<&str> {
         self.storage_bucket.as_deref().or_else(|| {
             self.metadata

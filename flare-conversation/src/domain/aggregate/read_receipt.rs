@@ -12,23 +12,18 @@
 //! what they had not read stays unread here (a business may hide the chat on one side only, and
 //! the other side must not see that as "all read").
 //!
-//! **Who may ask.** Only a message's sender learns who read it. Someone else asking about it is
-//! answered as for a message that does not exist, so a member cannot tell another sender's message
-//! (or one from before they joined) from an id that names nothing.
+//! **Who may ask.** Only the sender can list readers. An explicit, live roster grant
+//! can additionally allow the unread column of another person's visible message.
 //!
-//! **Bound.** Receipts are answered for groups of at most [`READ_RECEIPT_MEMBER_LIMIT`]
-//! members. Above it (and for every conversation that is not a group) the answer is "unavailable"
-//! and clients show nothing: counting a 100,000-member group per message would put an O(members)
-//! read on every visible page. The limit is the default of the large-conversation threshold under
-//! which unread counts are kept precise (`large_conversation_precise_unread_threshold`), so one
-//! group size decides both.
+//! **Bound.** Batch summaries cover at most [`READ_RECEIPT_MEMBER_LIMIT`] members.
+//! Explicit detail pages count in storage and return at most [`MAX_READER_PAGE`] IDs.
 //!
-//! **Cost.** One bounded read of at most `limit + 1` member watermarks (the primary key order, so a
+//! **Summary cost.** One bounded read of at most `limit + 1` member watermarks (the primary key order, so a
 //! 100,000-member group reads 501 rows and stops) and one index lookup of the batch's messages.
 //! The watermarks are sorted once; each message is then counted with binary searches:
 //! O(M log M + B log M) for M members and B messages, with M <= 500 and B <= 50.
 
-/// Groups with more members than this get no read receipts.
+/// Groups with more members than this get no batch summaries.
 pub const READ_RECEIPT_MEMBER_LIMIT: usize = 500;
 /// The most messages one summary request may name (a visible page).
 pub const MAX_READ_SUMMARY_MESSAGES: usize = 50;
@@ -64,7 +59,13 @@ pub struct ReceiptMessage {
 impl ReceiptMessage {
     /// Whether `sender` sent this message and it still has receipts (not recalled or deleted).
     pub fn has_receipts_for(&self, sender: &str) -> bool {
-        self.seq > 0 && self.sender_id == sender && !ENDED_STATUSES.contains(&self.status)
+        self.can_list(sender, ReaderState::Read, false)
+    }
+
+    pub fn can_list(&self, viewer: &str, state: ReaderState, other_unread: bool) -> bool {
+        self.seq > 0
+            && !ENDED_STATUSES.contains(&self.status)
+            && (self.sender_id == viewer || (state == ReaderState::Unread && other_unread))
     }
 }
 
@@ -112,8 +113,6 @@ pub struct MessageReaderPage {
 /// The read watermarks of a group's members other than one sender, indexed for counting.
 #[derive(Debug, Clone)]
 pub struct ReadWatermarks {
-    /// Members other than the sender, by `user_id`.
-    members: Vec<MemberReadPosition>,
     /// Watermarks, ascending.
     read: Vec<i64>,
     /// History floors, ascending.
@@ -142,7 +141,6 @@ impl ReadWatermarks {
         floors.sort_unstable();
         hidden_reads.sort_unstable();
         Self {
-            members,
             read,
             floors,
             hidden_reads,
@@ -166,34 +164,25 @@ impl ReadWatermarks {
             total: total as u32,
         }
     }
+}
 
-    /// One page of the members on `state`'s side of the message at `seq`, after `cursor` (a
-    /// `user_id` of the previous page; empty for the first page): O(M).
-    pub fn page(
-        &self,
-        seq: i64,
-        state: ReaderState,
-        cursor: &str,
-        limit: usize,
-    ) -> (Vec<String>, String, bool) {
-        let mut side = self
-            .members
-            .iter()
-            .filter(|member| member.visible_from_seq < seq)
-            .filter(|member| match state {
-                ReaderState::Read => member.last_read_seq >= seq,
-                ReaderState::Unread => member.last_read_seq < seq,
-            })
-            .filter(|member| cursor.is_empty() || member.user_id.as_str() > cursor)
-            .map(|member| member.user_id.clone());
-        let page: Vec<String> = side.by_ref().take(limit).collect();
-        let has_more = side.next().is_some();
+impl MessageReaderPage {
+    /// The repository fetches one extra ID; resume after the last ID actually shown.
+    pub fn from_ordered_ids(mut user_ids: Vec<String>, limit: usize, counts: ReadCounts) -> Self {
+        let has_more = user_ids.len() > limit;
+        user_ids.truncate(limit);
         let next_cursor = if has_more {
-            page.last().cloned().unwrap_or_default()
+            user_ids.last().cloned().unwrap_or_default()
         } else {
             String::new()
         };
-        (page, next_cursor, has_more)
+        Self {
+            available: true,
+            counts: Some(counts),
+            user_ids,
+            next_cursor,
+            has_more,
+        }
     }
 }
 
@@ -269,12 +258,25 @@ mod tests {
             .collect();
         members.push(member("late", 9, 9));
         members.push(member("sender", 9, 0));
-        let marks = ReadWatermarks::without_sender(members, "sender");
-
+        let marks = ReadWatermarks::without_sender(members.clone(), "sender");
+        let page_for = |state, cursor: &str, limit| {
+            let ids = members
+                .iter()
+                .filter(|m| {
+                    m.user_id != "sender"
+                        && m.user_id.as_str() > cursor
+                        && m.visible_from_seq < 5
+                        && (m.last_read_seq >= 5) == (state == ReaderState::Read)
+                })
+                .map(|m| m.user_id.clone())
+                .collect();
+            let page = MessageReaderPage::from_ordered_ids(ids, limit, marks.counts(5));
+            (page.user_ids, page.next_cursor, page.has_more)
+        };
         let mut read = Vec::new();
         let mut cursor = String::new();
         loop {
-            let (page, next, has_more) = marks.page(5, ReaderState::Read, &cursor, 2);
+            let (page, next, has_more) = page_for(ReaderState::Read, &cursor, 2);
             assert!(page.len() <= 2);
             read.extend(page);
             if !has_more {
@@ -284,14 +286,37 @@ mod tests {
             cursor = next;
         }
         assert_eq!(read, ["u0", "u2", "u4", "u6"]);
-        let (unread, _, has_more) = marks.page(5, ReaderState::Unread, "", 10);
+        let (unread, _, has_more) = page_for(ReaderState::Unread, "", 10);
         assert_eq!(unread, ["u1", "u3", "u5"]);
         assert!(!has_more);
         let counts = marks.counts(5);
         assert_eq!((counts.read_count, counts.unread_count), (4, 3));
         // A full last page has no next page.
-        let (page, next, has_more) = marks.page(5, ReaderState::Unread, "", 3);
+        let (page, next, has_more) = page_for(ReaderState::Unread, "", 3);
         assert_eq!((page.len(), next.as_str(), has_more), (3, "", false));
+    }
+
+    #[test]
+    fn unread_grant_never_discloses_readers_of_another_live_message() {
+        let mut message = ReceiptMessage {
+            server_id: "m".into(),
+            seq: 4,
+            sender_id: "author".into(),
+            status: 2,
+        };
+        for state in [ReaderState::Read, ReaderState::Unread] {
+            assert!(message.can_list("author", state, false));
+            assert!(!message.can_list("viewer", state, false));
+            assert_eq!(
+                message.can_list("viewer", state, true),
+                state == ReaderState::Unread
+            );
+        }
+        for ended in ENDED_STATUSES {
+            message.status = ended;
+            assert!(!message.can_list("author", ReaderState::Read, true));
+            assert!(!message.can_list("viewer", ReaderState::Unread, true));
+        }
     }
 
     #[test]

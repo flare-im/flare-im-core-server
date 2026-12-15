@@ -66,6 +66,8 @@ pub struct MediaSection {
     #[serde(default)]
     pub application_media_validators: Vec<String>,
     #[serde(default)]
+    pub user_image_resolvers: Vec<String>,
+    #[serde(default)]
     pub local_storage_dir: Option<String>,
     #[serde(default)]
     pub local_base_url: Option<String>,

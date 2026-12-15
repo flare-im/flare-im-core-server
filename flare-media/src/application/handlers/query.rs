@@ -87,6 +87,18 @@ impl MediaQueryHandler {
             .await
     }
 
+    pub async fn handle_resolve_user_image(
+        &self,
+        ctx: &Context,
+        owner: &str,
+        file_id: &str,
+        validate_only: bool,
+    ) -> Result<Option<PresignedUrl>> {
+        self.domain_service
+            .resolve_user_image(ctx, owner, file_id, validate_only)
+            .await
+    }
+
     pub async fn handle_resolve_application_avatar_media(
         &self,
         ctx: &Context,

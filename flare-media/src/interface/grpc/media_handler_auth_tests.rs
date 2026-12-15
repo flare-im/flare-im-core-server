@@ -65,11 +65,20 @@ async fn serve_with(
     objects: Option<crate::domain::ports::ObjectRepositoryRef>,
     validators: Vec<String>,
 ) -> Harness {
+    serve_with_resolvers(objects, validators, Vec::new()).await
+}
+
+async fn serve_with_resolvers(
+    objects: Option<crate::domain::ports::ObjectRepositoryRef>,
+    validators: Vec<String>,
+    resolvers: Vec<String>,
+) -> Harness {
     let (signer, verifier) = keys(71);
     let metadata = Arc::new(Metadata::default());
     let chunks = std::env::temp_dir().join(format!("flare-media-auth-{}", uuid::Uuid::new_v4()));
     let mut config = MediaDomainConfig::new(3600, None, 60, chunks.clone(), 3600, 8 * 1024 * 1024);
     config.application_media_validators = validators;
+    config.user_image_resolvers = resolvers;
     let service = Arc::new(MediaService::new(
         objects,
         Some(metadata.clone()),
