@@ -60,6 +60,7 @@ impl MessageTargetRepository for Messages {
         _ctx: &Ctx,
         app_id: &str,
         server_msg_id: &str,
+        _viewer: Option<&str>,
     ) -> Result<Option<Message>> {
         assert_eq!(app_id, "app-a");
         *self.reads.lock().unwrap() += 1;

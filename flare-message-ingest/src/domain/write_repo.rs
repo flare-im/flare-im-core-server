@@ -19,6 +19,7 @@ pub trait WalRepository: Send + Sync {
         submission: &'a MessageSubmission,
         app_id: &'a str,
         write_proof: Option<&'a str>,
+        retained: Option<&'a crate::domain::aggregate::RetainedPayload>,
     ) -> Pin<Box<dyn Future<Output = Result<()>> + Send + 'a>>;
 
     /// 根据消息ID从 WAL 中查询消息（用于权限验证时的 fallback）

@@ -24,8 +24,8 @@ use crate::application::commands::{
 };
 use crate::application::handlers::command::EventHandler;
 use crate::application::handlers::command::{
-    EventBuilder, build_burn_scheduled_event, build_delete_event, build_edit_event,
-    build_mark_event, build_reaction_event, build_recall_event, build_unmark_event,
+    EventBuilder, build_delete_event, build_edit_event, build_mark_event, build_reaction_event,
+    build_recall_event, build_unmark_event,
 };
 use crate::domain::ports::MessageTargetRepository;
 use crate::domain::ports::SequenceAllocatorPort;
@@ -207,32 +207,61 @@ where
         Ok(deleted_count)
     }
 
-    /// 阅后即焚单条已读：由调用方先完成消息存在性、可见性和 burn 配置查询后进入本命令。
-    #[instrument(skip(self, ctx), fields(
+    /// Read receipts only advance a watermark. Only an explicit open spends one grant.
+    #[instrument(skip_all, fields(
         request_id = %ctx.request_id(),
         trace_id = %ctx.trace_id(),
         message_id = %cmd.message_id,
     ))]
-    pub async fn read_burn_message(&self, ctx: &Ctx, cmd: ReadBurnMessageCommand) -> Result<i64> {
-        if cmd.burn_after_read_seconds <= 0 {
-            return Err(flare_im_server_runtime::flare_err!(
-                flare_im_server_runtime::error::ErrorCode::InvalidParameter,
-                "burn_after_read_seconds must be positive"
-            ));
+    pub async fn read_burn_message(
+        &self,
+        ctx: &Ctx,
+        cmd: ReadBurnMessageCommand,
+    ) -> Result<crate::domain::aggregate::RetentionGrant> {
+        use flare_im_core_contracts::timestamp::current_millis;
+        let service = &self.event_handler.event_domain_service;
+        let (app, user, target) = service
+            .operation_policy
+            .retained_target(ctx, &cmd.conversation_id, &cmd.message_id)
+            .await?;
+        let window = crate::domain::aggregate::RetentionWindow::for_message(&target)?;
+        let content = if window.active_at(current_millis()) {
+            let store = service.retention.as_ref().ok_or_else(|| {
+                ErrorBuilder::new(ErrorCode::ServiceUnavailable, "retention store unavailable")
+                    .build_error()
+            })?;
+            store
+                .consume(&app, &cmd.conversation_id, &cmd.message_id, &user)
+                .await?
+        } else {
+            None
+        };
+        let now = current_millis();
+        if content.as_ref().is_some_and(|body| !body.is_empty())
+            && window.active_at(now)
+            && !user.trim().is_empty()
+        {
+            // The user has spent their grant. A private, unsequenced online event
+            // invalidates their other devices. Empty recipient lists would broadcast.
+            let state = crate::domain::aggregate::RetentionWindow::expired_state(now);
+            let event = super::event_builder::retention_expired_event(
+                &cmd.conversation_id,
+                &cmd.message_id,
+                None,
+                state,
+                now,
+            );
+            let push = service.push_only_with_recipients(ctx, event, vec![user]);
+            if !matches!(
+                tokio::time::timeout(std::time::Duration::from_millis(100), push).await,
+                Ok(Ok(()))
+            ) {
+                tracing::warn!(
+                    "retention update unavailable, devices will refresh on history read"
+                );
+            }
         }
-        let read_at = cmd.read_at.timestamp();
-        let burn_at = read_at.saturating_add(cmd.burn_after_read_seconds);
-        let event = build_burn_scheduled_event(
-            &cmd.app_id,
-            &cmd.conversation_id,
-            &cmd.message_id,
-            Some(&cmd.reader_id),
-            burn_at,
-            read_at,
-        );
-        // The caller already checked the message, its visibility and its burn setting.
-        self.event_handler.handle_system_event(ctx, event).await?;
-        Ok(burn_at)
+        Ok(window.grant(current_millis(), content))
     }
 
     /// 添加反应

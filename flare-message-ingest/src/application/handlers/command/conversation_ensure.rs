@@ -165,7 +165,7 @@ impl ConversationEnsureService {
     }
 
     /// 同步模式：调用 Conversation 服务
-    async fn ensure_conversation_sync(
+    pub(super) async fn ensure_conversation_sync(
         &self,
         ctx: &Ctx,
         request: &ConversationEnsureRequest,

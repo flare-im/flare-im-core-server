@@ -322,7 +322,8 @@ pub(super) async fn get_message(
         SELECT
             app_id, server_id, conversation_id, GREATEST(COALESCE((messages.extra->'serverEdit'->>'eventSeq')::bigint, 0), COALESCE((SELECT MAX(h.seq) FROM message_operation_history h WHERE h.app_id=messages.app_id AND h.conversation_id=messages.conversation_id AND h.message_id=messages.server_id AND h.operation_type='EVENT_MESSAGE_EDIT'), 0)) AS last_edit_seq, client_msg_id, sender_id, sender_name, sender_avatar,
             channel_id, thread_id, source, seq, timestamp, conversation_type, message_type, content,
-            status, offline_push_info, extra, extensions, created_at, persisted_at, delivered_at,
+            status, burn_enabled, burn_after_read_seconds, burn_status, first_read_at, burn_at, burned_at,
+            offline_push_info, extra, extensions, created_at, persisted_at, delivered_at,
             COALESCE((
                 SELECT jsonb_agg(
                     jsonb_build_object(
@@ -530,7 +531,8 @@ fn shared_messages_by_seq_sql(seq_order: &str) -> String {
         r#"
             SELECT app_id, server_id, conversation_id, GREATEST(COALESCE((messages.extra->'serverEdit'->>'eventSeq')::bigint, 0), COALESCE((SELECT MAX(h.seq) FROM message_operation_history h WHERE h.app_id=messages.app_id AND h.conversation_id=messages.conversation_id AND h.message_id=messages.server_id AND h.operation_type='EVENT_MESSAGE_EDIT'), 0)) AS last_edit_seq, client_msg_id, sender_id, sender_name, sender_avatar,
                 channel_id, thread_id, source, seq, timestamp, conversation_type, message_type, content,
-                status, offline_push_info, extra, extensions, created_at, persisted_at, delivered_at,
+                status, burn_enabled, burn_after_read_seconds, burn_status, first_read_at, burn_at, burned_at,
+                offline_push_info, extra, extensions, created_at, persisted_at, delivered_at,
                 COALESCE((
                     SELECT jsonb_agg(
                         jsonb_build_object(
@@ -615,6 +617,8 @@ const USER_MESSAGES_BY_TIME_SQL: &str = r#"
                       AND (mv.scope = 2 OR (mv.scope = 1 AND mv.user_id = $5))
                 ) THEN '\x'::bytea ELSE m.content END AS content,
                 m.status,
+                m.burn_enabled, m.burn_after_read_seconds, m.burn_status, m.first_read_at,
+                m.burn_at, m.burned_at,
                 CASE WHEN EXISTS (
                     SELECT 1 FROM message_visibility mv
                     WHERE mv.app_id = m.app_id AND mv.message_id = m.server_id
@@ -679,7 +683,8 @@ const SHARED_MESSAGES_BY_TIME_SQL: &str = r#"
             SELECT
                 app_id, server_id, conversation_id, GREATEST(COALESCE((messages.extra->'serverEdit'->>'eventSeq')::bigint, 0), COALESCE((SELECT MAX(h.seq) FROM message_operation_history h WHERE h.app_id=messages.app_id AND h.conversation_id=messages.conversation_id AND h.message_id=messages.server_id AND h.operation_type='EVENT_MESSAGE_EDIT'), 0)) AS last_edit_seq, client_msg_id, sender_id, sender_name, sender_avatar,
                 channel_id, thread_id, source, seq, timestamp, conversation_type, message_type, content,
-                status, offline_push_info, extra, extensions, created_at, persisted_at, delivered_at,
+                status, burn_enabled, burn_after_read_seconds, burn_status, first_read_at, burn_at, burned_at,
+                offline_push_info, extra, extensions, created_at, persisted_at, delivered_at,
                 COALESCE((
                     SELECT jsonb_agg(
                         jsonb_build_object(

@@ -77,6 +77,7 @@ HTTP API 是公开 facade，不是生产主链高频调用的首选。业务系�
 | `POST /api/v1/messages/send` | 服务端/机器人/业务后台发送消息。 |
 | `POST /api/v1/messages/events/custom` | 服务端/业务后台提交自定义业务事件，转为 `MessageEventService.ExecuteEvent(EVENT_CUSTOM)`。 |
 | `POST /api/v1/messages/recall` | 撤回消息。 |
+| `POST /api/v1/messages/consume` | `MessageUserActionService.ConsumeMessage`。登录用户首次打开临时消息。 |
 | `GET /api/v1/conversations` | 会话列表。 |
 | `GET /api/v1/conversations/participants` | 会话成员分页。 |
 | `POST /api/v1/conversations/participants/manage` | 管理会话参与者，需强权限。 |
@@ -85,6 +86,14 @@ HTTP API 是公开 facade，不是生产主链高频调用的首选。业务系�
 | `POST /api/v1/presence/logout` | 登出/踢下线入口。 |
 | `/api/v1/medias/*` | 上传、预签名、文件信息、引用、处理。 |
 | `/api-doc/openapi.json` | OpenAPI。 |
+
+### 首次打开临时消息
+
+单聊、群聊的历史和推送只含占位。收件人主动打开时提交 `conversation_id` 和服务端 `message_id`，身份来自登录凭据。每位收件人的所有设备共用一次机会。服务端核验发送时的接收范围、当前成员身份和历史可见性。
+
+成功时 `data.content` 为标准 Base64 编码的 UTF-8 文本或 JPEG、PNG 字节。`data.state` 采用协议枚举名，`data.server_time_ms` 和 `state.expire_at` 均为 Unix 毫秒。文字最多显示 10 秒，图片关闭即清除，两者均受发送后 24 小时的期限限制。最后一位收件人领取或期限到达时，服务端删除正文。再次打开或已超时返回 `MESSAGE_RETENTION_LIFECYCLE_EXPIRED`，无正文。
+
+**禁止自动重试**。响应丢失时查看机会可能已经用掉。正文只在查看期间保留于内存，禁止记录、缓存或回放。接收预发送审核的 Hook 遇到 `transient_content=true` 时只可即时检查，禁止保存原文或摘录。
 
 ### HTTP 发送消息
 

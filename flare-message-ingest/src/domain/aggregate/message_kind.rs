@@ -22,6 +22,14 @@ pub fn notification_persistent(message: &StorageMessage) -> Option<bool> {
 
 /// 按消息内容推断类型标签（扩展里没写 `message_type` 时用）。
 fn content_type_label(message: &StorageMessage) -> Option<String> {
+    // The durable envelope keeps its original kind without the single-use body.
+    if message.retention_state.is_some() && message.content.is_none() {
+        return match message.message_type() {
+            MessageType::Text => Some("text".into()),
+            MessageType::Image => Some("image".into()),
+            _ => None,
+        };
+    }
     if let Some(content) = message.content.as_ref() {
         match content.content.as_ref() {
             Some(flare_im_core_protocol::common::message_content::Content::Text(_)) => {

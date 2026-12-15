@@ -17,7 +17,7 @@ use crate::domain::aggregate::SendAckDurability;
 use crate::domain::ports::{IdempotencyBegin, IdempotentRecord, IngestIdempotencyStore};
 use flare_im_server_runtime::error::{FlareError, Result};
 
-const PENDING_MARKER: &str = "PENDING";
+pub(super) const PENDING_MARKER: &str = "PENDING";
 
 /// 占位 TTL 默认值（秒，`FLARE_CORE_INGEST_IDEMPOTENCY_RESERVE_TTL_SECS`）：覆盖一次发送的处理时长。
 pub const DEFAULT_IDEMPOTENCY_RESERVE_TTL_SECS: u64 = 180;
@@ -67,7 +67,7 @@ impl RedisIngestIdempotencyStore {
         Ok(manager.clone())
     }
 
-    fn encode(record: &IdempotentRecord) -> String {
+    pub(super) fn encode(record: &IdempotentRecord) -> String {
         let mut encoded = format!(
             "{}|{}|{}",
             record.server_id, record.conversation_seq, record.durability as i32
@@ -142,22 +142,30 @@ impl IngestIdempotencyStore for RedisIngestIdempotencyStore {
 
     async fn commit(&self, key: &str, record: &IdempotentRecord) -> Result<()> {
         let mut conn = self.connection().await?;
-        let _: () = redis::cmd("SET")
-            .arg(key)
-            .arg(Self::encode(record))
-            .arg("EX")
-            .arg(self.result_ttl_secs)
-            .query_async(&mut conn)
-            .await
-            .map_err(|e| FlareError::system(e.to_string()))?;
+        // The WAL can already have accepted this message. Upgrading its durability
+        // must not shorten the lifetime of that atomic receipt.
+        let _: () = redis::Script::new(
+            "local ttl = math.max(redis.call('TTL', KEYS[1]), tonumber(ARGV[2]))\n\
+             return redis.call('SET', KEYS[1], ARGV[1], 'EX', ttl)",
+        )
+        .key(key)
+        .arg(Self::encode(record))
+        .arg(self.result_ttl_secs)
+        .invoke_async(&mut conn)
+        .await
+        .map_err(|e| FlareError::system(e.to_string()))?;
         Ok(())
     }
 
     async fn rollback(&self, key: &str) -> Result<()> {
         let mut conn = self.connection().await?;
-        let _: () = redis::cmd("DEL")
-            .arg(key)
-            .query_async(&mut conn)
+        // A lost EXEC reply is not proof that the write failed.
+        let _: i64 = redis::Script::new(
+            "if redis.call('GET', KEYS[1]) == ARGV[1] then return redis.call('DEL', KEYS[1]) end return 0"
+        )
+            .key(key)
+            .arg(PENDING_MARKER)
+            .invoke_async(&mut conn)
             .await
             .map_err(|e| FlareError::system(e.to_string()))?;
         Ok(())

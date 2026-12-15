@@ -320,8 +320,6 @@ impl MessageSendService for MessageSendGrpcHandler {
             .observe_send_stage("grpc_request_decode", "success", decode_start.elapsed());
 
         let cmd = crate::application::commands::SendMessageCommand {
-            burn_enabled: false,
-            burn_after_read_seconds: None,
             message,
             conversation_id: req.conversation_id.clone(),
         };
@@ -392,8 +390,6 @@ impl MessageSendService for MessageSendGrpcHandler {
                     authorize_message(&ctx, &msg, false, &self.trusted_integrations)?;
                     request_conversation_matches(&ctx, &m.conversation_id, &msg)?;
                     messages.push(crate::application::commands::SendMessageCommand {
-                        burn_enabled: false,
-                        burn_after_read_seconds: None,
                         message: msg,
                         conversation_id: m.conversation_id,
                     })

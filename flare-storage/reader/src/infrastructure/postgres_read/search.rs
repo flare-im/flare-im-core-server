@@ -171,7 +171,8 @@ const SEARCH_MESSAGES_SELECT_SQL: &str = r#"
         SELECT
             app_id, server_id, conversation_id, GREATEST(COALESCE((messages.extra->'serverEdit'->>'eventSeq')::bigint, 0), COALESCE((SELECT MAX(h.seq) FROM message_operation_history h WHERE h.app_id=messages.app_id AND h.conversation_id=messages.conversation_id AND h.message_id=messages.server_id AND h.operation_type='EVENT_MESSAGE_EDIT'), 0)) AS last_edit_seq, client_msg_id, sender_id, sender_name, sender_avatar,
             channel_id, thread_id, source, seq, timestamp, conversation_type, message_type, content,
-            status, offline_push_info, extra, extensions, created_at, persisted_at, delivered_at,
+            status, burn_enabled, burn_after_read_seconds, burn_status, first_read_at, burn_at, burned_at,
+            offline_push_info, extra, extensions, created_at, persisted_at, delivered_at,
             COALESCE((
                 SELECT jsonb_agg(
                     jsonb_build_object(

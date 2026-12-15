@@ -6,6 +6,8 @@
 metrics = { listen = "0.0.0.0:19196" }
 
 postgres = "storage_reader"
+# 消费状态只读。与写入服务指向同一存储，读角色只需对 flare:retention:* 执行 HEXISTS。
+wal_store = "message_wal"
 
 # 消息缓存（可选）；不写则只读 PostgreSQL。
 # redis = "conversation_store"

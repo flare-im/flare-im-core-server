@@ -412,8 +412,6 @@ fn text(client_msg_id: &str, created_at: i64) -> SendMessageCommand {
     SendMessageCommand {
         conversation_id: message.conversation_id.clone(),
         message,
-        burn_enabled: false,
-        burn_after_read_seconds: None,
     }
 }
 

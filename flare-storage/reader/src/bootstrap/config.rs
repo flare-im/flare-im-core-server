@@ -21,6 +21,7 @@ pub struct StorageReaderSection {
     #[serde(default)]
     pub metrics: Option<ServiceMetrics>,
     pub postgres: ResourceRef<Postgres>,
+    pub wal_store: ResourceRef<Redis>,
     /// 消息缓存；不写则只读 PostgreSQL。
     #[serde(default)]
     pub redis: Option<ResourceRef<Redis>>,
@@ -92,9 +93,10 @@ const POSTGRES_ACQUIRE_TIMEOUT_SECONDS: u64 = 30;
 const POSTGRES_IDLE_TIMEOUT_SECONDS: u64 = 600;
 const POSTGRES_MAX_LIFETIME_SECONDS: u64 = 1800;
 
-#[derive(Clone, Debug)]
+#[derive(Clone)]
 pub struct StorageReaderConfig {
     pub redis_url: Option<String>,
+    pub wal_store_url: String,
     pub postgres_url: String,
     // PostgreSQL 连接池配置
     pub postgres_max_connections: u32,
@@ -122,6 +124,7 @@ impl StorageReaderConfig {
         collect(|p| {
             let section: StorageReaderSection = p.take(tree.service())?;
             let postgres = p.take(kit::postgres(tree, &section.postgres));
+            let wal_store = p.take(kit::redis(tree, &section.wal_store));
             let redis_url = section
                 .redis
                 .as_ref()
@@ -135,6 +138,7 @@ impl StorageReaderConfig {
             let (postgres, redis_limits) = (postgres?, redis_limits?);
             Some(Self {
                 redis_url,
+                wal_store_url: wal_store?.url,
                 postgres_url: postgres.url,
                 postgres_max_connections: postgres.max_connections.unwrap_or(20),
                 postgres_min_connections: postgres.min_connections.unwrap_or(5),

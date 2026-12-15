@@ -81,7 +81,8 @@ where
     user_sync_compensation: Option<Arc<dyn UserSyncCompensationRepository>>,
     read_watermark: Option<Arc<dyn ReadWatermarkRepository>>,
     /// Who may do what to which message (see [`MessageOperationPolicy`]).
-    operation_policy: Arc<MessageOperationPolicy>,
+    pub(super) operation_policy: Arc<MessageOperationPolicy>,
+    pub(super) retention: Option<Arc<dyn crate::domain::ports::RetentionWriteRepository>>,
     /// What the operation policy is built from.
     message_targets: Option<Arc<dyn MessageTargetRepository>>,
     conversation_members: Option<Arc<dyn ConversationMembershipRepository>>,
@@ -109,10 +110,19 @@ where
             user_sync_compensation: None,
             read_watermark: None,
             operation_policy: Arc::new(MessageOperationPolicy::default()),
+            retention: None,
             message_targets: None,
             conversation_members: None,
             trusted_integrations: TrustedIntegrationPrincipals::default(),
         }
+    }
+
+    pub fn with_retention(
+        mut self,
+        retention: Arc<dyn crate::domain::ports::RetentionWriteRepository>,
+    ) -> Self {
+        self.retention = Some(retention);
+        self
     }
 
     fn rebuild_operation_policy(mut self) -> Self {
@@ -160,7 +170,35 @@ where
         app_id: &str,
         event: Event,
     ) -> Result<Event> {
-        self.operation_policy.authorize(ctx, app_id, event).await
+        let event = self.operation_policy.authorize(ctx, app_id, event).await?;
+        // Close a live grant before accepting a recall/deletion, including direct event
+        // submissions. Waiting for the asynchronous history projection would leave a window.
+        if let Some(store) = &self.retention {
+            match &event.payload {
+                Some(EventPayload::Recall(recall)) => {
+                    store
+                        .revoke(app_id, &event.conversation_id, &recall.server_msg_id, None)
+                        .await?;
+                }
+                Some(EventPayload::Delete(delete)) => {
+                    use flare_im_core_protocol::common::{DeleteScope, DeleteType};
+                    let global = delete.scope.map_or(
+                        delete.delete_type == Some(DeleteType::Hard.into()),
+                        |scope| scope == i32::from(DeleteScope::ConversationGlobal),
+                    );
+                    let user = if global {
+                        None
+                    } else {
+                        delete.target_user_id.as_deref()
+                    };
+                    store
+                        .revoke(app_id, &event.conversation_id, &delete.server_msg_id, user)
+                        .await?;
+                }
+                _ => {}
+            }
+        }
+        Ok(event)
     }
 
     pub fn with_user_sync_index(

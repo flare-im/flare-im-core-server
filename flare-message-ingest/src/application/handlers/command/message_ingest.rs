@@ -500,7 +500,9 @@ impl MessageIngestHandler {
         let app_lookup = self.app_runtime.lookup(&app_id).await;
         Self::app_gate(&app_id, &app_lookup, self.app_policy)?;
         // 摄入边界幂等：按 client_msg_id 去重重发，闭合"首发成功但 ACK 丢失 → SDK 重试"导致的重复 echo + seq 空洞。
-        let device_id = ctx.device_id().filter(|device_id| !device_id.is_empty());
+        let device_id = ctx
+            .device_id()
+            .filter(|device_id| cmd.message.retention_policy.is_none() && !device_id.is_empty());
         let fingerprint = Self::card_post_fingerprint(ctx);
         let idem_key = self.idempotency.as_ref().and_then(|_| match &fingerprint {
             Some(_) => Self::card_post_idempotency_key(&app_id, &cmd.message),
@@ -543,10 +545,15 @@ impl MessageIngestHandler {
         let Some((ledger, policy)) = self.idempotency_ledger.as_ref() else {
             return Ok(None);
         };
-        let Some(reason) = policy.reason(
+        // A retry must not re-create a spent body even when the sender rewrites its clock.
+        let reason = if message.retention_policy.is_some() {
+            "retained_message"
+        } else if let Some(reason) = policy.reason(
             message.created_at,
             flare_im_core_contracts::timestamp::current_millis(),
-        ) else {
+        ) {
+            reason.as_str()
+        } else {
             return Ok(None);
         };
         let start = Instant::now();
@@ -573,7 +580,7 @@ impl MessageIngestHandler {
                 self.metrics
                     .observe_send_stage("idempotency_ledger", "replay", start.elapsed());
                 tracing::info!(
-                    reason = reason.as_str(),
+                    reason,
                     message_id = %record.server_id,
                     conversation_seq = record.conversation_seq,
                     "resend beyond the Redis dedup window replayed from the idempotency ledger"
@@ -591,7 +598,7 @@ impl MessageIngestHandler {
                     start.elapsed(),
                 );
                 tracing::warn!(
-                    reason = reason.as_str(),
+                    reason,
                     ledger_message_id = %record.server_id,
                     "client_msg_id already used by this sender in another conversation; sending as a new message"
                 );
@@ -606,7 +613,7 @@ impl MessageIngestHandler {
                 self.metrics
                     .observe_send_stage("idempotency_ledger", "error", start.elapsed());
                 tracing::warn!(
-                    reason = reason.as_str(),
+                    reason,
                     error = %error,
                     "idempotency ledger unavailable for an old resend; asking the client to retry"
                 );
@@ -637,6 +644,7 @@ impl MessageIngestHandler {
         )
         .await?;
 
+        let retention_policy = message.retention_policy.clone();
         let message = self.run_pre_send_stage(ctx, message, &app_id).await?;
 
         // 3. 准备消息提交。此阶段只填充默认值/server_id/timeline，不分配 seq；
@@ -657,6 +665,16 @@ impl MessageIngestHandler {
                 "decorate",
                 self.message_ingest_service
                     .decorate_message(submission.message.clone()),
+            )
+            .await?;
+
+        let retained = self
+            .message_ingest_service
+            .take_retained_content(
+                ctx,
+                &mut submission.message,
+                retention_policy.as_ref(),
+                reservation.map(|slot| slot.key.as_str()),
             )
             .await?;
 
@@ -681,9 +699,11 @@ impl MessageIngestHandler {
                 &profile,
                 persistence_mode,
                 &app_id,
+                retained.as_ref(),
             ),
         )
         .await?;
+        drop(retained);
 
         let durability = send_ack_durability(&profile, &persistence_mode);
         // WAL 已写入：从这里起显式路径一定回成功（发布失败也回 WalAccepted，靠重放恢复），
@@ -743,8 +763,6 @@ impl MessageIngestHandler {
         let send_cmd = SendMessageCommand {
             message: cmd.message,
             conversation_id: cmd.conversation_id,
-            burn_enabled: false,
-            burn_after_read_seconds: None,
         };
         let outcome = self.handle_send_message(ctx, send_cmd).await?;
         Ok(outcome.message_id)

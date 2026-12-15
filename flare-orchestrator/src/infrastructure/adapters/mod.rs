@@ -3,6 +3,7 @@
 pub mod conversation_membership_grpc;
 pub mod message_targets_grpc;
 pub mod read_watermark_redis;
+pub mod retention_redis;
 mod sequence_allocator_seq;
 pub mod user_sync_compensation_redis;
 pub mod user_sync_index_redis;

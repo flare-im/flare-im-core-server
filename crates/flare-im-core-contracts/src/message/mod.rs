@@ -33,3 +33,22 @@ pub fn retention_mode_enabled(mode: i32) -> bool {
 
 mod reaction;
 pub use reaction::reaction_states_from_extra;
+
+/// Content is kept apart from replayable messages. Lengths make scoped ids unambiguous
+/// even when an app or conversation id contains the separator.
+pub fn retention_key(app_id: &str, conversation_id: &str, server_id: &str) -> String {
+    format!(
+        "flare:retention:{}:{app_id}:{}:{conversation_id}:{server_id}",
+        app_id.len(),
+        conversation_id.len()
+    )
+}
+
+#[test]
+fn retention_scope_includes_the_app_and_exact_conversation() {
+    assert_ne!(
+        retention_key("a", "b:c", "id"),
+        retention_key("a:b", "c", "id")
+    );
+    assert_ne!(retention_key("a", "c", "id"), retention_key("b", "c", "id"));
+}

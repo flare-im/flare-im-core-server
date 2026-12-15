@@ -5,7 +5,7 @@ use flare_im_core_contracts::app::normalize_app_id;
 use flare_im_core_contracts::app::normalize_optional_app_id;
 use flare_im_core_hooks::hooks::MessageDraft;
 use flare_im_core_hooks::hooks::hook_context_fields::{HookContextFields, set_hook_context_data};
-use flare_im_core_protocol::common::{Message, MessageContent};
+use flare_im_core_protocol::common::{Message, MessageContent, RetentionMode, RetentionTrigger};
 use flare_im_server_runtime::context::{Context, Ctx};
 use flare_im_server_runtime::error::{ErrorBuilder, ErrorCode, Result};
 use flare_im_server_runtime::grpc::middleware::signed_context::VerifiedContext;
@@ -229,6 +229,9 @@ pub fn build_hook_context(request: &Message, default_app: Option<&String>) -> Ct
 pub fn build_draft_from_request(request: &Message) -> Result<MessageDraft> {
     let content_bytes = message_content_bytes(request.content.as_ref());
     let mut draft = MessageDraft::new(content_bytes);
+    draft.transient_content = request.retention_policy.as_ref().is_some_and(|policy| {
+        policy.mode() == RetentionMode::AfterRead && policy.trigger() == RetentionTrigger::AfterRead
+    });
     let message_type_label = detect_message_type(request);
     if let Some(id) = non_empty(request.server_id.clone()) {
         draft.set_message_id(id);
@@ -608,6 +611,32 @@ fn infer_from_content_type(raw: &str) -> &'static str {
 mod tests {
     use super::*;
     use flare_im_core_protocol::common::{TextContent, message_content::Content};
+
+    #[test]
+    fn retention_moderation_reads_body_but_uses_only_the_typed_policy() {
+        let mut request = Message {
+            content: Some(text("inspect this")),
+            ..Default::default()
+        };
+        request
+            .attributes
+            .insert("transient_content".into(), "true".into());
+        assert!(
+            !build_draft_from_request(&request)
+                .unwrap()
+                .transient_content
+        );
+        request
+            .attributes
+            .insert("transient_content".into(), "false".into());
+        request.retention_policy = Some(flare_im_core_contracts::message::burn_after_read_policy(
+            Some(10),
+            None,
+        ));
+        let draft = build_draft_from_request(&request).unwrap();
+        assert!(draft.transient_content);
+        assert_eq!(draft.payload, text("inspect this").encode_to_vec());
+    }
 
     fn text(body: &str) -> MessageContent {
         MessageContent {

@@ -33,7 +33,8 @@ use crate::application::commands::{
 };
 use flare_im_core_protocol_grpc::message::message_action_service_server::MessageActionService;
 use flare_im_core_protocol_grpc::message::{
-    RecallUserMessageRequest, message_user_action_service_server::MessageUserActionService,
+    ConsumeMessageRequest, ConsumeMessageResponse, RecallUserMessageRequest,
+    message_user_action_service_server::MessageUserActionService,
 };
 use flare_im_server_runtime::error::grpc::IntoGrpc;
 use flare_im_server_runtime::require_ctx_from_request;
@@ -52,6 +53,41 @@ impl MessageActionGrpcHandler {
 
 #[tonic::async_trait]
 impl MessageUserActionService for MessageActionGrpcHandler {
+    async fn consume_message(
+        &self,
+        request: Request<ConsumeMessageRequest>,
+    ) -> Result<Response<ConsumeMessageResponse>, Status> {
+        let ctx = require_ctx_from_request(&request)?;
+        let input = request.into_inner();
+        let valid = |id: &str| {
+            !id.is_empty()
+                && id.len() <= 512
+                && id.trim() == id
+                && !id.chars().any(char::is_control)
+        };
+        if !valid(&input.conversation_id) || !valid(&input.message_id) {
+            return Err(Status::invalid_argument(
+                "invalid conversation or message id",
+            ));
+        }
+        let grant = self
+            .action_handler
+            .read_burn_message(
+                &ctx,
+                crate::application::commands::ReadBurnMessageCommand {
+                    conversation_id: input.conversation_id,
+                    message_id: input.message_id,
+                },
+            )
+            .await
+            .into_grpc()?;
+        Ok(Response::new(ConsumeMessageResponse {
+            content: grant.content,
+            state: Some(grant.state),
+            server_time_ms: grant.server_time_ms,
+        }))
+    }
+
     async fn recall(
         &self,
         request: Request<RecallUserMessageRequest>,

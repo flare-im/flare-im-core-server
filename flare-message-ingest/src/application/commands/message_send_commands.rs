@@ -12,10 +12,6 @@ pub struct SendMessageCommand {
     pub message: Message,
     /// 会话ID
     pub conversation_id: String,
-    /// 是否启用阅后即焚
-    pub burn_enabled: bool,
-    /// 首次阅读后多少秒焚毁
-    pub burn_after_read_seconds: Option<i64>,
 }
 
 /// 发送消息结果。

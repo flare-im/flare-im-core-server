@@ -25,6 +25,8 @@ pub(crate) fn verified_ctx(token: &str, verifier: &SignedContextVerifier) -> Ctx
 #[derive(Default)]
 pub(crate) struct RecordingPushRepository {
     pub(crate) published: Mutex<Vec<(Event, Vec<String>)>>,
+    pub(crate) online: Mutex<Vec<(Event, Vec<String>)>>,
+    pub(crate) stall_online: AtomicBool,
     pub(crate) fail_publish: AtomicBool,
 }
 
@@ -88,11 +90,26 @@ impl PushRepository for RecordingPushRepository {
     async fn push_only_event(
         &self,
         _ctx: &Ctx,
-        _event: Event,
-        _recipient_user_ids: Vec<String>,
-        _conversation_id: String,
+        event: Event,
+        recipient_user_ids: Vec<String>,
+        conversation_id: String,
     ) -> Result<()> {
-        unreachable!("durable events go through publish_event")
+        assert_eq!(event.conversation_id, conversation_id);
+        assert_eq!(
+            event.r#type,
+            flare_im_core_protocol::common::EventType::EventMessageRetentionExpired as i32
+        );
+        self.online
+            .lock()
+            .unwrap()
+            .push((event, recipient_user_ids));
+        if self.stall_online.load(Ordering::SeqCst) {
+            std::future::pending().await
+        } else if self.fail_publish.load(Ordering::SeqCst) {
+            Err(FlareError::system("injected online delivery failure"))
+        } else {
+            Ok(())
+        }
     }
 
     async fn publish_push_envelope(&self, _ctx: &Ctx, _envelope: PushEnvelope) -> Result<()> {

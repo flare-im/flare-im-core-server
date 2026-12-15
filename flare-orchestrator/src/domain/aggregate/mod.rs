@@ -2,6 +2,8 @@
 
 mod message_submission;
 mod persistence_mode;
+mod retention;
 
 pub use message_submission::*;
 pub use persistence_mode::*;
+pub use retention::*;

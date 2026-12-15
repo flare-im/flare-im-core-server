@@ -43,6 +43,9 @@ pub struct MessageDraft {
     pub client_message_id: Option<String>,
     pub conversation_id: Option<String>,
     pub payload: Vec<u8>,
+    /// Set by the host from the validated policy. Hooks may inspect but must not retain this body.
+    #[serde(default)]
+    pub transient_content: bool,
     #[serde(default)]
     pub headers: HashMap<String, String>,
     #[serde(default)]
@@ -58,6 +61,7 @@ impl MessageDraft {
             client_message_id: None,
             conversation_id: None,
             payload,
+            transient_content: false,
             headers: HashMap::new(),
             metadata: HashMap::new(),
             extra: HashMap::new(),

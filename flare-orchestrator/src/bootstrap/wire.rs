@@ -36,6 +36,7 @@ use crate::application::handlers::command::{
 use crate::application::handlers::command::{EventHandler, MessageActionHandler, StorageHandler};
 use crate::bootstrap::config::{OrchestratorConfig, OrchestratorMqConfig};
 use crate::infrastructure::adapters::read_watermark_redis::RedisReadWatermarkRepository;
+use crate::infrastructure::adapters::retention_redis::RedisRetentionWriteRepository;
 use crate::infrastructure::adapters::user_sync_compensation_redis::RedisUserSyncCompensationRepository;
 use crate::infrastructure::adapters::user_sync_index_redis::RedisUserSyncIndexRepository;
 use crate::interface::consumer::storage_consumer::StorageConsumerHandler;
@@ -117,7 +118,7 @@ pub async fn initialize(config: &OrchestratorConfig) -> Result<ApplicationContex
     let sequence_allocator =
         build_sequence_allocator(redis_client.clone(), storage_reader_channel, read_signer).await?;
 
-    let read_watermark_repository = build_read_watermark_repository(&redis_client).await?;
+    let (read_watermark_repository, retention) = build_read_repositories(&redis_client).await?;
 
     let message_fanout_service = Arc::new(
         MessageFanoutService::new(push_repository.clone())
@@ -136,6 +137,7 @@ pub async fn initialize(config: &OrchestratorConfig) -> Result<ApplicationContex
         .with_user_sync_index(user_sync_index_repository)
         .with_user_sync_compensation(user_sync_compensation_repository)
         .with_read_watermark(read_watermark_repository)
+        .with_retention(retention)
         .with_message_targets(message_targets.clone())
         .with_conversation_members(conversation_members)
         .with_trusted_integrations(
@@ -270,9 +272,12 @@ async fn build_sequence_allocator(
 
 /// Client read acks that do not raise the reader's watermark are dropped before they
 /// get a seq; see EventDomainService::admit_event.
-async fn build_read_watermark_repository(
+async fn build_read_repositories(
     redis_client: &redis::Client,
-) -> Result<Arc<dyn crate::domain::ports::ReadWatermarkRepository>> {
+) -> Result<(
+    Arc<dyn crate::domain::ports::ReadWatermarkRepository>,
+    Arc<dyn crate::domain::ports::RetentionWriteRepository>,
+)> {
     let read_watermark_connection = redis_client.get_connection_manager().await.map_err(|e| {
         flare_im_server_runtime::error::FlareError::system(format!(
             "read watermark redis connection: {}",
@@ -281,10 +286,13 @@ async fn build_read_watermark_repository(
     })?;
     let read_watermark_repository: Arc<dyn crate::domain::ports::ReadWatermarkRepository> =
         Arc::new(RedisReadWatermarkRepository::new(
-            read_watermark_connection,
+            read_watermark_connection.clone(),
             RedisReadWatermarkRepository::DEFAULT_TTL_SECONDS,
         ));
-    Ok(read_watermark_repository)
+    Ok((
+        read_watermark_repository,
+        Arc::new(RedisRetentionWriteRepository(read_watermark_connection)),
+    ))
 }
 
 fn build_main_queue_dispatcher(

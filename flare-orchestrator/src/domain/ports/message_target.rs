@@ -10,12 +10,14 @@ use flare_im_server_runtime::error::Result;
 pub trait MessageTargetRepository: Send + Sync {
     /// The message whose server id is `server_msg_id` in `app_id`, as stored; `None` when there
     /// is none (yet: the writer stores a message shortly after it is delivered). An error is an
-    /// outage and is answered retryable.
+    /// outage and is answered retryable. A viewer additionally requires an exact visible
+    /// history row, including the current per-user deletion and history cutoffs.
     async fn message(
         &self,
         ctx: &Ctx,
         app_id: &str,
         server_msg_id: &str,
+        viewer: Option<&str>,
     ) -> Result<Option<Message>>;
 
     /// Where each stored message among `server_msg_ids` is (server id to conversation id), in one

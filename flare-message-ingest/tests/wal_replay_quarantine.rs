@@ -30,6 +30,7 @@ impl WalRepository for FixedWal {
         _submission: &'a MessageSubmission,
         _app_id: &'a str,
         _write_proof: Option<&'a str>,
+        _retained: Option<&'a flare_message_ingest::domain::aggregate::RetainedPayload>,
     ) -> Pin<Box<dyn Future<Output = Result<()>> + Send + 'a>> {
         Box::pin(async { Ok(()) })
     }

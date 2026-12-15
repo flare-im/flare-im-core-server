@@ -71,6 +71,8 @@ struct WebhookDraftPayload {
     client_message_id: Option<String>,
     conversation_id: Option<String>,
     payload: String,
+    #[serde(default)]
+    transient_content: bool,
     headers: HashMap<String, String>,
     metadata: HashMap<String, String>,
 }
@@ -82,10 +84,23 @@ impl From<&MessageDraft> for WebhookDraftPayload {
             client_message_id: value.client_message_id.clone(),
             conversation_id: value.conversation_id.clone(),
             payload: STANDARD.encode(&value.payload),
+            transient_content: value.transient_content,
             headers: value.headers.clone(),
             metadata: value.metadata.clone(),
         }
     }
+}
+
+#[cfg(test)]
+#[test]
+fn retention_webhook_cannot_clear_the_transient_flag() {
+    let mut draft = MessageDraft::new(vec![1]);
+    draft.transient_content = true;
+    let mut outbound = WebhookDraftPayload::from(&draft);
+    assert!(outbound.transient_content);
+    outbound.transient_content = false;
+    outbound.apply_to(&mut draft).unwrap();
+    assert!(draft.transient_content);
 }
 
 impl WebhookDraftPayload {

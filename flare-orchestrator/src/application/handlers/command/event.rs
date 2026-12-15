@@ -32,7 +32,7 @@ where
     SA: SequenceAllocatorPort,
 {
     /// 事件领域服务
-    event_domain_service: Arc<EventDomainService<PR, SA>>,
+    pub(super) event_domain_service: Arc<EventDomainService<PR, SA>>,
     /// 超过这个毫秒数的事件写一条慢日志。
     slow_log_ms: u64,
 }
@@ -108,8 +108,8 @@ where
         self.handle_general_event(ctx, &app_id, event, true).await
     }
 
-    /// An event an in-process system producer of this service built (the burn worker, the burn
-    /// command after its caller checked the message): validated, sequenced and fanned out like any
+    /// An event an in-process system producer of this service built (the burn worker).
+    /// Validated, sequenced and fanned out like any
     /// other, without the operator authorization of [`Self::handle_event`]. No RPC reaches it.
     pub async fn handle_system_event(&self, ctx: &Ctx, event: Event) -> Result<()> {
         let app_id = event_app(ctx)?;
@@ -275,6 +275,8 @@ mod tests {
 /// a conversation seq and a fanout.
 #[cfg(test)]
 mod read_ack_admission_tests {
+    mod retention;
+
     use super::EventHandler;
     use crate::application::handlers::command::EventDomainService;
     use crate::domain::ports::SequenceAllocatorPort;
@@ -427,8 +429,13 @@ mod read_ack_admission_tests {
             _ctx: &Ctx,
             _app_id: &str,
             server_msg_id: &str,
+            viewer: Option<&str>,
         ) -> Result<Option<Message>> {
-            Ok(self.0.get(server_msg_id).cloned())
+            Ok(self
+                .0
+                .get(server_msg_id)
+                .filter(|row| viewer.is_none() || row.conversation_seq > 0)
+                .cloned())
         }
 
         async fn conversations_of(

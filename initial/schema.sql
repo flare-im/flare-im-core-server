@@ -150,7 +150,7 @@ COMMENT ON COLUMN messages.burn_enabled IS '是否启用阅后即焚';
 COMMENT ON COLUMN messages.burn_after_read_seconds IS '首次阅读后多少秒焚毁';
 COMMENT ON COLUMN messages.burn_status IS '阅后即焚状态：0=NONE 1=INIT 2=READ 3=BURN_PENDING 4=BURNED 5=HARD_DELETED';
 COMMENT ON COLUMN messages.first_read_at IS '首次真实阅读时间（Unix 秒，服务端写入）';
-COMMENT ON COLUMN messages.burn_at IS '服务端权威焚毁时间（Unix 秒）';
+COMMENT ON COLUMN messages.burn_at IS 'Active（burn_status=2）记录服务端保留截止时间（Unix 毫秒）。已调度的清理任务使用 Unix 秒。';
 COMMENT ON COLUMN messages.burned_at IS '实际焚毁时间（Unix 秒）';
 COMMENT ON COLUMN messages.offline_push_info IS '离线推送展示（OfflinePushInfo JSON）';
 COMMENT ON COLUMN messages.extra IS '扩展键值（仅用于非稳定扩展语义）';

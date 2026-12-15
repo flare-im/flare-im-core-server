@@ -263,6 +263,7 @@ mod tests {
             submission: &'a MessageSubmission,
             app_id: &'a str,
             write_proof: Option<&'a str>,
+            _retained: Option<&'a crate::domain::aggregate::RetainedPayload>,
         ) -> Pin<Box<dyn Future<Output = Result<()>> + Send + 'a>> {
             Box::pin(async move {
                 let message_id = submission.message_id.clone();
@@ -577,6 +578,7 @@ mod tests {
                         timeline: Default::default(),
                     },
                     "app-a",
+                    None,
                     None,
                 )
                 .await

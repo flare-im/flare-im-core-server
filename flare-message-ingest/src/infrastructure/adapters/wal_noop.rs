@@ -16,11 +16,12 @@ impl WalRepository for NoopWalRepository {
         _submission: &'a MessageSubmission,
         _app_id: &'a str,
         _write_proof: Option<&'a str>,
+        retained: Option<&'a crate::domain::aggregate::RetainedPayload>,
     ) -> Pin<Box<dyn Future<Output = Result<()>> + Send + 'a>> {
         Box::pin(async move {
-            if _write_proof.is_some() {
+            if _write_proof.is_some() || retained.is_some() {
                 return Err(flare_im_server_runtime::error::FlareError::system(
-                    "machine messages require a durable WAL",
+                    "this message requires a durable WAL",
                 ));
             }
             Ok(())

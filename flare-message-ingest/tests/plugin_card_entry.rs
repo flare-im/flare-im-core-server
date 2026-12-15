@@ -456,8 +456,6 @@ fn command(message: Message) -> SendMessageCommand {
     SendMessageCommand {
         conversation_id: message.conversation_id.clone(),
         message,
-        burn_enabled: false,
-        burn_after_read_seconds: None,
     }
 }
 

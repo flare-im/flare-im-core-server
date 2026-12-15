@@ -117,8 +117,16 @@ pub async fn initialize(
         config.roster_policy_endpoint.clone(),
     );
     let command_handler = Arc::new(MessageExportCommandHandler::new(storage.clone()));
-    let query_handler: Arc<QueryHandlerType> =
-        Arc::new(QueryHandlerType::new(storage).with_roster_policy(Arc::new(roster_policy)));
+    let retention = SharedRedisConnection::new(
+        redis::Client::open(config.wal_store_url.as_str())
+            .with_context(|| "Invalid retention store")?,
+        config.redis_limits,
+    );
+    let query_handler: Arc<QueryHandlerType> = Arc::new(
+        QueryHandlerType::new(storage)
+            .with_roster_policy(Arc::new(roster_policy))
+            .with_retention(Arc::new(retention)),
+    );
 
     // 管理检索只信管理网关的专用签名密钥。
     let keys_spec = config.internal_ctx_public_keys.as_ref().map(|k| k.expose());

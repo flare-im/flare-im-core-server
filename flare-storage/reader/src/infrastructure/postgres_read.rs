@@ -345,6 +345,8 @@ const MESSAGE_ROW_PROJECTION_WITH_VISIBILITY: &str = r#"                    m.ap
                           AND (mv.scope = 2 OR (mv.scope = 1 AND mv.user_id = {uid}))
                     ) THEN '\x'::bytea ELSE m.content END AS content,
                     m.status,
+                    m.burn_enabled, m.burn_after_read_seconds, m.burn_status, m.first_read_at,
+                    m.burn_at, m.burned_at,
                     CASE WHEN EXISTS (
                         SELECT 1 FROM message_visibility mv
                         WHERE mv.app_id = m.app_id AND mv.message_id = m.server_id
@@ -423,6 +425,18 @@ fn visible_from_seq_sql(app_param: &str, conversation_expr: &str, uid_param: &st
 }
 
 fn apply_burn_query_visibility(message: &mut Message, include_placeholder: bool) -> bool {
+    // This row carries only an unopened invitation or a tombstone. Dropping it from
+    // default sync would make the new message (or its final state) disappear.
+    if message
+        .retention_policy
+        .as_ref()
+        .is_some_and(|policy| policy.visibility_after_expiration() == ContentVisibility::Purged)
+    {
+        message.content = None;
+        message.offline_push_info = None;
+        message.extensions.clear();
+        return true;
+    }
     match message.content_visibility() {
         ContentVisibility::Hidden | ContentVisibility::Redacted | ContentVisibility::Purged => {
             if !include_placeholder {

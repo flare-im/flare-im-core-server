@@ -5,7 +5,6 @@ use std::sync::Arc;
 use std::time::Instant;
 
 use flare_im_core_contracts::Ctx;
-use flare_im_core_contracts::message::burn_after_read_policy;
 use flare_im_core_service_kit::app_runtime::AppLookup;
 use flare_im_server_runtime::auth::SignedActorType;
 use flare_im_server_runtime::error::{ErrorBuilder, ErrorCode, Result};
@@ -192,6 +191,16 @@ impl MessageIngestHandler {
             &message.conversation_id,
         ) {
             let ensure_request = build_conversation_ensure_request_from_message(message, app_id);
+            if message.retention_policy.is_some()
+                && message.conversation_type()
+                    == flare_im_core_protocol::common::ConversationType::Single
+            {
+                // An asynchronous first send has no membership snapshot to bind yet.
+                self.conversation_ensure_service
+                    .ensure_conversation_sync(ctx, &ensure_request)
+                    .await?;
+                return Ok(());
+            }
             self.measure_stage(
                 "conversation_ensure",
                 self.conversation_ensure_service
@@ -244,30 +253,71 @@ impl MessageIngestHandler {
     }
 }
 
-/// 阅后即焚：命令或消息自带的保留策略开启时，秒数必须为正，并改写成首次阅读后焚毁。
+/// Validate before hooks. The final decorated message is checked again at separation.
 pub(super) fn message_with_burn_policy(
     cmd: SendMessageCommand,
 ) -> Result<flare_im_core_protocol::common::Message> {
     let mut message = cmd.message;
-    let burn_enabled = cmd.burn_enabled || message.retention_policy.is_some();
-    let burn_after_read_seconds = cmd.burn_after_read_seconds.or_else(|| {
-        message
-            .retention_policy
-            .as_ref()
-            .and_then(|policy| policy.expire_after_seconds)
-    });
-    if burn_enabled {
-        let Some(after_read_seconds) = burn_after_read_seconds.filter(|seconds| *seconds > 0)
-        else {
-            return Err(flare_im_server_runtime::flare_err!(
-                flare_im_server_runtime::error::ErrorCode::InvalidParameter,
-                "burn_after_read_seconds must be positive when burn is enabled"
-            ));
-        };
-        message.retention_policy = Some(burn_after_read_policy(Some(after_read_seconds), None));
-        message.retention_state = None;
+    crate::domain::aggregate::RetainedPayload::validate(&message)?;
+    if message.retention_policy.is_some() {
+        message.attributes.remove("group_member_ids");
+        message.attributes.remove("transient_content");
+        message.reaction_states.clear();
+        message.status = flare_im_core_protocol::common::MessageStatus::Created.into();
+        message.offline_push_info = None;
+        message.extensions.clear();
     }
     Ok(message)
+}
+
+#[cfg(test)]
+mod retention_tests {
+    use super::*;
+    use flare_im_core_contracts::message::burn_after_read_policy;
+    use flare_im_core_protocol::common::{
+        ContentVisibility, ConversationType, ImageContent, ImageInfo, Message, MessageContent,
+        MessageSource, MessageType, TextContent, message_content::Content,
+    };
+
+    fn send(kind: MessageType, content: Content, seconds: i64) -> SendMessageCommand {
+        let mut policy = burn_after_read_policy(Some(seconds), None);
+        policy.visibility_after_expiration = ContentVisibility::Purged.into();
+        SendMessageCommand {
+            message: Message {
+                client_msg_id: "client".into(),
+                source: MessageSource::User.into(),
+                conversation_type: ConversationType::Single.into(),
+                message_type: kind.into(),
+                content: Some(MessageContent {
+                    content: Some(content),
+                }),
+                retention_policy: Some(policy),
+                ..Default::default()
+            },
+            conversation_id: "single:a:b".into(),
+        }
+    }
+
+    #[test]
+    fn retention_rejects_reusable_image_urls() {
+        let content = Content::Image(ImageContent {
+            source: Some(ImageInfo {
+                url: "https://example.invalid/file".into(),
+                ..Default::default()
+            }),
+            ..Default::default()
+        });
+        assert!(message_with_burn_policy(send(MessageType::Image, content, 10)).is_err());
+    }
+
+    #[test]
+    fn retention_refuses_a_client_chosen_text_duration() {
+        let content = Content::Text(TextContent {
+            text: "x".into(),
+            ..Default::default()
+        });
+        assert!(message_with_burn_policy(send(MessageType::Text, content, 11)).is_err());
+    }
 }
 
 pub(super) fn persistence_mode_for(

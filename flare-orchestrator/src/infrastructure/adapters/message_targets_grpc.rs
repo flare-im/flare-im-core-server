@@ -57,6 +57,45 @@ impl StorageReaderMessageTargets {
             .map_err(|_| unavailable("the read context could not be encoded"))?;
         Ok(request)
     }
+
+    async fn visible_message(
+        &self,
+        ctx: &Ctx,
+        app_id: &str,
+        viewer: &str,
+        stored: Message,
+    ) -> Result<Option<Message>> {
+        let seq = i64::try_from(stored.conversation_seq)
+            .ok()
+            .filter(|seq| *seq > 0)
+            .ok_or_else(|| unavailable("invalid message position"))?;
+        let request = self.signed_request(
+            ctx,
+            app_id,
+            flare_im_core_protocol_grpc::storage::QueryMessagesBySeqRequest {
+                conversation_id: stored.conversation_id.clone(),
+                user_id: viewer.to_owned(),
+                after_seq: seq - 1,
+                before_seq: seq.saturating_add(1),
+                limit: 1,
+                include_burned_placeholder: true,
+            },
+        )?;
+        let mut client = StorageReaderServiceClient::new(self.channel.clone());
+        let page = tokio::time::timeout(READ_TIMEOUT, client.query_messages_by_seq(request))
+            .await
+            .map_err(|_| unavailable("message visibility lookup timed out"))?
+            .map_err(|_| unavailable("message visibility lookup failed"))?
+            .into_inner();
+        Ok(page.messages.into_iter().find(|row| {
+            row.server_id == stored.server_id
+                && row.conversation_id == stored.conversation_id
+                && row.conversation_seq == stored.conversation_seq
+                && row.sender_id == stored.sender_id
+                && !row.sender_id.is_empty()
+                && row.message_type == stored.message_type
+        }))
+    }
 }
 
 #[async_trait::async_trait]
@@ -66,6 +105,7 @@ impl MessageTargetRepository for StorageReaderMessageTargets {
         ctx: &Ctx,
         app_id: &str,
         server_msg_id: &str,
+        viewer: Option<&str>,
     ) -> Result<Option<Message>> {
         let request = self.signed_request(
             ctx,
@@ -76,7 +116,15 @@ impl MessageTargetRepository for StorageReaderMessageTargets {
         )?;
         let mut client = StorageReaderServiceClient::new(self.channel.clone());
         match tokio::time::timeout(READ_TIMEOUT, client.get_message(request)).await {
-            Ok(Ok(response)) => Ok(response.into_inner().message),
+            Ok(Ok(response)) => match (response.into_inner().message, viewer) {
+                (Some(message), Some(user))
+                    if message.server_id == server_msg_id && !user.is_empty() =>
+                {
+                    self.visible_message(ctx, app_id, user, message).await
+                }
+                (_, Some(_)) => Ok(None),
+                (message, None) => Ok(message),
+            },
             Ok(Err(status)) if status.code() == tonic::Code::NotFound => Ok(None),
             Ok(Err(status)) => {
                 tracing::warn!(code = ?status.code(), "message operation target read failed");

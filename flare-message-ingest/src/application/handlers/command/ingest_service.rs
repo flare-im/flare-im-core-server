@@ -16,7 +16,7 @@ use std::sync::Arc;
 
 use flare_im_core_contracts::Ctx;
 use flare_im_core_contracts::abstractions::decorator::{MessageDecorator, NoopMessageDecorator};
-use flare_im_core_protocol::common::Message;
+use flare_im_core_protocol::common::{Message, MessageRetentionPolicy};
 use flare_im_core_seq::SequenceAllocator;
 use flare_im_server_runtime::{flare_err, flare_err_details};
 use tracing::instrument;
@@ -225,7 +225,14 @@ impl MessageIngestService {
         profile: &MessageProfile,
         persistence_mode: PersistenceMode,
         app_id: &str,
+        retained: Option<&crate::domain::aggregate::RetainedPayload>,
     ) -> Result<()> {
+        if retained.is_some() && !should_write_wal(profile, persistence_mode) {
+            return Err(flare_err!(
+                ErrorCode::InvalidParameter,
+                "retained messages require persistence"
+            ));
+        }
         if should_write_wal(profile, persistence_mode) {
             let proof = self
                 .push_repository
@@ -240,7 +247,7 @@ impl MessageIngestService {
                 ));
             }
             self.wal_repository
-                .append(submission, app_id, proof.as_deref())
+                .append(submission, app_id, proof.as_deref(), retained)
                 .await
                 .map_err(|e| {
                     flare_err!(
@@ -346,6 +353,43 @@ impl MessageIngestService {
         }
 
         Ok(recipients)
+    }
+
+    pub(super) async fn take_retained_content(
+        &self,
+        ctx: &Ctx,
+        message: &mut Message,
+        submitted: Option<&MessageRetentionPolicy>,
+        idempotency_key: Option<&str>,
+    ) -> Result<Option<crate::domain::aggregate::RetainedPayload>> {
+        if submitted != message.retention_policy.as_ref() {
+            return Err(flare_err!(
+                ErrorCode::InvalidParameter,
+                "retention policy changed during admission"
+            ));
+        }
+        if message.retention_policy.is_none() {
+            crate::domain::aggregate::RetainedPayload::validate(message)?;
+            return Ok(None);
+        }
+        let key = idempotency_key.ok_or_else(|| {
+            flare_err!(
+                ErrorCode::ServiceUnavailable,
+                "message reservation unavailable"
+            )
+        })?;
+        // Never use the send request's recipient hints for authorization.
+        let members = self
+            .recipient_repository
+            .get_conversation_members(ctx, &message.conversation_id)
+            .await?;
+        if members.is_empty() {
+            return Err(flare_err!(
+                ErrorCode::ServiceUnavailable,
+                "message membership unavailable"
+            ));
+        }
+        crate::domain::aggregate::RetainedPayload::take(message, members, key).map(Some)
     }
 
     async fn resolve_persistent_message_recipients(

@@ -8,7 +8,8 @@ use chrono::{DateTime, Utc};
 use flare_im_core_contracts::message::Message;
 use flare_im_core_contracts::timestamp::datetime_to_timestamp;
 use flare_im_core_protocol::common::{
-    ContentVisibility, MessageContent, MessageRetentionLifecycle, MessageRetentionState,
+    ContentVisibility, MessageContent, MessageRetentionLifecycle, MessageRetentionPolicy,
+    MessageRetentionState,
 };
 use flare_im_server_runtime::error::{ErrorCode, Result};
 use prost::Message as ProstMessage;
@@ -45,6 +46,7 @@ pub fn plugin_shared_state_extra(column: Option<&Value>) -> Option<PluginSharedS
     })
 }
 
+const RETENTION_ACTIVE: i32 = 2;
 const LEGACY_BURN_STATUS_BURN_PENDING: i32 = 3;
 const LEGACY_BURN_STATUS_BURNED: i32 = 4;
 const LEGACY_BURN_STATUS_HARD_DELETED: i32 = 5;
@@ -368,13 +370,8 @@ impl PostgresBaseStorage {
         let message_type: i32 = row.get("message_type");
         let content: Option<Vec<u8>> = row.get("content");
         let status: i32 = row.get("status");
-        let _burn_enabled: bool = row.try_get("burn_enabled").unwrap_or(false);
-        let _burn_after_read_seconds: Option<i64> =
-            row.try_get("burn_after_read_seconds").unwrap_or(None);
-        let burn_status: i32 = row.try_get("burn_status").unwrap_or(0);
-        let first_read_at: Option<i64> = row.try_get("first_read_at").unwrap_or(None);
-        let burn_at: Option<i64> = row.try_get("burn_at").unwrap_or(None);
-        let burned_at: Option<i64> = row.try_get("burned_at").unwrap_or(None);
+        let (retention_policy, retention_state) =
+            decode_retention(row).db_context("Failed to decode message retention")?;
         let offline_push_info: Option<Value> = row.get("offline_push_info");
         let extra: Option<Value> = row.get("extra");
         let extensions: Option<Value> = row.get("extensions");
@@ -435,11 +432,11 @@ impl PostgresBaseStorage {
 
         let extensions_map = extensions_from_json(extensions.as_ref());
 
+        let retained = retention_policy.is_some();
         let content = content
+            .filter(|_| !retained)
             .filter(|bytes| !bytes.is_empty())
             .and_then(|bytes| MessageContent::decode(bytes.as_slice()).ok());
-        let retention_state =
-            legacy_retention_state(burn_status, first_read_at, burn_at, burned_at);
 
         Ok(Message {
             server_id,
@@ -461,9 +458,9 @@ impl PostgresBaseStorage {
             last_edit_seq: u64::try_from(row.try_get::<i64, _>("last_edit_seq")?)
                 .unwrap_or_default(),
             reaction_states,
-            retention_policy: None,
+            retention_policy,
             retention_state,
-            offline_push_info: offline_push_proto,
+            offline_push_info: offline_push_proto.filter(|_| !retained),
             extra: extra_map,
             extensions: extensions_map,
         })
@@ -524,6 +521,33 @@ fn extensions_from_json(v: Option<&Value>) -> std::collections::HashMap<String, 
         .unwrap_or_default()
 }
 
+fn decode_retention(
+    row: &sqlx::postgres::PgRow,
+) -> sqlx::Result<(
+    Option<MessageRetentionPolicy>,
+    Option<MessageRetentionState>,
+)> {
+    let enabled: bool = row.try_get("burn_enabled")?;
+    let duration: Option<i64> = row.try_get("burn_after_read_seconds")?;
+    let status = i32::from(row.try_get::<i16, _>("burn_status")?);
+    let deadline: Option<i64> = row.try_get("burn_at")?;
+    let policy = (enabled && status == RETENTION_ACTIVE).then(|| {
+        let mut policy = flare_im_core_contracts::message::burn_after_read_policy(
+            Some(duration.unwrap_or_default()),
+            deadline,
+        );
+        policy.visibility_after_expiration = ContentVisibility::Purged.into();
+        policy
+    });
+    let state = legacy_retention_state(
+        status,
+        row.try_get("first_read_at")?,
+        deadline,
+        row.try_get("burned_at")?,
+    );
+    Ok((policy, state))
+}
+
 fn legacy_retention_state(
     legacy_status: i32,
     first_read_at: Option<i64>,
@@ -531,12 +555,22 @@ fn legacy_retention_state(
     burned_at: Option<i64>,
 ) -> Option<MessageRetentionState> {
     let lifecycle = match legacy_status {
+        RETENTION_ACTIVE
+            if burn_at.is_some_and(|deadline| deadline > Utc::now().timestamp_millis()) =>
+        {
+            MessageRetentionLifecycle::Active
+        }
+        RETENTION_ACTIVE => MessageRetentionLifecycle::Expired,
         LEGACY_BURN_STATUS_BURN_PENDING => MessageRetentionLifecycle::Scheduled,
         LEGACY_BURN_STATUS_BURNED => MessageRetentionLifecycle::Expired,
         LEGACY_BURN_STATUS_HARD_DELETED => MessageRetentionLifecycle::Purged,
         _ => return None,
     };
     let content_visibility = match lifecycle {
+        MessageRetentionLifecycle::Active => ContentVisibility::Hidden,
+        MessageRetentionLifecycle::Expired if legacy_status == RETENTION_ACTIVE => {
+            ContentVisibility::Purged
+        }
         MessageRetentionLifecycle::Purged => ContentVisibility::Purged,
         MessageRetentionLifecycle::Expired => ContentVisibility::Redacted,
         _ => ContentVisibility::Available,
@@ -546,7 +580,13 @@ fn legacy_retention_state(
         content_visibility: content_visibility as i32,
         first_triggered_at: first_read_at,
         expire_at: burn_at,
-        expired_at: burned_at,
+        expired_at: if legacy_status == RETENTION_ACTIVE
+            && lifecycle == MessageRetentionLifecycle::Expired
+        {
+            burn_at
+        } else {
+            burned_at
+        },
         purged_at: if lifecycle == MessageRetentionLifecycle::Purged {
             burned_at
         } else {
@@ -554,6 +594,25 @@ fn legacy_retention_state(
         },
         triggered_by_user_id: None,
     })
+}
+
+#[cfg(test)]
+#[test]
+fn retention_expired_history_has_no_reopen_visibility() {
+    let state = legacy_retention_state(2, None, Some(1), None).unwrap();
+    assert_eq!(state.lifecycle(), MessageRetentionLifecycle::Expired);
+    assert_eq!(state.content_visibility(), ContentVisibility::Purged);
+    assert_eq!(state.expired_at, Some(1));
+    assert!(legacy_retention_state(0, None, None, None).is_none());
+}
+
+#[cfg(test)]
+#[test]
+fn retention_active_history_stays_hidden_until_an_authorized_open() {
+    let state = legacy_retention_state(2, None, Some(i64::MAX), None).unwrap();
+    assert_eq!(state.lifecycle(), MessageRetentionLifecycle::Active);
+    assert_eq!(state.content_visibility(), ContentVisibility::Hidden);
+    assert_eq!(state.expire_at, Some(i64::MAX));
 }
 
 #[cfg(test)]

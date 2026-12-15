@@ -4,6 +4,23 @@ use std::collections::HashSet;
 
 use flare_im_server_runtime::error::Result;
 
+pub struct RetentionTarget<'a> {
+    pub conversation_id: &'a str,
+    pub server_id: &'a str,
+    pub sender_id: &'a str,
+}
+
+/// One availability bit per target in request order. Never returns the retained payload.
+#[async_trait::async_trait]
+pub trait RetentionReadPort: Send + Sync {
+    async fn available(
+        &self,
+        app_id: &str,
+        viewer: &str,
+        targets: &[RetentionTarget<'_>],
+    ) -> Result<Vec<bool>>;
+}
+
 /// 名册策略：名单由业务系统管理的群，调用者能否看到群通知里的身份由策略服务实时回答。
 #[async_trait::async_trait]
 pub trait RosterPolicy: Send + Sync {

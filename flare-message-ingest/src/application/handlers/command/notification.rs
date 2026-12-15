@@ -51,8 +51,6 @@ impl MessageIngestHandler {
             .map(|message| SendMessageCommand {
                 conversation_id: message.conversation_id.clone(),
                 message,
-                burn_enabled: false,
-                burn_after_read_seconds: None,
             })
             .collect();
         let results = self.batch_send_message(ctx, commands).await?;

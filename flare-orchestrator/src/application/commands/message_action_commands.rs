@@ -150,12 +150,8 @@ impl DeleteScope {
 
 #[derive(Debug, Clone, Serialize, Deserialize)]
 pub struct ReadBurnMessageCommand {
-    pub app_id: String,
     pub conversation_id: String,
     pub message_id: String,
-    pub reader_id: String,
-    pub read_at: DateTime<Utc>,
-    pub burn_after_read_seconds: i64,
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize)]

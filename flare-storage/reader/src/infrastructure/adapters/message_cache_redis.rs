@@ -12,7 +12,45 @@ use redis::{AsyncCommands, RedisError, aio::ConnectionManager};
 use std::collections::HashMap;
 use std::sync::Arc;
 
+use crate::domain::ports::{RetentionReadPort, RetentionTarget};
+use flare_im_core_contracts::message::retention_key;
 use flare_im_core_protocol::common::Message;
+
+#[async_trait::async_trait]
+impl RetentionReadPort for SharedRedisConnection {
+    async fn available(
+        &self,
+        app_id: &str,
+        viewer: &str,
+        targets: &[RetentionTarget<'_>],
+    ) -> Result<Vec<bool>> {
+        let mut conn = self
+            .get()
+            .await
+            .redis_context("Retention store unavailable")?;
+        let mut pipeline = redis::pipe();
+        for target in targets {
+            // The sender sees a placeholder until the last recipient consumes the message.
+            let field = if viewer == target.sender_id {
+                "body".to_owned()
+            } else {
+                format!("u:{viewer}")
+            };
+            pipeline
+                .cmd("HEXISTS")
+                .arg(retention_key(
+                    app_id,
+                    target.conversation_id,
+                    target.server_id,
+                ))
+                .arg(field);
+        }
+        pipeline
+            .query_async(&mut conn)
+            .await
+            .redis_context("Retention lookup failed")
+    }
+}
 
 /// Redis 错误分类（`redis_error_code`）：超时是 `OperationTimeout`；连不上、连接断开、其他 IO 失败与
 /// 需要重连的错误，以及 Redis 正在加载、集群不可用、主节点下线，是可重试的 `ServiceUnavailable`；

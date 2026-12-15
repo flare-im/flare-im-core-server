@@ -224,6 +224,14 @@ fn validate_rewrite(
     before: &MessageDraft,
     after: &MessageDraft,
 ) -> std::result::Result<(), &'static str> {
+    if after.transient_content != before.transient_content
+        || (before.transient_content
+            && (after.conversation_id != before.conversation_id
+                || after.message_id != before.message_id
+                || after.client_message_id != before.client_message_id))
+    {
+        return Err("rewritten draft changes retention or identity");
+    }
     if after.payload == before.payload {
         return Ok(());
     }
@@ -252,6 +260,20 @@ mod tests {
     use crate::hooks::registry::HookScope;
     use crate::hooks::selector::HookSelector;
     use crate::hooks::types::{HookSource, PreSendHook, pre_send_rejection};
+
+    #[test]
+    fn retention_rewrite_cannot_change_identity_or_downgrade_the_policy() {
+        let mut draft = MessageDraft::new(encoded("before"));
+        draft.transient_content = true;
+        let mut changed = draft.clone();
+        changed.payload = encoded("after");
+        assert!(validate_rewrite(&draft, &changed).is_ok());
+        changed.transient_content = false;
+        assert!(validate_rewrite(&draft, &changed).is_err());
+        changed.transient_content = true;
+        changed.conversation_id = Some("another".into());
+        assert!(validate_rewrite(&draft, &changed).is_err());
+    }
 
     fn ctx(app: &str) -> Ctx {
         Arc::new(Context::with_request_id("req-chain").with_app_id(app))

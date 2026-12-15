@@ -43,7 +43,9 @@ use flare_message_ingest::domain::aggregate::SessionCreationMode;
 use flare_message_ingest::domain::ports::{
     IdempotencyBegin, IdempotentRecord, IngestIdempotencyStore,
 };
-use flare_message_ingest::infrastructure::adapters::wal_noop::NoopWalRepository;
+use flare_message_ingest::infrastructure::adapters::wal_redis::{
+    RedisWalRepository, RedisWalSettings,
+};
 use tokio::io::{AsyncReadExt, AsyncWriteExt};
 
 /// 调用方等待一次发送的上限；到点即取消 `handle_send_message`。
@@ -114,6 +116,7 @@ impl IngestIdempotencyStore for MemoryIdempotency {
 struct GatedProducer {
     hang: AtomicBool,
     sends: AtomicUsize,
+    published: Mutex<Vec<Vec<u8>>>,
 }
 
 #[async_trait::async_trait]
@@ -127,6 +130,7 @@ impl Producer for GatedProducer {
         _headers: Option<HashMap<String, String>>,
     ) -> std::result::Result<(), ProducerError> {
         self.sends.fetch_add(1, Ordering::SeqCst);
+        self.published.lock().unwrap().push(_payload);
         if self.hang.load(Ordering::SeqCst) {
             std::future::pending::<()>().await;
         }
@@ -146,11 +150,11 @@ impl Producer for GatedProducer {
     }
 }
 
-struct NoRecipients;
+struct TestRecipients;
 
 type Recipients<'a, T> = Pin<Box<dyn Future<Output = Result<T>> + Send + 'a>>;
 
-impl RecipientRepository for NoRecipients {
+impl RecipientRepository for TestRecipients {
     fn get_message_recipients<'a>(
         &'a self,
         _ctx: &'a Ctx,
@@ -177,7 +181,7 @@ impl RecipientRepository for NoRecipients {
         _ctx: &'a Ctx,
         _conversation_id: &'a str,
     ) -> Recipients<'a, Vec<String>> {
-        Box::pin(async { Ok(Vec::new()) })
+        Box::pin(async { Ok(vec!["alice".into(), "bob".into(), "carol".into()]) })
     }
 
     fn get_conversation_member_count<'a>(
@@ -218,17 +222,24 @@ fn next_command(buf: &[u8]) -> Option<(usize, String)> {
     Some((pos, name))
 }
 
-/// 只够序列号分配用的 RESP 端点：`MULTI`/`INCR`/`EXEC` 按事务应答，`EXEC` 返回递增的 seq；
-/// `exec_hangs` 为真时 `EXEC` 暂不应答（模拟停机时序列号分配被打断）。其余命令答 `+OK`。
-async fn spawn_fake_redis(exec_hangs: Arc<AtomicBool>) -> String {
+/// Record the actual WAL transaction and answer sequence allocation in process.
+async fn spawn_fake_redis(
+    exec_hangs: Arc<AtomicBool>,
+    commands: Arc<Mutex<Vec<Vec<u8>>>>,
+) -> String {
     let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
     let addr = listener.local_addr().unwrap();
     let seq = Arc::new(AtomicUsize::new(0));
+    let retained_receipt = Arc::new(AtomicBool::new(false));
     tokio::spawn(async move {
         while let Ok((mut socket, _)) = listener.accept().await {
             let exec_hangs = Arc::clone(&exec_hangs);
             let seq = Arc::clone(&seq);
+            let retained_receipt = retained_receipt.clone();
+            let commands = commands.clone();
             tokio::spawn(async move {
+                let mut queued = 0;
+                let mut writes_receipt = false;
                 let mut pending = Vec::new();
                 let mut chunk = [0u8; 4096];
                 loop {
@@ -237,9 +248,35 @@ async fn spawn_fake_redis(exec_hangs: Arc<AtomicBool>) -> String {
                         Ok(n) => pending.extend_from_slice(&chunk[..n]),
                     }
                     while let Some((consumed, name)) = next_command(&pending) {
-                        pending.drain(..consumed);
+                        commands
+                            .lock()
+                            .unwrap()
+                            .push(pending.drain(..consumed).collect());
                         let reply = match name.as_str() {
-                            "INCR" => "+QUEUED\r\n".to_string(),
+                            "MULTI" => {
+                                queued = 0;
+                                "+OK\r\n".into()
+                            }
+                            "GET" if retained_receipt.load(Ordering::SeqCst) => {
+                                "$8\r\naccepted\r\n".into()
+                            }
+                            "GET" => "$7\r\nPENDING\r\n".into(),
+                            "SET" => {
+                                writes_receipt = true;
+                                queued += 1;
+                                "+QUEUED\r\n".into()
+                            }
+                            "INCR" | "HSET" | "ZADD" | "EXPIRE" | "PEXPIREAT" | "HDEL" | "ZREM" => {
+                                queued += 1;
+                                "+QUEUED\r\n".into()
+                            }
+                            "EXEC" => {
+                                if writes_receipt {
+                                    retained_receipt.store(true, Ordering::SeqCst);
+                                    writes_receipt = false;
+                                }
+                                format!("*{queued}\r\n{}", ":1\r\n".repeat(queued))
+                            }
                             "EVALSHA" | "EVAL" => {
                                 // 挂起期间不应答；同一连接上的应答有序，放开后再补上。
                                 while exec_hangs.load(Ordering::SeqCst) {
@@ -263,6 +300,7 @@ async fn spawn_fake_redis(exec_hangs: Arc<AtomicBool>) -> String {
 }
 
 struct Harness {
+    commands: Arc<Mutex<Vec<Vec<u8>>>>,
     handler: MessageIngestHandler,
     store: Arc<MemoryIdempotency>,
     producer: Arc<GatedProducer>,
@@ -283,17 +321,27 @@ impl Harness {
 }
 
 async fn harness() -> Harness {
+    let commands = Arc::new(Mutex::new(Vec::new()));
     let exec_hangs = Arc::new(AtomicBool::new(false));
-    let redis =
-        Arc::new(redis::Client::open(spawn_fake_redis(Arc::clone(&exec_hangs)).await).unwrap());
-    let sequence_allocator = SequenceAllocator::new(redis, 100)
+    let redis = Arc::new(
+        redis::Client::open(spawn_fake_redis(Arc::clone(&exec_hangs), commands.clone()).await)
+            .unwrap(),
+    );
+    let sequence_allocator = SequenceAllocator::new(redis.clone(), 100)
         .await
         .expect("fake redis handshake");
     let producer = Arc::new(GatedProducer::default());
     let message_ingest_service = Arc::new(MessageIngestService::new(
         MqPushRepository::new(producer.clone()),
-        Arc::new(NoRecipients),
-        Arc::new(NoopWalRepository),
+        Arc::new(TestRecipients),
+        Arc::new(RedisWalRepository::new(
+            redis,
+            RedisWalSettings {
+                wal_hash_key: Some("test:wal".into()),
+                wal_ttl_seconds: 86400,
+                wal_replay_claim_lease_ms: 30000,
+            },
+        )),
         Arc::new(sequence_allocator),
         MessageDefaults {
             default_business_type: "im".to_string(),
@@ -323,6 +371,7 @@ async fn harness() -> Harness {
     .with_idempotency(store.clone())
     .with_usage(usage.clone());
     Harness {
+        commands,
         handler,
         store,
         producer,
@@ -357,9 +406,99 @@ fn command() -> SendMessageCommand {
     SendMessageCommand {
         conversation_id: message.conversation_id.clone(),
         message,
-        burn_enabled: false,
-        burn_after_read_seconds: None,
     }
+}
+
+#[tokio::test]
+async fn retention_wal_separates_the_body_and_deduplicates_across_devices() {
+    use flare_im_core_protocol::common::{ContentVisibility, MessageSource, MessageType};
+    let h = harness().await;
+    let mut send = command();
+    send.message.message_type = MessageType::Text.into();
+    send.message.source = MessageSource::User.into();
+    let mut policy = flare_im_core_contracts::message::burn_after_read_policy(Some(10), None);
+    policy.visibility_after_expiration = ContentVisibility::Purged.into();
+    send.message.retention_policy = Some(policy);
+    let first = h
+        .handler
+        .handle_send_message(&ctx(), send.clone())
+        .await
+        .unwrap();
+    let another = Arc::new(
+        Context::with_request_id("retry")
+            .with_app_id("app-a")
+            .with_user_id("alice")
+            .with_device_id("device-b"),
+    );
+    let retry = h
+        .handler
+        .handle_send_message(&another, send.clone())
+        .await
+        .unwrap();
+    assert_eq!(first.message_id, retry.message_id);
+    // Simulate an ambiguous WAL acknowledgement and a stale in-process reservation.
+    // Redis still has the accepted receipt and must deny a second write of the body.
+    h.store.slots.lock().unwrap().clear();
+    assert!(h.handler.handle_send_message(&another, send).await.is_err());
+    assert_eq!(h.producer.sends.load(Ordering::SeqCst), 1);
+    let commands = h.commands.lock().unwrap();
+    let contains = |data: &[u8], token: &[u8]| data.windows(token.len()).any(|part| part == token);
+    let write = commands
+        .iter()
+        .position(|cmd| contains(cmd, b"test:wal\r\n") && contains(cmd, b"HSET"))
+        .unwrap();
+    assert!(contains(&commands[write - 1], b"MULTI"));
+    let transaction = &commands[write..];
+    let retained = transaction
+        .iter()
+        .position(|cmd| contains(cmd, b"hello"))
+        .unwrap();
+    let key =
+        flare_im_core_contracts::message::retention_key("app-a", "group-1", &first.message_id);
+    let payload = &transaction[retained];
+    assert!(contains(payload, key.as_bytes()));
+    assert!(
+        contains(payload, b"u:bob")
+            && contains(payload, b"u:carol")
+            && !contains(payload, b"u:alice")
+    );
+    assert!(contains(&transaction[retained + 1], b"PEXPIREAT"));
+    assert!(contains(&transaction[retained + 1], key.as_bytes()));
+    let receipt = transaction[retained + 2..]
+        .iter()
+        .take_while(|entry| !contains(entry, b"EXEC"))
+        .find(|entry| contains(entry, b"PXAT"))
+        .unwrap();
+    assert!(contains(receipt, b"SET") && contains(receipt, b"PXAT"));
+    assert!(contains(receipt, first.message_id.as_bytes()));
+    assert!(contains(receipt, b"idem:app-a:alice:group-1:client-1"));
+    assert!(
+        commands[..write]
+            .iter()
+            .any(|entry| contains(entry, b"WATCH"))
+    );
+    assert!(
+        transaction
+            .iter()
+            .position(|cmd| contains(cmd, b"EXEC"))
+            .unwrap()
+            > retained
+    );
+    assert_eq!(
+        commands
+            .iter()
+            .filter(|cmd| contains(cmd, b"hello"))
+            .count(),
+        1
+    );
+    assert!(
+        h.producer
+            .published
+            .lock()
+            .unwrap()
+            .iter()
+            .all(|wire| !contains(wire, b"hello"))
+    );
 }
 
 #[tokio::test]

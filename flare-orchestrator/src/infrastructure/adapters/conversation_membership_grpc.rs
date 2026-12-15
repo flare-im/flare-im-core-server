@@ -374,7 +374,13 @@ mod tests {
         struct Sent;
         #[async_trait::async_trait]
         impl MessageTargetRepository for Sent {
-            async fn message(&self, _: &Ctx, _: &str, id: &str) -> Result<Option<Message>> {
+            async fn message(
+                &self,
+                _: &Ctx,
+                _: &str,
+                id: &str,
+                _: Option<&str>,
+            ) -> Result<Option<Message>> {
                 Ok((id == "m1").then(|| Message {
                     server_id: "m1".into(),
                     conversation_id: "g".into(),

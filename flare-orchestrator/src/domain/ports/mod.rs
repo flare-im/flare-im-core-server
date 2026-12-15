@@ -3,6 +3,7 @@
 mod conversation_membership;
 mod message_target;
 mod read_watermark;
+mod retention;
 mod sequence_allocator;
 mod user_sync_compensation;
 mod user_sync_index;
@@ -10,6 +11,7 @@ mod user_sync_index;
 pub use conversation_membership::*;
 pub use message_target::*;
 pub use read_watermark::*;
+pub use retention::*;
 pub use sequence_allocator::*;
 pub use user_sync_compensation::*;
 pub use user_sync_index::*;

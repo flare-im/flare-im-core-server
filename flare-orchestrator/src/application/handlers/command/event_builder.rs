@@ -9,13 +9,11 @@
 //! - 类型安全：编译时检查必填字段
 
 use chrono::Utc;
-use flare_im_core_contracts::message::burn_after_read_policy;
 use flare_im_core_protocol::common::{
     ContentVisibility, CustomEvent, Event, EventType, MarkEvent, MessageContent,
     MessageDeleteEvent, MessageEditEvent, MessageRecallEvent, MessageRetentionExpiredEvent,
-    MessageRetentionLifecycle, MessageRetentionPolicy, MessageRetentionPurgedEvent,
-    MessageRetentionScheduledEvent, MessageRetentionState, PinEvent, ReactionEvent,
-    ReadReceiptEvent, UnmarkEvent, UnpinEvent, event,
+    MessageRetentionLifecycle, MessageRetentionPurgedEvent, MessageRetentionState, PinEvent,
+    ReactionEvent, ReadReceiptEvent, UnmarkEvent, UnpinEvent, event,
 };
 use prost::Message as ProstMessage;
 use uuid::Uuid;
@@ -47,19 +45,9 @@ fn decode_message_content(bytes: &[u8]) -> MessageContent {
     MessageContent::decode(bytes).unwrap_or_default()
 }
 
-fn retention_policy_after_read(burn_at: i64, event_time: i64) -> MessageRetentionPolicy {
-    burn_after_read_policy(
-        burn_at
-            .checked_sub(event_time)
-            .filter(|seconds| *seconds > 0),
-        Some(timestamp_seconds(burn_at)),
-    )
-}
-
 fn retention_state(
     lifecycle: MessageRetentionLifecycle,
     reader_id: Option<&str>,
-    first_triggered_at: Option<i64>,
     expire_at: Option<i64>,
     expired_at: Option<i64>,
     purged_at: Option<i64>,
@@ -72,7 +60,7 @@ fn retention_state(
     MessageRetentionState {
         lifecycle: lifecycle as i32,
         content_visibility: content_visibility as i32,
-        first_triggered_at: first_triggered_at.map(timestamp_seconds),
+        first_triggered_at: None,
         expire_at: expire_at.map(timestamp_seconds),
         expired_at: expired_at.map(timestamp_seconds),
         purged_at: purged_at.map(timestamp_seconds),
@@ -220,41 +208,6 @@ pub fn build_read_receipt_event(conversation_id: &str, user_id: &str, read_seq: 
     }
 }
 
-pub fn build_burn_scheduled_event(
-    _app_id: &str,
-    conversation_id: &str,
-    message_id: &str,
-    reader_id: Option<&str>,
-    burn_at: i64,
-    event_time: i64,
-) -> Event {
-    Event {
-        conversation_id: conversation_id.to_string(),
-        conversation_seq: 0,
-        r#type: EventType::EventMessageRetentionScheduled as i32,
-        created_at: now_millis(),
-        event_id: Uuid::new_v4().to_string(),
-        request_id: None,
-        payload: Some(event::Payload::RetentionScheduled(
-            MessageRetentionScheduledEvent {
-                conversation_id: conversation_id.to_string(),
-                server_msg_id: message_id.to_string(),
-                reader_id: reader_id.map(str::to_string),
-                policy: Some(retention_policy_after_read(burn_at, event_time)),
-                state: Some(retention_state(
-                    MessageRetentionLifecycle::Scheduled,
-                    reader_id,
-                    Some(event_time),
-                    Some(burn_at),
-                    None,
-                    None,
-                )),
-                scheduled_at: timestamp_seconds(event_time),
-            },
-        )),
-    }
-}
-
 pub fn build_burned_event(
     _app_id: &str,
     conversation_id: &str,
@@ -262,6 +215,29 @@ pub fn build_burned_event(
     reader_id: Option<&str>,
     burn_at: i64,
     burned_at: i64,
+) -> Event {
+    let state = retention_state(
+        MessageRetentionLifecycle::Expired,
+        reader_id,
+        Some(burn_at),
+        Some(burned_at),
+        None,
+    );
+    retention_expired_event(
+        conversation_id,
+        message_id,
+        reader_id,
+        state,
+        timestamp_seconds(burned_at),
+    )
+}
+
+pub(super) fn retention_expired_event(
+    conversation_id: &str,
+    message_id: &str,
+    reader_id: Option<&str>,
+    state: MessageRetentionState,
+    expired_at: i64,
 ) -> Event {
     Event {
         conversation_id: conversation_id.to_string(),
@@ -275,15 +251,8 @@ pub fn build_burned_event(
                 conversation_id: conversation_id.to_string(),
                 server_msg_id: message_id.to_string(),
                 reader_id: reader_id.map(str::to_string),
-                state: Some(retention_state(
-                    MessageRetentionLifecycle::Expired,
-                    reader_id,
-                    None,
-                    Some(burn_at),
-                    Some(burned_at),
-                    None,
-                )),
-                expired_at: timestamp_seconds(burned_at),
+                state: Some(state),
+                expired_at,
             },
         )),
     }
@@ -313,7 +282,6 @@ pub fn build_hard_deleted_event(
                 state: Some(retention_state(
                     MessageRetentionLifecycle::Purged,
                     reader_id,
-                    None,
                     burn_at,
                     burned_at,
                     Some(event_time),

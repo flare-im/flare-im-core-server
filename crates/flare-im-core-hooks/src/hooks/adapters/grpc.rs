@@ -307,6 +307,7 @@ fn build_draft(draft: &MessageDraft) -> ProtoHookMessageDraft {
         client_message_id: draft.client_message_id.clone().unwrap_or_default(),
         conversation_id: draft.conversation_id.clone().unwrap_or_default(),
         payload: draft.payload.clone(),
+        transient_content: draft.transient_content,
         headers: draft.headers.clone(),
         metadata: draft.metadata.clone(),
         message_type: String::new(),
@@ -333,6 +334,17 @@ fn apply_draft(target: &mut MessageDraft, source: ProtoHookMessageDraft) {
 
 #[cfg(test)]
 mod tests {
+    #[test]
+    fn retention_grpc_hook_cannot_clear_the_transient_flag() {
+        let mut draft = super::MessageDraft::new(vec![1]);
+        draft.transient_content = true;
+        let mut outbound = super::build_draft(&draft);
+        assert!(outbound.transient_content);
+        outbound.transient_content = false;
+        super::apply_draft(&mut draft, outbound);
+        assert!(draft.transient_content);
+    }
+
     /// A call the hook timeout cancels never reports its failure; dropping it unanswered still
     /// drops the cached channel, and an answered call keeps it.
     #[tokio::test]

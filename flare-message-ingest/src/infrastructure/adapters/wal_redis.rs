@@ -12,7 +12,9 @@ use redis::aio::ConnectionManager;
 use serde::{Deserialize, Serialize};
 use tokio::sync::OnceCell;
 
-use crate::domain::aggregate::MessageSubmission;
+use super::idempotency_redis::{PENDING_MARKER, RedisIngestIdempotencyStore};
+use crate::domain::aggregate::{MessageSubmission, RetainedPayload, SendAckDurability};
+use crate::domain::ports::IdempotentRecord;
 use crate::domain::write_repo::{WalPendingMessage, WalRepository};
 
 /// WAL 条目写入后至少这么久才能被重放认领：主路径通常在这之内发布完并删掉条目，
@@ -87,6 +89,57 @@ impl RedisWalRepository {
             config,
             connection: OnceCell::new(),
         }
+    }
+
+    async fn append_retained(
+        &self,
+        pipe: &mut redis::Pipeline,
+        submission: &MessageSubmission,
+        retained: &RetainedPayload,
+    ) -> Result<()> {
+        let failed =
+            |_| flare_im_server_runtime::error::FlareError::system("Redis WAL append failed");
+        // WATCH is connection-scoped. Never share this connection with other requests.
+        let mut conn = self
+            .client
+            .get_multiplexed_async_connection()
+            .await
+            .map_err(failed)?;
+        let key = &retained.idempotency_key;
+        let _: () = redis::cmd("WATCH")
+            .arg(key)
+            .query_async(&mut conn)
+            .await
+            .map_err(failed)?;
+        let marker: Option<String> = redis::cmd("GET")
+            .arg(key)
+            .query_async(&mut conn)
+            .await
+            .map_err(failed)?;
+        if marker.as_deref() != Some(PENDING_MARKER) || Self::now_millis() >= retained.expires_at_ms
+        {
+            return Err(flare_im_server_runtime::error::FlareError::system(
+                "message reservation unavailable",
+            ));
+        }
+        let receipt = IdempotentRecord {
+            server_id: submission.message_id.clone(),
+            conversation_seq: submission.message.conversation_seq,
+            durability: SendAckDurability::WalAccepted,
+            fingerprint: String::new(),
+        };
+        // The body, WAL, index and idempotency result form one acceptance decision.
+        pipe.cmd("SET")
+            .arg(key)
+            .arg(RedisIngestIdempotencyStore::encode(&receipt))
+            .arg("PXAT")
+            .arg(retained.expires_at_ms);
+        let result: Option<Vec<redis::Value>> =
+            pipe.query_async(&mut conn).await.map_err(failed)?;
+        result.ok_or_else(|| {
+            flare_im_server_runtime::error::FlareError::system("message reservation changed")
+        })?;
+        Ok(())
     }
 
     fn now_millis() -> i64 {
@@ -220,6 +273,7 @@ impl WalRepository for RedisWalRepository {
         submission: &'a MessageSubmission,
         app_id: &'a str,
         write_proof: Option<&'a str>,
+        retained: Option<&'a crate::domain::aggregate::RetainedPayload>,
     ) -> Pin<Box<dyn Future<Output = Result<()>> + Send + 'a>> {
         let _self = self; // 保持对 self 的引用
         let _submission = submission; // 保持对 submission 的引用
@@ -227,7 +281,6 @@ impl WalRepository for RedisWalRepository {
         Box::pin(async move {
             let wal_key = _self.require_wal_key()?;
 
-            let mut conn = _self.connection().await?;
             let pending_key = wal_pending_index_key(wal_key);
 
             // 使用 message.server_id 作为 WAL key（确保与查询时一致）
@@ -256,6 +309,20 @@ impl WalRepository for RedisWalRepository {
                 .arg(first_claimable_at_ms(now_ms))
                 .arg(&wal_message_id);
 
+            if let Some(retained) = retained {
+                let key = flare_im_core_contracts::message::retention_key(
+                    app_id,
+                    &submission.message.conversation_id,
+                    &wal_message_id,
+                );
+                // Write both the hidden WAL envelope and its single-use body in one MULTI.
+                // WAL cleanup and replay never touch this separately expiring key.
+                pipe.cmd("HSET").arg(&key).arg("body").arg(&retained.body);
+                for user in &retained.recipients {
+                    pipe.arg(format!("u:{user}")).arg(1);
+                }
+                pipe.cmd("PEXPIREAT").arg(&key).arg(retained.expires_at_ms);
+            }
             if _self.config.wal_ttl_seconds > 0 {
                 pipe.cmd("EXPIRE")
                     .arg(wal_key)
@@ -265,12 +332,16 @@ impl WalRepository for RedisWalRepository {
                     .arg(_self.config.wal_ttl_seconds);
             }
 
-            let _: Vec<redis::Value> = pipe.query_async(&mut conn).await.map_err(|e| {
-                flare_im_server_runtime::error::FlareError::system(format!(
-                    "Redis WAL append pipeline error: {}",
-                    e
-                ))
-            })?;
+            if let Some(retained) = retained {
+                _self
+                    .append_retained(&mut pipe, submission, retained)
+                    .await?;
+            } else {
+                let mut conn = _self.connection().await?;
+                let _: Vec<redis::Value> = pipe.query_async(&mut conn).await.map_err(|_| {
+                    flare_im_server_runtime::error::FlareError::system("Redis WAL append failed")
+                })?;
+            }
 
             tracing::trace!(
                 message_id = %wal_message_id,
@@ -578,14 +649,16 @@ mod tests {
                 ..RedisWalSettings::default()
             },
         );
-        repo.append(&submission(), "app-1", None).await.unwrap();
+        repo.append(&submission(), "app-1", None, None)
+            .await
+            .unwrap();
         assert!(repo.list_pending(10).await.unwrap().is_empty());
     }
 
     #[tokio::test]
     async fn append_fails_closed_when_wal_hash_key_missing() {
         let repo = repository_with_wal_key(None);
-        let result = repo.append(&submission(), "app-1", None).await;
+        let result = repo.append(&submission(), "app-1", None, None).await;
 
         assert!(result.is_err());
         assert!(
@@ -600,7 +673,7 @@ mod tests {
     #[tokio::test]
     async fn append_fails_closed_when_wal_hash_key_blank() {
         let repo = repository_with_wal_key(Some("  ".to_string()));
-        let result = repo.append(&submission(), "app-1", None).await;
+        let result = repo.append(&submission(), "app-1", None, None).await;
 
         assert!(result.is_err());
         assert!(

@@ -259,7 +259,7 @@ impl MessageOperationPolicy {
             .build_error()
         })?;
         let message = targets
-            .message(ctx, app_id, server_msg_id)
+            .message(ctx, app_id, server_msg_id, None)
             .await?
             // Delivered before it is stored: an operation right after sending is retried.
             .ok_or_else(|| {
@@ -280,6 +280,60 @@ impl MessageOperationPolicy {
             ));
         }
         Ok(message)
+    }
+
+    pub(crate) async fn retained_target(
+        &self,
+        ctx: &Ctx,
+        conversation_id: &str,
+        message_id: &str,
+    ) -> Result<(String, String, Message)> {
+        let refused = || denied(reason::FORBIDDEN, "retained message not available");
+        // A service delegate or administrator must never spend a user's grant.
+        let claims = ctx
+            .get_data::<VerifiedContext>()
+            .and_then(VerifiedContext::claims)
+            .filter(|c| {
+                c.actor_type == SignedActorType::User
+                    && !c.actor_id.trim().is_empty()
+                    && !c.app_id.trim().is_empty()
+                    && ctx.app_id() == Some(c.app_id.as_str())
+            })
+            .ok_or_else(refused)?;
+        let user = &claims.actor_id;
+        let app = &claims.app_id;
+        self.require_member(ctx, app, conversation_id, user, MembershipRead::Current)
+            .await?;
+        let targets = self.targets.as_ref().ok_or_else(|| {
+            ErrorBuilder::new(
+                ErrorCode::ServiceUnavailable,
+                "message visibility unavailable",
+            )
+            .build_error()
+        })?;
+        let target = targets
+            .message(ctx, app, message_id, Some(user))
+            .await?
+            .ok_or_else(|| {
+                ErrorBuilder::new(
+                    ErrorCode::ServiceUnavailable,
+                    "retained message not available",
+                )
+                .build_error()
+            })?;
+        if target.server_id != message_id
+            || target.conversation_id != conversation_id
+            || target.sender_id.is_empty()
+            || &target.sender_id == user
+            || target.conversation_seq == 0
+            || !matches!(
+                target.status(),
+                MessageStatus::Created | MessageStatus::Sent | MessageStatus::Persisted
+            )
+        {
+            return Err(refused());
+        }
+        Ok((app.clone(), user.clone(), target))
     }
 
     /// `user` must be a member of `conversation_id`, by an answer as recent as `read`.
@@ -555,7 +609,8 @@ impl MessageOperationPolicy {
                 "a plugin card is never edited",
             ));
         }
-        if !editable(message.content.as_ref())
+        if message.retention_state.is_some()
+            || !editable(message.content.as_ref())
             || message.status == MessageStatus::Recalled as i32
             || message.status == MessageStatus::Deleted as i32
         {

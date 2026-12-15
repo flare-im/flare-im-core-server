@@ -15,6 +15,7 @@ use std::sync::{Arc, Mutex};
 struct RecordingStorage {
     seen_app_id: Arc<Mutex<Option<String>>>,
     seen_user_id: Arc<Mutex<Option<String>>>,
+    messages: Vec<Message>,
 }
 
 #[async_trait]
@@ -43,7 +44,7 @@ impl MessageStorage for RecordingStorage {
         _limit: i32,
         _include_burned_placeholder: bool,
     ) -> AnyhowResult<Vec<Message>> {
-        unimplemented!()
+        Ok(self.messages.clone())
     }
 
     async fn query_conversations_message_windows(
@@ -55,7 +56,7 @@ impl MessageStorage for RecordingStorage {
         _newest_window: bool,
         _include_burned_placeholder: bool,
     ) -> AnyhowResult<Vec<(String, Vec<Message>)>> {
-        unimplemented!()
+        Ok(vec![("c".into(), self.messages.clone())])
     }
 
     async fn count_messages(
@@ -268,6 +269,139 @@ impl MessageStorage for RecordingStorage {
 
 /// 已分类的存储错误原样上报（gRPC 层按错误码回 DEADLINE_EXCEEDED、UNIMPLEMENTED 等），只有
 /// 未分类的系统错误包成数据库错误。修复前除「暂不可用」外都被包成数据库错误。
+fn retained_storage() -> Arc<RecordingStorage> {
+    use flare_im_core_protocol::common::{ContentVisibility, MessageContent};
+    let mut message = Message {
+        server_id: "m".into(),
+        conversation_id: "c".into(),
+        sender_id: "author".into(),
+        conversation_seq: 5,
+        content: Some(MessageContent::default()),
+        ..Default::default()
+    };
+    message
+        .enable_retention_after_read(10, ContentVisibility::Purged)
+        .unwrap();
+    message.retention_state.as_mut().unwrap().expire_at = Some(i64::MAX);
+    Arc::new(RecordingStorage {
+        messages: vec![message],
+        ..Default::default()
+    })
+}
+
+#[tokio::test]
+async fn retention_without_availability_cannot_publish_a_live_recipient_copy() {
+    let ctx = Arc::new(Context::with_request_id("history").with_app_id("app"));
+    let handler = MessageStorageQueryHandler::new(retained_storage());
+    let page = handler
+        .handle_query_conversations_message_windows(
+            &ctx,
+            &[("c".into(), 0)],
+            Some("recipient"),
+            10,
+            true,
+            true,
+        )
+        .await;
+    assert!(
+        page.is_err(),
+        "missing availability must fail closed, not leak or mark permanent expiry"
+    );
+}
+
+struct Receipts;
+
+#[async_trait]
+impl RetentionReadPort for Receipts {
+    async fn available(
+        &self,
+        app_id: &str,
+        viewer: &str,
+        targets: &[crate::domain::ports::RetentionTarget<'_>],
+    ) -> Result<Vec<bool>> {
+        assert_eq!(app_id, "app");
+        assert_eq!(targets.len(), 1);
+        assert_eq!(targets[0].conversation_id, "c");
+        assert_eq!(targets[0].server_id, "m");
+        assert_eq!(targets[0].sender_id, "author");
+        Ok(vec![viewer == "unread"])
+    }
+}
+
+#[tokio::test]
+async fn retention_consumed_is_final_per_viewer_across_seq_and_window_reads() {
+    use flare_im_core_protocol::common::{ContentVisibility, MessageRetentionLifecycle};
+    let ctx = Arc::new(Context::with_request_id("history").with_app_id("app"));
+    let handler =
+        MessageStorageQueryHandler::new(retained_storage()).with_retention(Arc::new(Receipts));
+    for (viewer, expected, visibility) in [
+        (
+            "read",
+            MessageRetentionLifecycle::Expired,
+            ContentVisibility::Purged,
+        ),
+        (
+            "unread",
+            MessageRetentionLifecycle::Active,
+            ContentVisibility::Hidden,
+        ),
+    ] {
+        let page = handler
+            .handle_query_messages_by_seq(
+                &ctx,
+                QueryMessagesBySeqQuery {
+                    user_id: Some(viewer.to_owned()),
+                    conversation_id: "c".into(),
+                    after_seq: 0,
+                    before_seq: None,
+                    limit: 10,
+                    include_burned_placeholder: true,
+                },
+            )
+            .await
+            .unwrap();
+        let windows = handler
+            .handle_query_conversations_message_windows(
+                &ctx,
+                &[("c".into(), 0)],
+                Some(viewer),
+                10,
+                true,
+                true,
+            )
+            .await
+            .unwrap();
+        for row in [&page.messages[0], &windows[0].messages[0]] {
+            assert_eq!(row.retention_lifecycle(), expected);
+            assert_eq!(
+                row.retention_state.as_ref().unwrap().content_visibility(),
+                visibility
+            );
+            assert!(row.content.is_none());
+            assert_eq!(row.conversation_seq, 5);
+        }
+    }
+}
+
+#[test]
+fn retention_expired_or_missing_deadline_never_reopens_even_without_a_cache() {
+    use flare_im_core_protocol::common::{ContentVisibility, MessageRetentionLifecycle};
+    for deadline in [None, Some(1)] {
+        let mut row = retained_storage().messages[0].clone();
+        row.retention_state.as_mut().unwrap().expire_at = deadline;
+        assert!(retention::message(&mut row).is_none());
+        assert_eq!(
+            row.retention_lifecycle(),
+            MessageRetentionLifecycle::Expired
+        );
+        assert_eq!(
+            row.retention_state.as_ref().unwrap().content_visibility(),
+            ContentVisibility::Purged
+        );
+        assert!(row.content.is_none());
+    }
+}
+
 #[test]
 fn classified_storage_errors_keep_their_code() {
     use flare_im_server_runtime::error::FlareError;

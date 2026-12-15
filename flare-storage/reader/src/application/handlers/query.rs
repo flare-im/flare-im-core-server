@@ -3,6 +3,7 @@
 
 mod group_history;
 mod records;
+mod retention;
 
 use chrono::DateTime;
 use flare_im_core_contracts::message::Message;
@@ -20,7 +21,7 @@ use crate::domain::aggregate::plugin_card::PluginCardCarrier;
 use crate::domain::aggregate::{
     ConversationMessageHead, MessageWriteLedgerEntry, MessageWriteLedgerQuery,
 };
-use crate::domain::ports::RosterPolicy;
+use crate::domain::ports::{RetentionReadPort, RosterPolicy};
 use crate::domain::read_repo::MessageStorage;
 
 /// 存储失败的统一包装：存储层已分类的错误（带错误码：数据库或缓存连不上、超时、解码失败、不支持、
@@ -74,6 +75,7 @@ where
     M: MessageStorage + Send + Sync,
 {
     storage: Arc<M>,
+    retention: Option<Arc<dyn RetentionReadPort>>,
     /// 群通知身份的名册策略；没配时群通知一律按不许看身份裁剪（fail closed）。
     roster_policy: Option<Arc<dyn RosterPolicy>>,
 }
@@ -85,8 +87,14 @@ where
     pub fn new(storage: Arc<M>) -> Self {
         Self {
             storage,
+            retention: None,
             roster_policy: None,
         }
+    }
+
+    pub fn with_retention(mut self, reader: Arc<dyn RetentionReadPort>) -> Self {
+        self.retention = Some(reader);
+        self
     }
 
     pub fn with_roster_policy(mut self, roster_policy: Arc<dyn RosterPolicy>) -> Self {
@@ -132,6 +140,12 @@ where
         self.storage
             .mark_plugin_card_copies(ctx, &mut carriers(&mut messages))
             .await;
+        self.project_retention(
+            ctx,
+            query.user_id.as_deref(),
+            messages.iter_mut().filter_map(retention::message),
+        )
+        .await?;
         self.protect_group_history(ctx, messages.iter_mut().map(group_history::carrier))
             .await;
 
@@ -170,6 +184,8 @@ where
             .await
             .map_err(|e| storage_error(e, "Failed to get message"))?;
         if let Some(found) = message.as_mut() {
+            self.project_retention(ctx, ctx.user_id(), retention::message(found).into_iter())
+                .await?;
             self.storage
                 .mark_plugin_card_copies(ctx, &mut [found as &mut dyn PluginCardCarrier])
                 .await;
@@ -202,6 +218,12 @@ where
             .search_messages(ctx, &query.filters, start_time, end_time, query.limit)
             .await
             .map_err(|e| storage_error(e, "Failed to search messages"))?;
+        self.project_retention(
+            ctx,
+            ctx.user_id(),
+            messages.iter_mut().filter_map(retention::message),
+        )
+        .await?;
         self.storage
             .mark_plugin_card_copies(ctx, &mut carriers(&mut messages))
             .await;
@@ -266,6 +288,12 @@ where
             .and_then(seq_of)
             .or(read_last_seq)
             .unwrap_or(0);
+        self.project_retention(
+            ctx,
+            query.user_id.as_deref(),
+            messages.iter_mut().filter_map(retention::message),
+        )
+        .await?;
         self.protect_group_history(ctx, messages.iter_mut().map(group_history::carrier))
             .await;
         let next_cursor = messages
@@ -308,6 +336,15 @@ where
             )
             .await
             .map_err(|e| storage_error(e, "Database query failed"))?;
+        self.project_retention(
+            ctx,
+            user_id,
+            windows
+                .iter_mut()
+                .flat_map(|(_, messages)| messages.iter_mut())
+                .filter_map(retention::message),
+        )
+        .await?;
         // One mark for the whole batch: one bindings lookup across every window.
         let mut page: Vec<&mut dyn PluginCardCarrier> = windows
             .iter_mut()
@@ -388,6 +425,19 @@ where
             .iter()
             .map(|event| event.wire_event_or_placeholder())
             .collect();
+        self.project_retention(
+            ctx,
+            ctx.user_id(),
+            events
+                .iter_mut()
+                .filter_map(|event| match event.payload.as_mut() {
+                    Some(flare_im_core_protocol::common::event::Payload::Message(message)) => {
+                        retention::event_message(message)
+                    }
+                    _ => None,
+                }),
+        )
+        .await?;
         // Messages carried by message events are marked like any message page.
         let mut page: Vec<&mut dyn PluginCardCarrier> = events
             .iter_mut()
