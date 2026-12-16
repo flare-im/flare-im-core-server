@@ -694,3 +694,34 @@ impl AdminImageUploadPolicy {
 /// Only server-validated user avatar bytes are written under this anonymous GET prefix.
 pub const PUBLIC_AVATAR_OBJECT_PREFIX: &str = "avatars";
 pub const PUBLIC_AVATAR_METADATA_KEY: &str = "public_avatar";
+/// A changed avatar is a new key, so an avatar object never changes and may be cached for a year.
+pub const PUBLIC_AVATAR_CACHE_CONTROL: &str = "public, max-age=31536000, immutable";
+
+/// The `Cache-Control` an object is written with: only public avatars get one.
+pub fn object_cache_control(object_key: &str) -> Option<&'static str> {
+    object_key
+        .strip_prefix(PUBLIC_AVATAR_OBJECT_PREFIX)
+        .is_some_and(|rest| rest.starts_with('/'))
+        .then_some(PUBLIC_AVATAR_CACHE_CONTROL)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn only_public_avatar_objects_are_written_immutable() {
+        assert_eq!(
+            object_cache_control("avatars/app-a/images/2026/12/16/f.png"),
+            Some(PUBLIC_AVATAR_CACHE_CONTROL)
+        );
+        for key in [
+            "app-a/images/2026/12/16/f.png",
+            "staging/avatars/app-a/f.png",
+            "avatarsx/app-a/f.png",
+            "avatars",
+        ] {
+            assert_eq!(object_cache_control(key), None, "{key}");
+        }
+    }
+}

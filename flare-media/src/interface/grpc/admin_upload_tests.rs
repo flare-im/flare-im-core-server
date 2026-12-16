@@ -130,7 +130,7 @@ fn init(bytes: &[u8]) -> AdminImageUploadRequest {
 }
 
 #[tokio::test]
-async fn staff_image_upload_seals_bytes_and_fences_principals_and_apps() {
+async fn staff_avatar_upload_seals_bytes_publishes_a_stable_address_and_fences_principals() {
     let objects = Arc::new(Objects::default());
     let h = serve_with(Some(objects.clone()), vec!["validator".into()]).await;
     let mut client = MediaServiceClient::new(h.channel.clone());
@@ -190,7 +190,7 @@ async fn staff_image_upload_seals_bytes_and_fences_principals_and_apps() {
         .unwrap()
         .into_inner();
     let staging_key = staging_key(&session.upload_url);
-    assert!(staging_key.starts_with("staging/"));
+    assert!(staging_key.starts_with("staging/avatars/"));
     for denied in [
         user.clone(),
         staff(&h, "app-a", "another-staff", "core:medias:write"),
@@ -240,6 +240,14 @@ async fn staff_image_upload_seals_bytes_and_fences_principals_and_apps() {
     assert_eq!(metadata.purpose, MediaPurpose::Avatar);
     let final_key = metadata.storage_path.as_ref().unwrap();
     assert_ne!(final_key, &staging_key);
+    // Staff-set avatars are published like a user's: public, under `avatars/`, a stable URL.
+    assert!(final_key.starts_with("avatars/"));
+    assert!(matches!(
+        metadata.access_type,
+        crate::domain::FileAccessType::Public
+    ));
+    let stable = format!("https://unsigned.invalid/{final_key}");
+    assert_eq!(metadata.url, stable);
     objects
         .bytes
         .lock()
@@ -263,9 +271,9 @@ async fn staff_image_upload_seals_bytes_and_fences_principals_and_apps() {
         .await
         .unwrap()
         .into_inner();
-    assert!(access.url.contains("ttl=3600"));
-    assert!(access.cdn_url.is_empty());
-    assert!(
+    assert_eq!(access.url, stable);
+    // The console reads the published avatar at the same stable address.
+    assert_eq!(
         admin
             .resolve_managed_file(management_request(
                 AdminFileId {
@@ -278,8 +286,8 @@ async fn staff_image_upload_seals_bytes_and_fences_principals_and_apps() {
             .await
             .unwrap()
             .get_ref()
-            .url
-            .contains("ttl=300")
+            .url,
+        stable
     );
     let foreign = token(&h.signer, SignedActorType::User, "app-b", "owner");
     assert_eq!(
@@ -298,8 +306,9 @@ async fn staff_image_upload_seals_bytes_and_fences_principals_and_apps() {
             .code(),
         Code::NotFound
     );
+    // A published avatar needs no signature: its address holds while signing is down.
     objects.fail_sign.store(true, Ordering::SeqCst);
-    assert!(
+    assert_eq!(
         client
             .get_file_url(raw(
                 GetFileUrlRequest {
@@ -311,8 +320,10 @@ async fn staff_image_upload_seals_bytes_and_fences_principals_and_apps() {
                 "owner"
             ))
             .await
-            .is_err(),
-        "never fall back to unsigned/CDN paths"
+            .unwrap()
+            .into_inner()
+            .url,
+        stable
     );
 }
 
@@ -480,11 +491,36 @@ async fn application_validator_is_explicit_narrow_and_app_bound() {
             .file_id,
         "avatar"
     );
-    let resolved = client
+    // An unpublished (private) avatar has no address a profile could keep.
+    assert_eq!(
+        client
+            .resolve_application_avatar_media(raw(
+                flare_im_core_protocol_grpc::media::ResolveApplicationAvatarMediaRequest {
+                    file_id: "avatar".into(),
+                    expires_in: 99999,
+                },
+                Some(&allowed),
+                "spoofed",
+                "spoofed",
+            ))
+            .await
+            .unwrap_err()
+            .code(),
+        Code::NotFound
+    );
+    // A published (public) application avatar resolves to its stable, unsigned address.
+    let published = MediaFileMetadata {
+        access_type: crate::domain::FileAccessType::Public,
+        url: "https://unsigned.invalid/avatars/app-a/avatar.png".into(),
+        storage_path: Some("avatars/app-a/avatar.png".into()),
+        ..metadata.clone()
+    };
+    h.metadata.save_metadata(&app, &published).await.unwrap();
+    let stable = client
         .resolve_application_avatar_media(raw(
             flare_im_core_protocol_grpc::media::ResolveApplicationAvatarMediaRequest {
                 file_id: "avatar".into(),
-                expires_in: 99999,
+                expires_in: 300,
             },
             Some(&allowed),
             "spoofed",
@@ -493,7 +529,8 @@ async fn application_validator_is_explicit_narrow_and_app_bound() {
         .await
         .unwrap()
         .into_inner();
-    assert!(resolved.url.contains("ttl=300") && resolved.cdn_url.is_empty());
+    assert_eq!(stable.url, published.url);
+    h.metadata.save_metadata(&app, &metadata).await.unwrap();
     assert_eq!(
         client
             .get_file_info(raw(

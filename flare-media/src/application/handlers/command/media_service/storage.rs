@@ -577,7 +577,9 @@ impl MediaService {
     ) -> Result<PresignedUrl> {
         ctx.ensure_not_cancelled().map_err(map_context_error)?;
         let app = require_app(ctx)?;
+        // A published avatar is a public object with a stable address, whoever owns it.
         if metadata.owner_kind == MediaOwnerKind::Application
+            && !matches!(metadata.access_type, FileAccessType::Public)
             || metadata.purpose == MediaPurpose::Image
         {
             return self

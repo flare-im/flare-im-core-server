@@ -118,7 +118,7 @@ impl MediaService for MediaGrpcHandler {
         let req = request.into_inner();
         let value = self
             .query_handler
-            .handle_resolve_application_avatar_media(&ctx, &req.file_id, i64::from(req.expires_in))
+            .handle_resolve_application_avatar_media(&ctx, &req.file_id)
             .await
             .into_grpc()?;
         Ok(Response::new(GetFileUrlResponse {

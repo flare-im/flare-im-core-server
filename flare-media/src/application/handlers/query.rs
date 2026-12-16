@@ -103,10 +103,9 @@ impl MediaQueryHandler {
         &self,
         ctx: &Context,
         file_id: &str,
-        expires_in: i64,
     ) -> Result<PresignedUrl> {
         self.domain_service
-            .resolve_application_avatar_media(ctx, file_id, expires_in)
+            .resolve_application_avatar_media(ctx, file_id)
             .await
     }
 

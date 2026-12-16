@@ -51,6 +51,10 @@ impl MediaService {
         command: Option<&crate::domain::StaffMediaCommand>,
     ) -> Result<DirectUploadSessionState> {
         let policy = self.admin_upload_policy(ctx, purpose)?;
+        if purpose == MediaPurpose::Avatar {
+            // A published avatar needs the same absolute stable base as a user's.
+            self.user_image_policy(mime_type, file_size, purpose)?;
+        }
         if self.metadata_store.is_none() {
             return Err(flare_im_server_runtime::flare_err!(
                 ErrorCode::ConfigurationError,
@@ -146,25 +150,23 @@ impl MediaService {
         Ok(metadata)
     }
 
+    /// The stable public address of an avatar the application owns.
     pub async fn resolve_application_avatar_media(
         &self,
         ctx: &Context,
         file_id: &str,
-        expires_in: i64,
     ) -> Result<PresignedUrl> {
         let metadata = self
             .validate_application_media(ctx, file_id, MediaPurpose::Avatar)
             .await?;
-        self.presign_authorized_metadata(
-            ctx,
-            &metadata,
-            if expires_in > 0 {
-                expires_in.min(300)
-            } else {
-                300
-            },
-        )
-        .await
+        // Callers store this address with the profile, so only a published avatar has one.
+        if !matches!(metadata.access_type, FileAccessType::Public) {
+            return Err(flare_im_server_runtime::flare_err!(
+                ErrorCode::MessageNotFound,
+                "application avatar is not published"
+            ));
+        }
+        self.presign_authorized_metadata(ctx, &metadata, 0).await
     }
 
     pub async fn resolve_user_image(

@@ -62,10 +62,10 @@ impl MediaService {
                 "registered image differs"
             ));
         }
-        if session.actor_kind == UploadActorKind::User
-            && session.purpose == MediaPurpose::Avatar
-            && (metadata.owner_kind != MediaOwnerKind::User
-                || metadata.owner_id.as_deref() != Some(session.actor_id.as_str())
+        if session.purpose == MediaPurpose::Avatar
+            && (session.actor_kind == UploadActorKind::User
+                && (metadata.owner_kind != MediaOwnerKind::User
+                    || metadata.owner_id.as_deref() != Some(session.actor_id.as_str()))
                 || metadata.purpose != MediaPurpose::Avatar
                 || !matches!(metadata.access_type, FileAccessType::Public)
                 || !metadata

@@ -187,9 +187,7 @@ impl MediaService {
             reference_count,
             status,
             grace_expires_at,
-            access_type: if session.actor_kind == UploadActorKind::User
-                && session.purpose == MediaPurpose::Avatar
-            {
+            access_type: if session.purpose == MediaPurpose::Avatar {
                 FileAccessType::Public
             } else {
                 FileAccessType::Private
@@ -230,7 +228,7 @@ impl MediaService {
     ) -> HashMap<String, String> {
         let mut metadata_map = session.metadata.clone();
         metadata_map.remove(crate::domain::PUBLIC_AVATAR_METADATA_KEY);
-        if session.actor_kind == UploadActorKind::User && session.purpose == MediaPurpose::Avatar {
+        if session.purpose == MediaPurpose::Avatar {
             metadata_map.insert(
                 crate::domain::PUBLIC_AVATAR_METADATA_KEY.into(),
                 "true".into(),
@@ -254,7 +252,8 @@ impl MediaService {
         metadata_map
     }
 
-    /// `(url, cdn_url)` for a direct upload; staff uploads get none since they are always signed.
+    /// `(url, cdn_url)` for a direct upload; staff uploads other than a public avatar get none
+    /// since they are always signed.
     fn direct_upload_urls(&self, session: &UploadSession, object_key: &str) -> (String, String) {
         let direct_base = self.object_repo.as_ref().and_then(|repo| repo.base_url());
         let cdn_base = self.config.cdn_base_url.clone().or_else(|| {
@@ -266,7 +265,7 @@ impl MediaService {
             .map(|base| Self::build_full_url(&base, object_key))
             .unwrap_or_else(|| object_key.to_string());
         let mut cdn_url = Self::client_cdn_url(cdn_base, object_key);
-        if session.actor_kind == UploadActorKind::Staff {
+        if session.actor_kind == UploadActorKind::Staff && session.purpose != MediaPurpose::Avatar {
             url.clear();
             cdn_url.clear();
         }

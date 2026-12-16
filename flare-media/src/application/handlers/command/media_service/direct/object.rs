@@ -10,7 +10,8 @@ pub(super) fn direct_upload_object_key(
     purpose: MediaPurpose,
 ) -> String {
     let key = object_repo.build_object_key_for(app_id, file_id, &metadata.file_name, file_category);
-    let key = if actor == UploadActorKind::User && purpose == MediaPurpose::Avatar {
+    // Every avatar, a user's or one staff set for the application, is a public object.
+    let key = if purpose == MediaPurpose::Avatar {
         format!("{}/{key}", crate::domain::PUBLIC_AVATAR_OBJECT_PREFIX)
     } else {
         key

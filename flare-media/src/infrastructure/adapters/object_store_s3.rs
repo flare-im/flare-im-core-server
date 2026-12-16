@@ -503,6 +503,7 @@ impl MediaObjectRepository for S3ObjectStore {
             .bucket(&self.bucket)
             .key(object_path)
             .content_type(mime_type)
+            .set_cache_control(crate::domain::object_cache_control(object_path).map(Into::into))
             .body(ByteStream::from(bytes.to_vec()))
             .send()
             .await
@@ -570,6 +571,7 @@ impl MediaObjectRepository for S3ObjectStore {
             .bucket(&self.bucket)
             .key(&key)
             .content_type(context.mime_type)
+            .set_cache_control(crate::domain::object_cache_control(&key).map(Into::into))
             .body(bs)
             .send()
             .await
