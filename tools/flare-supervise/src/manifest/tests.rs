@@ -367,6 +367,19 @@ fn service_conditional_requirement_must_be_local_inherited_and_not_overridden() 
 }
 
 #[test]
+fn core_manifest_hands_the_allocator_arena_cap_to_every_child() {
+    let manifest: Manifest =
+        toml::from_str(include_str!("../../../../release/supervise-core.toml")).unwrap();
+    for service in &manifest.services {
+        assert!(
+            manifest.env_allowed(service, "MALLOC_ARENA_MAX"),
+            "{}",
+            service.name
+        );
+    }
+}
+
+#[test]
 fn core_manifest_hands_the_control_issuer_key_only_to_its_verifiers() {
     let manifest: Manifest =
         toml::from_str(include_str!("../../../../release/supervise-core.toml")).unwrap();
