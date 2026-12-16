@@ -71,6 +71,8 @@ pub fn build_device_state_ack_frame(state: AppState) -> Frame {
     let ack = DeviceStateAck {
         state: state as i32,
         server_time: now_millis(),
+        // 只有不应答上报的通知（state 未指定）才带，见 `attention_subscriber_redis`。
+        other_device_attentive: false,
     };
     frame_with_system_command(
         device_state_ack(ack.encode_to_vec()),

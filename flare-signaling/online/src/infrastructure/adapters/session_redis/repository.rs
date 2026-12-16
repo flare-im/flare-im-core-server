@@ -1175,6 +1175,41 @@ return 1
             })?;
         Ok(())
     }
+
+    /// 发到 kick 频道旁边的 `{namespace}:attention`，网关在同一个 Redis 上订阅。
+    async fn broadcast_device_attention(
+        &self,
+        app_id: &str,
+        user_id: &str,
+        attentive_devices: &[String],
+    ) -> Result<()> {
+        use flare_im_core_service_kit::device_attention::{
+            DeviceAttention, attention_channel_of_kick,
+        };
+        let payload = serde_json::to_string(&DeviceAttention {
+            app_id: app_id.to_owned(),
+            user_id: user_id.to_owned(),
+            attentive_devices: attentive_devices.to_vec(),
+        })
+        .map_err(|e| {
+            flare_im_server_runtime::error::FlareError::system(format!(
+                "serialize device attention: {e}"
+            ))
+        })?;
+        let mut conn = self.kick_connection().await?;
+        let _: () = conn
+            .publish(
+                attention_channel_of_kick(&self.settings.kick_channel),
+                payload,
+            )
+            .await
+            .map_err(|e| {
+                flare_im_server_runtime::error::FlareError::system(format!(
+                    "publish device attention: {e}"
+                ))
+            })?;
+        Ok(())
+    }
 }
 
 #[path = "kick_commands.rs"]

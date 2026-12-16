@@ -371,6 +371,11 @@ impl Connection {
         self.attention
     }
 
+    /// 前台且在用：同一用户别的设备按多端策略压住提醒（与推送路由的判定相同）。
+    pub fn attentive(&self) -> bool {
+        self.app_state == DeviceAppState::Active && self.attention == DeviceAttention::Attentive
+    }
+
     /// 进入当前应用状态的时刻
     pub fn state_since(&self) -> DateTime<Utc> {
         self.state_since
@@ -645,6 +650,33 @@ mod tests {
         assert_eq!(session.attention(), DeviceAttention::Unspecified);
         assert_eq!(session.badge(), 9);
         assert_eq!(session.state_since(), later);
+    }
+
+    /// 只有前台且在用才算在用：后台里报的在用、前台空闲都不算。
+    #[test]
+    fn only_an_active_attentive_device_is_attentive() {
+        let mut session = create_test_session();
+        let at = session.state_since();
+        for (app_state, attention, attentive) in [
+            (DeviceAppState::Active, DeviceAttention::Attentive, true),
+            (DeviceAppState::Active, DeviceAttention::Idle, false),
+            (DeviceAppState::Active, DeviceAttention::Unspecified, false),
+            (DeviceAppState::Standby, DeviceAttention::Attentive, false),
+        ] {
+            session.report_device_state(
+                DeviceStateUpdate {
+                    app_state,
+                    attention,
+                    badge: 0,
+                },
+                at,
+            );
+            assert_eq!(
+                session.attentive(),
+                attentive,
+                "{app_state:?} {attention:?}"
+            );
+        }
     }
 
     /// 身份会话吊销：带身份会话 ID 的连接只按 ID 匹配；没有 ID 的按登记时刻不晚于截止时刻算。

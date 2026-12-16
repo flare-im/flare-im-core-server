@@ -362,6 +362,7 @@ fn log_gateway_placement(gateway_id: &str, region: &Option<String>, zone: &Optio
 }
 
 /// 4b. 撤销即断：若配了 token_store，订阅 kick 频道，收到撤销的 user_id 就关本地该用户连接。
+/// 同一个 Redis 上的 `{namespace}:attention`：把别的设备在不在用告诉该用户的本地连接。
 fn spawn_kick_revocation(
     access_config: &SignalingGatewayConfig,
     connection_manager: &Arc<ConnectionRegistry>,
@@ -369,6 +370,11 @@ fn spawn_kick_revocation(
 ) {
     if let Some(redis_url) = access_config.token_store_redis_url.clone() {
         let namespace = access_config.service.token_store_namespace.clone();
+        crate::infrastructure::adapters::attention_subscriber_redis::spawn_attention_subscriber(
+            redis_url.clone(),
+            namespace.clone(),
+            connection_manager.clone() as Arc<dyn ConnectionRegistryPort>,
+        );
         crate::infrastructure::adapters::revoke_subscriber_redis::spawn_revoke_subscriber(
             redis_url,
             namespace,

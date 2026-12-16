@@ -10,6 +10,7 @@ pub mod config;
 pub mod consumer_retry;
 pub mod control_auth;
 pub mod credential_watch;
+pub mod device_attention;
 pub mod discovery;
 pub mod gateway;
 pub mod gateway_auth;

@@ -333,6 +333,7 @@ where
             .map_err(|e| {
                 map_infra_error(e, ErrorCode::DatabaseError, "Failed to remove connection")
             })?;
+        self.announce_attention(app_id, &user_vo).await;
 
         info!(
             user_id = %user_id,
@@ -442,9 +443,39 @@ where
                     .session
                     .report_device_state(update, chrono::Utc::now());
             }
+            self.announce_attention(app_id, &user_vo).await;
         }
 
         Ok(recorded)
+    }
+
+    /// 把用户此刻在用的设备（[`Connection::attentive`]）广播给各网关，网关告诉这个用户的每条连接
+    /// 有没有别的设备在用，链路在线的设备据此按多端策略提醒。尽力而为：失败只记日志，这个用户下一次
+    /// 上报或登出时再发。
+    ///
+    /// shortcut: 踢线、网关失联清扫、TTL 过期移除的会话不广播，在用的设备这样消失后，别的设备要等
+    /// 这个用户下一次上报或登出才知道；要补就在那几处移除之后也调这里。
+    async fn announce_attention(&self, app_id: &str, user_id: &UserId) {
+        let connections = match self.repository.get_user_connections(app_id, user_id).await {
+            Ok(connections) if !connections.is_empty() => connections,
+            Ok(_) => return,
+            Err(error) => {
+                warn!(app_id, user_id = %user_id.as_str(), %error, "reading devices for attention failed");
+                return;
+            }
+        };
+        let attentive: Vec<String> = connections
+            .iter()
+            .filter(|connection| connection.attentive())
+            .map(|connection| connection.device_id().as_str().to_owned())
+            .collect();
+        if let Err(error) = self
+            .repository
+            .broadcast_device_attention(app_id, user_id.as_str(), &attentive)
+            .await
+        {
+            warn!(app_id, user_id = %user_id.as_str(), %error, "device attention broadcast failed");
+        }
     }
 
     pub async fn get_online_status(
@@ -778,10 +809,14 @@ mod tests {
     /// 一次踢线广播：`(device_id, connection_id, reason)`。
     type Kick = (Option<String>, Option<String>, String);
 
-    /// 准入挤掉的连接各按缘由收到踢线；其余操作与 [`NoopConversationRepository`] 相同。
+    /// 准入挤掉的连接各按缘由收到踢线；设备状态上报都记得下，用户的会话是 `connections`，在用设备
+    /// 的广播记进 `attention`；其余操作与 [`NoopConversationRepository`] 相同。
+    #[derive(Default)]
     struct EvictingRepository {
         evicted: Vec<EvictedConnection>,
         kicks: std::sync::Mutex<Vec<Kick>>,
+        connections: Vec<Connection>,
+        attention: std::sync::Mutex<Vec<Vec<String>>>,
     }
 
     impl ConversationRepository for EvictingRepository {
@@ -826,14 +861,21 @@ mod tests {
                 .fetch_statuses(app_id, user_ids)
                 .await
         }
+        async fn report_device_state(
+            &self,
+            _app_id: &str,
+            _conversation_id: &ConnectionId,
+            _user_id: &UserId,
+            _update: DeviceStateUpdate,
+        ) -> Result<bool> {
+            Ok(true)
+        }
         async fn get_user_connections(
             &self,
-            app_id: &str,
-            user_id: &UserId,
+            _app_id: &str,
+            _user_id: &UserId,
         ) -> Result<Vec<Connection>> {
-            NoopConversationRepository
-                .get_user_connections(app_id, user_id)
-                .await
+            Ok(self.connections.clone())
         }
         async fn remove_user_connections(
             &self,
@@ -888,6 +930,18 @@ mod tests {
             ));
             Ok(())
         }
+        async fn broadcast_device_attention(
+            &self,
+            _app_id: &str,
+            _user_id: &str,
+            attentive_devices: &[String],
+        ) -> Result<()> {
+            self.attention
+                .lock()
+                .unwrap()
+                .push(attentive_devices.to_vec());
+            Ok(())
+        }
     }
 
     fn evicted(device: &str, physical: &str, cause: EvictionCause) -> EvictedConnection {
@@ -910,7 +964,7 @@ mod tests {
                 evicted("device-a", "conn-a-old", EvictionCause::Replaced),
                 evicted("web-oldest", "conn-web-oldest", EvictionCause::DeviceCap),
             ],
-            kicks: std::sync::Mutex::new(Vec::new()),
+            ..Default::default()
         });
         let service = OnlineStatusService::<_, NoopConnectionEventPublisher>::new(
             Arc::clone(&repository),
@@ -977,7 +1031,7 @@ mod tests {
         OnlineStatusService::<_, NoopConnectionEventPublisher>::new(
             Arc::new(EvictingRepository {
                 evicted,
-                kicks: std::sync::Mutex::new(Vec::new()),
+                ..Default::default()
             }),
             "gateway-test".to_string(),
         )
@@ -1072,6 +1126,65 @@ mod tests {
             .expect("logout removes the session");
 
         assert!(revocations.0.lock().unwrap().is_empty());
+    }
+
+    /// 设备状态上报与登出之后，把这个用户此刻在用的设备广播给各网关：只算前台且在用的设备。
+    #[tokio::test]
+    async fn reports_and_logouts_announce_the_attentive_devices() {
+        let device = |id: &str, app_state, attention| {
+            Connection::create(ConnectionCreateParams {
+                user_id: UserId::new("alice".to_string()).unwrap(),
+                device_id: DeviceId::new(id.to_string()).unwrap(),
+                app_id: "app-a".to_string(),
+                device_platform: "pc".to_string(),
+                server_id: "server-1".to_string(),
+                gateway_id: "gateway-test".to_string(),
+                device_priority: Default::default(),
+                token_version: crate::domain::aggregate::TokenVersion::new(1).unwrap(),
+                initial_quality: None,
+                app_state,
+                attention,
+            })
+        };
+        use crate::domain::aggregate::{DeviceAppState, DeviceAttention};
+        let repository = Arc::new(EvictingRepository {
+            connections: vec![
+                device("desk", DeviceAppState::Active, DeviceAttention::Attentive),
+                device("laptop", DeviceAppState::Active, DeviceAttention::Idle),
+                device("phone", DeviceAppState::Standby, DeviceAttention::Attentive),
+            ],
+            ..Default::default()
+        });
+        let service = OnlineStatusService::<_, NoopConnectionEventPublisher>::new(
+            Arc::clone(&repository),
+            "gateway-test".to_string(),
+        );
+        let ctx = Context::root().with_app_id("app-a").with_user_id("alice");
+        let session = ConnectionId::new().into_inner();
+
+        let recorded = service
+            .report_device_state(
+                &ctx,
+                "alice",
+                &session,
+                DeviceStateUpdate {
+                    app_state: DeviceAppState::Active,
+                    attention: DeviceAttention::Attentive,
+                    badge: 0,
+                },
+            )
+            .await
+            .expect("the report is recorded");
+        assert!(recorded);
+        service
+            .logout(&ctx, "alice", &session)
+            .await
+            .expect("logout removes the session");
+
+        assert_eq!(
+            *repository.attention.lock().unwrap(),
+            vec![vec!["desk".to_string()], vec!["desk".to_string()]]
+        );
     }
 
     /// 投影库读不到时仍然拒绝登记（两种策略都是），但报的是暂时故障，不是 `APP_UNAVAILABLE`：

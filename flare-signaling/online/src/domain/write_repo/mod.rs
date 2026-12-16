@@ -190,6 +190,17 @@ pub trait ConversationRepository: Send + Sync {
         connection_id: Option<&str>,
         reason: &str,
     ) -> Result<()>;
+
+    /// 告诉各网关这个用户此刻在用（前台且 `ATTENTIVE`）的设备，网关再告诉这个用户在本节点的
+    /// 每条连接有没有别的设备在用。尽力而为；不支持的适配器什么都不发（多端策略在链路上不生效）。
+    async fn broadcast_device_attention(
+        &self,
+        _app_id: &str,
+        _user_id: &str,
+        _attentive_devices: &[String],
+    ) -> Result<()> {
+        Ok(())
+    }
 }
 
 /// 网关连接索引里一条会话当前的归属（读自 `session:{app}:{user}` 的那个字段），连同清扫器把

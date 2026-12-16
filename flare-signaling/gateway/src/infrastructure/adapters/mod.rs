@@ -3,6 +3,7 @@
 //! 每个 `domain/ports/*.rs` 中的 trait，在本目录有同名模块承载实现（Router / 仓储等）。
 
 mod ack_port;
+pub(crate) mod attention_subscriber_redis;
 pub(crate) mod build_floor_evictor;
 pub(crate) mod connection_build_reporter_redis;
 pub mod connection_context;
