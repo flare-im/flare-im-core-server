@@ -193,12 +193,11 @@ cargo build --manifest-path ../flare-im-plugin-runtime/flare-im-plugin-host/Carg
 
 **停止服务**：
 ```bash
-# 使用停止脚本（推荐）
-./scripts/stop_multi_gateway.sh
-
-# 或手动停止（查找并杀死进程）
-pkill -f "flare-"
+# 只停本栈：按 pid 文件，兜底只认本仓 target 产物且 --config 为本仓 config/ 的进程
+./scripts/stop_server.sh multi
 ```
+
+不要用 `pkill -f "flare-"`：共用 `target/` 的其它栈（worktree、`~/.flare-livesmoke`）会一起被杀。
 
 ---
 
@@ -380,11 +379,9 @@ SMOKE_PG_CONTAINER=<postgres 容器名> \
 # 查找占用端口的进程
 lsof -i :<port>
 
-# 停止旧进程
-pkill -f "flare-<service-name>"
-
-# 或使用启动脚本自动清理
-./scripts/start_multi_gateway.sh
+# 停止本栈旧进程；start_server.sh 启动前也只释放本栈残留占用的端口，
+# 其它栈或程序占着端口时只提示、不停止
+./scripts/stop_server.sh
 ```
 
 ### 2. 基础设施服务未启动

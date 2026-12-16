@@ -29,6 +29,8 @@ fi
 CARGO_TARGET_ROOT="${CARGO_TARGET_ROOT:-$PROJECT_ROOT/target}"
 CARGO_TARGET_ROOT="${CARGO_TARGET_ROOT%/}"
 LOGS_DIR="$PROJECT_ROOT/logs"
+CONFIG_DIR="$PROJECT_ROOT/config"
+source "$SCRIPT_DIR/lib/dev_process.sh"
 
 cleanup_launchctl_dev_labels() {
     if ! command -v launchctl >/dev/null 2>&1; then
@@ -145,18 +147,10 @@ stop_service() {
         fi
     fi
 
-    # 如果没有 PID 文件或 PID 已失效，继续按二进制名兜底清理。只认本仓 target 目录下的产物：
-    # 同机其它栈（别的 worktree / target 目录）的同名进程不受影响。
-    local pattern="^${CARGO_TARGET_ROOT}/(debug|release)/${bin}( |$)"
-    if pgrep -f "$pattern" > /dev/null 2>&1; then
-        echo -e "${YELLOW}   通过进程名停止 $service (${bin})...${NC}"
-        pkill -f "$pattern" 2>/dev/null || true
-        sleep 1
-        # 如果仍在运行，强制终止
-        if pgrep -f "$pattern" > /dev/null 2>&1; then
-            pkill -9 -f "$pattern" 2>/dev/null || true
-        fi
-        echo -e "${GREEN}      ✓ $service 已停止${NC}"
+    # 如果没有 PID 文件或 PID 已失效，按二进制名兜底清理本栈残留：只认本仓 target 产物且 --config
+    # 是本栈的 config/，共用 target/ 的其它栈（worktree、~/.flare-livesmoke）不受影响。
+    if stop_stack_processes "$CARGO_TARGET_ROOT" "$bin" "$CONFIG_DIR"; then
+        echo -e "${GREEN}      ✓ 已按进程名停止 $service (${bin})${NC}"
         return 0
     else
         echo -e "${YELLOW}   $service 未运行${NC}"

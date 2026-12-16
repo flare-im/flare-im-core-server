@@ -112,12 +112,22 @@ free_listen_port() {
     if [ -z "$pids" ]; then
         return 0
     fi
-    echo -e "${YELLOW}   释放端口 ${port}（残留监听 PID: ${pids}）...${NC}"
+    # 只停本栈的残留；别的栈或程序占着端口就留给它，启动会报端口占用。
+    local owned pid mine=""
+    owned=" $(pgrep -f "$(stack_process_pattern "$CARGO_TARGET_ROOT" 'flare-[a-z-]+' "$CONFIG_DIR")" | tr '\n' ' ') "
+    for pid in $pids; do
+        case "$owned" in
+            *" $pid "*) mine="$mine $pid" ;;
+            *) echo -e "${YELLOW}   端口 ${port} 被非本栈进程占用（PID ${pid}，$(ps -p "$pid" -o comm= 2>/dev/null)），不停止${NC}" ;;
+        esac
+    done
+    [ -n "$mine" ] || return 0
+    echo -e "${YELLOW}   释放端口 ${port}（本栈残留 PID:${mine}）...${NC}"
     # shellcheck disable=SC2086
-    kill $pids 2>/dev/null || true
+    kill $mine 2>/dev/null || true
     sleep 1
     # shellcheck disable=SC2086
-    kill -9 $pids 2>/dev/null || true
+    kill -9 $mine 2>/dev/null || true
 }
 
 # Keep one launch path: launchctl does not inherit this shell's environment.
@@ -687,11 +697,9 @@ for service in "${CORE_STOP_SERVICES[@]}"; do
             rm -f "$pid_file"
         fi
     fi
-    # 额外检查：按实际二进制名停止（message-orchestrator -> flare-orchestrator）。只认本启动器
-    # 自己 target 目录下的产物：同机其它栈（别的 worktree / target 目录）的同名进程不受影响，
-    # 本栈端口上的其它残留由下面按端口释放。
-    bin=$(service_binary_name "$service")
-    pkill -f "^${CARGO_TARGET_ROOT}/(debug|release)/${bin}( |$)" 2>/dev/null || true
+    # 额外检查：按实际二进制名停止本栈残留（message-orchestrator -> flare-orchestrator）。只认本栈
+    # target 产物且 --config 是本栈的 config/：共用 target/ 的其它栈（worktree、~/.flare-livesmoke）不受影响。
+    stop_stack_processes "$CARGO_TARGET_ROOT" "$(service_binary_name "$service")" "$CONFIG_DIR" || true
 done
 
 # 清理已知本地服务监听端口，避免 release/debug 切换或异常退出留下旧进程。
@@ -1067,9 +1075,9 @@ check_process() {
         if ps -p "$pid" > /dev/null 2>&1; then
             echo -e "${GREEN}   ✓ $service 正在运行 (PID: $pid)${NC}"
             return 0
-        elif pgrep -f "$CARGO_TARGET_BIN_DIR/$bin" > /dev/null 2>&1; then
+        elif pgrep -f "$(stack_process_pattern "$CARGO_TARGET_ROOT" "$bin" "$CONFIG_DIR")" > /dev/null 2>&1; then
             local actual_pid
-            actual_pid=$(pgrep -f "$CARGO_TARGET_BIN_DIR/$bin" | head -1)
+            actual_pid=$(pgrep -f "$(stack_process_pattern "$CARGO_TARGET_ROOT" "$bin" "$CONFIG_DIR")" | head -1)
             echo "$actual_pid" > "$pid_file"
             echo -e "${GREEN}   ✓ $service 正在运行 (PID: $actual_pid)${NC}"
             return 0
