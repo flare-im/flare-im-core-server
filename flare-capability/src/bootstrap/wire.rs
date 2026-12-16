@@ -12,6 +12,7 @@ use std::sync::Arc;
 use flare_im_core_capability_core::plugin::invocation::{
     PluginCallSigner, PluginCallVerifier, PluginRuntimeVerifier,
 };
+use flare_im_core_capability_core::plugin::runtime::ManifestCache;
 use flare_im_server_runtime::error::Result;
 
 use crate::application::handlers::command::app_notice::AppNoticeHandler;
@@ -88,6 +89,7 @@ mod capability_extension {
         db_pool: Option<Arc<PgPool>>,
         plugin_routes: Arc<PluginRouteBook>,
         plugin_channels: Arc<super::PluginChannels>,
+        manifests: Arc<super::ManifestCache>,
     ) -> Result<CapabilityExtensionStack> {
         use crate::infrastructure::adapters::capability::direct_recipient_resolver::DirectConversationRecipientResolver;
         use crate::infrastructure::adapters::capability::{
@@ -166,8 +168,15 @@ mod capability_extension {
         );
         if let Some(pool) = registry_pool {
             capability_grpc = capability_grpc.with_plugin_registry(
-                plugin_registry(config, pool, &plugin_routes, plugin_channels, audit.clone())
-                    .await?,
+                plugin_registry(
+                    config,
+                    pool,
+                    &plugin_routes,
+                    plugin_channels,
+                    audit.clone(),
+                    manifests,
+                )
+                .await?,
                 super::control_verifier(section)?,
             );
         }
@@ -195,6 +204,7 @@ mod capability_extension {
         plugin_routes: &Arc<PluginRouteBook>,
         plugin_channels: Arc<super::PluginChannels>,
         audit: Option<Arc<dyn CapabilityAuditLog>>,
+        manifests: Arc<super::ManifestCache>,
     ) -> Result<Arc<PluginRegistryHandler>> {
         let section = &config.service;
         let cipher = Arc::new(super::plugin_reconcile::config_cipher(&pool, section).await?);
@@ -202,7 +212,8 @@ mod capability_extension {
             crate::infrastructure::postgres_write::plugin_registry::PostgresPluginRegistry::new(
                 pool,
             )
-            .with_cipher(cipher),
+            .with_cipher(cipher)
+            .with_manifests(manifests),
         );
         let development = section.plugin.development;
         let reconciler = super::plugin_reconcile::reconciler(
@@ -631,6 +642,7 @@ mod plugin_routes {
         pool: Option<&Arc<PgPool>>,
         channels: &Arc<GrpcChannelResolver>,
         section: &CapabilitySection,
+        manifests: &Arc<super::ManifestCache>,
     ) -> Result<PluginRouteBook> {
         use base64::Engine;
         use flare_im_core_capability_core::plugin::invocation::PluginCallSigner;
@@ -675,6 +687,7 @@ mod plugin_routes {
                 Arc::new(
                     crate::infrastructure::postgres_read::plugin_authorization::PostgresPluginAuthorization::new(pool.clone())
                         .with_cipher(cipher)
+                        .with_manifests(Arc::clone(manifests))
                         .with_development(plugin.development),
                 ),
                 signer,
@@ -1207,7 +1220,7 @@ pub(crate) async fn initialize(
 
     let db_pool = hook_config_repository.as_ref().map(|r| r.connection_pool());
     let plugin_channels = plugin_channels(&section.plugin).await?;
-    let plugin_routes =
+    let (plugin_routes, manifests) =
         plugin_route_book(db_pool.as_ref(), &channels, &plugin_channels, section).await?;
     let CapabilityExtensionStack {
         capability_registry,
@@ -1216,7 +1229,7 @@ pub(crate) async fn initialize(
         capability_runtime,
         capability_switches,
     } = init_capability_extension_stack(
-        config, db_pool.clone(), Arc::clone(&plugin_routes), Arc::clone(&plugin_channels),
+        config, db_pool.clone(), Arc::clone(&plugin_routes), plugin_channels.clone(), manifests,
     ).await?;
     let entity_lifecycle_worker =
         plugin_routes::lifecycle_worker(&plugin_routes, capability_runtime.plugin_call_timeout);
@@ -1413,14 +1426,16 @@ async fn plugin_channels(
     Ok(Arc::new(PluginChannels::new(ca, settings.allow_insecure_local)))
 }
 
-/// 插件路由簿：插件调用适配器 + 运行时授权 + 卡片投递。
+/// 插件路由簿：插件调用适配器 + 运行时授权 + 卡片投递；连同进程唯一的清单缓存，
+/// 注册表与运行时授权共用，一份清单只解析一次。
 async fn plugin_route_book(
     db_pool: Option<&Arc<sqlx::PgPool>>,
     channels: &Arc<flare_im_core_service_kit::discovery::GrpcChannelResolver>,
     plugin_channels: &Arc<PluginChannels>,
     section: &CapabilitySection,
-) -> Result<Arc<crate::application::handlers::command::plugin_route_book::PluginRouteBook>> {
-    Ok(Arc::new(
+) -> Result<(Arc<PluginRouteBook>, Arc<ManifestCache>)> {
+    let manifests = Arc::new(ManifestCache::default());
+    let routes = Arc::new(
         plugin_routes::card_posting(
             plugin_routes::runtime_authorization(
                 crate::application::handlers::command::plugin_route_book::PluginRouteBook::new().with_plugin_invocation(
@@ -1433,13 +1448,15 @@ async fn plugin_route_book(
                 db_pool,
                 channels,
                 section,
+                &manifests,
             )?,
             db_pool,
             channels,
             section,
         )
         .await?,
-    ))
+    );
+    Ok((routes, manifests))
 }
 
 /// Control-plane admission from the configured issuer registry.

@@ -4,6 +4,8 @@
 mod package_registration;
 mod runner_commands;
 mod staff_commands;
+#[cfg(test)]
+mod tests;
 
 use std::sync::Arc;
 
@@ -460,12 +462,18 @@ impl PostgresPluginRegistry {
         Self {
             pool,
             cipher: Arc::new(PluginConfigCipher::default()),
-            manifests: Arc::new(ManifestCache::default()),
+            manifests: Arc::default(),
         }
     }
 
     pub fn with_cipher(mut self, cipher: Arc<PluginConfigCipher>) -> Self {
         self.cipher = cipher;
+        self
+    }
+
+    /// The process's manifest cache, shared with the authorization reader.
+    pub fn with_manifests(mut self, manifests: Arc<ManifestCache>) -> Self {
+        self.manifests = manifests;
         self
     }
 

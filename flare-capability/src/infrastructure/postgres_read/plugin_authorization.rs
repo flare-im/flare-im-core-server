@@ -1,7 +1,7 @@
 //! Plugin authorization: the platform's projection, durable, resolved against the registry.
 //!
-//! A dispatch reads a parsed snapshot. Manifests are cached by digest, forever: a digest names
-//! exact bytes. Resolved snapshots are cached by application and checked with one light query for
+//! A dispatch reads a parsed snapshot. Manifests are cached by digest in the process's one
+//! [`ManifestCache`], shared with the registry: a digest names exact bytes. Resolved snapshots are cached by application and checked with one light query for
 //! the projection version and the registry revision, so a new projection, a revocation or a runtime
 //! fact takes effect on the next read while an unchanged application parses nothing.
 use crate::domain::aggregate::AppProjectionOutcome;
@@ -36,7 +36,7 @@ struct CachedSnapshot {
 
 pub struct PostgresPluginAuthorization {
     pool: Arc<PgPool>,
-    manifests: ManifestCache,
+    manifests: Arc<ManifestCache>,
     resolved: DashMap<String, Arc<CachedSnapshot>>,
     /// `services.capability.plugin.development` (refused in the production tier): without it no
     /// development row is ever served.
@@ -50,7 +50,7 @@ impl PostgresPluginAuthorization {
     pub fn new(pool: Arc<PgPool>) -> Self {
         Self {
             pool,
-            manifests: ManifestCache::default(),
+            manifests: Arc::default(),
             resolved: DashMap::new(),
             development: false,
             cipher: Arc::new(PluginConfigCipher::default()),
@@ -58,6 +58,11 @@ impl PostgresPluginAuthorization {
     }
     pub fn with_cipher(mut self, cipher: Arc<PluginConfigCipher>) -> Self {
         self.cipher = cipher;
+        self
+    }
+    /// The process's manifest cache, so the registry and this reader parse a manifest once.
+    pub fn with_manifests(mut self, manifests: Arc<ManifestCache>) -> Self {
+        self.manifests = manifests;
         self
     }
     pub fn with_development(mut self, enabled: bool) -> Self {
