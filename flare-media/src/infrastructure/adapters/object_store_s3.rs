@@ -14,6 +14,7 @@ use chrono::{Datelike, Utc};
 use flare_im_server_runtime::error::{ErrorCode, Result, map_infra_error};
 use tokio::io::AsyncReadExt;
 
+use crate::domain::aggregate::signing_start;
 use crate::domain::ports::{MediaObjectRepository, ObjectRepositoryRef};
 use crate::domain::{ObjectStat, UploadContext, UploadedPartRecord};
 use flare_im_server_runtime::config::ObjectStorageResource;
@@ -600,6 +601,7 @@ impl MediaObjectRepository for S3ObjectStore {
         expires_in: i64,
         headers: &flare_im_core_contracts::media_response::MediaResponseHeaders,
     ) -> Result<String> {
+        let ttl = expires_in.clamp(1, 7 * 24 * 3600);
         let presigned = self
             .presign_client
             .get_object()
@@ -609,12 +611,13 @@ impl MediaObjectRepository for S3ObjectStore {
             .set_response_content_type(headers.content_type.clone())
             .set_response_cache_control(headers.cache_control.clone())
             .presigned(
-                aws_sdk_s3::presigning::PresigningConfig::expires_in(Duration::from_secs(
-                    (expires_in.max(1) as u64).min(7 * 24 * 3600),
-                ))
-                .map_err(|e| {
-                    map_infra_error(e, ErrorCode::ConfigurationError, "invalid presign config")
-                })?,
+                aws_sdk_s3::presigning::PresigningConfig::builder()
+                    .start_time(signing_start(Utc::now(), ttl).into())
+                    .expires_in(Duration::from_secs(ttl.unsigned_abs()))
+                    .build()
+                    .map_err(|e| {
+                        map_infra_error(e, ErrorCode::ConfigurationError, "invalid presign config")
+                    })?,
             )
             .await
             .map_err(|e| map_infra_error(e, ErrorCode::NetworkError, "failed to presign s3 URL"))?;
@@ -1351,6 +1354,18 @@ mod app_key_tests {
             url::Url::parse(&url).unwrap().path(),
             "/media/old-layout/2025/file.png"
         );
+    }
+
+    /// Loop L4 of the image-loading plan at the adapter: signing the same object again a moment
+    /// later yields the same URL, so URL-keyed caches (browser, Coil, Flutter) still hit. SigV4
+    /// dates have one-second resolution, hence the pause.
+    #[tokio::test]
+    async fn signing_the_same_object_again_soon_yields_the_same_url() {
+        let store = store();
+        let first = store.presign_object("app-a/photo.png", 3600).await.unwrap();
+        tokio::time::sleep(Duration::from_millis(1_100)).await;
+        let second = store.presign_object("app-a/photo.png", 3600).await.unwrap();
+        assert_eq!(first, second);
     }
 }
 

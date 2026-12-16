@@ -31,6 +31,7 @@ impl MediaService {
                 "application media storage path missing"
             )
         })?;
+        let now = Utc::now();
         let url = repository.presign_object(path, ttl).await?;
         if !is_absolute_http_url(&url) || metadata.is_user_image() && !url.starts_with("https://") {
             return Err(flare_im_server_runtime::flare_err!(
@@ -43,7 +44,7 @@ impl MediaService {
         Ok(PresignedUrl {
             url,
             cdn_url: String::new(),
-            expires_at: Utc::now() + Duration::seconds(ttl),
+            expires_at: signed_url_expiry(now, ttl),
         })
     }
 

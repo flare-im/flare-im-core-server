@@ -1,5 +1,5 @@
 use super::*;
-use crate::domain::aggregate::{authenticated_user, require_app, require_owner};
+use crate::domain::aggregate::{authenticated_user, require_app, require_owner, signed_url_expiry};
 use crate::domain::ports::LocalMediaReader;
 
 pub type MediaDownload =
@@ -586,7 +586,7 @@ impl MediaService {
         } else {
             self.config.default_ttl
         };
-        let expires_at = Utc::now() + Duration::seconds(expires_in);
+        let expires_at = signed_url_expiry(Utc::now(), expires_in);
 
         let object_path = metadata
             .storage_path()

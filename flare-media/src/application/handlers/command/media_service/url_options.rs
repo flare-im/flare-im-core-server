@@ -1,4 +1,5 @@
 use super::*;
+use crate::domain::aggregate::signed_url_expiry;
 use flare_im_core_contracts::media_response::MediaResponseHeaders;
 
 impl MediaService {
@@ -63,7 +64,7 @@ impl MediaService {
                     "signed media URL unavailable"
                 ));
             }
-            (url, (now + Duration::seconds(ttl)).min(approved.expires_at))
+            (url, signed_url_expiry(now, ttl).min(approved.expires_at))
         } else {
             let mut url = url::Url::parse(&approved.url).map_err(|_| {
                 flare_im_server_runtime::flare_err!(

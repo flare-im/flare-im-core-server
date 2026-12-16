@@ -1,5 +1,5 @@
 use super::*;
-use crate::domain::aggregate::{require_app, require_owner};
+use crate::domain::aggregate::{require_app, require_owner, signed_url_expiry};
 use flare_im_core_protocol::common::{Message, MessageStatus, message_content::Content};
 
 impl MediaService {
@@ -83,6 +83,7 @@ impl MediaService {
                     "signed attachment storage unavailable"
                 )
             })?;
+        let now = Utc::now();
         let url = repository
             .presign_object(
                 metadata.storage_path().unwrap_or(file_id),
@@ -100,7 +101,7 @@ impl MediaService {
         Ok(PresignedUrl {
             url,
             cdn_url: String::new(),
-            expires_at: Utc::now() + Duration::seconds(ACCESS_TTL_SECONDS),
+            expires_at: signed_url_expiry(now, ACCESS_TTL_SECONDS),
         })
     }
 }
