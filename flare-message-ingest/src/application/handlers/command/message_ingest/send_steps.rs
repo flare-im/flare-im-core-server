@@ -270,6 +270,23 @@ pub(super) fn message_with_burn_policy(
     Ok(message)
 }
 
+pub(super) fn persistence_mode_for(
+    profile: &crate::domain::aggregate::MessageProfile,
+    message: &flare_im_core_protocol::common::Message,
+) -> PersistenceMode {
+    if profile.is_temporary() {
+        PersistenceMode::ForcePushOnly
+    } else if profile.is_notification() {
+        // NotificationContent.persistent=false → 仅在线推送，不走 storage 队列（BusinessEphemeral）
+        match crate::domain::aggregate::notification_persistent(message) {
+            Some(false) => PersistenceMode::ForcePushOnly,
+            _ => PersistenceMode::Auto,
+        }
+    } else {
+        PersistenceMode::Auto
+    }
+}
+
 #[cfg(test)]
 mod retention_tests {
     use super::*;
@@ -317,22 +334,5 @@ mod retention_tests {
             ..Default::default()
         });
         assert!(message_with_burn_policy(send(MessageType::Text, content, 11)).is_err());
-    }
-}
-
-pub(super) fn persistence_mode_for(
-    profile: &crate::domain::aggregate::MessageProfile,
-    message: &flare_im_core_protocol::common::Message,
-) -> PersistenceMode {
-    if profile.is_temporary() {
-        PersistenceMode::ForcePushOnly
-    } else if profile.is_notification() {
-        // NotificationContent.persistent=false → 仅在线推送，不走 storage 队列（BusinessEphemeral）
-        match crate::domain::aggregate::notification_persistent(message) {
-            Some(false) => PersistenceMode::ForcePushOnly,
-            _ => PersistenceMode::Auto,
-        }
-    } else {
-        PersistenceMode::Auto
     }
 }
