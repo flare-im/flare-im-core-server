@@ -240,3 +240,27 @@ fn origin_keys_name_the_sender_only_where_the_body_does() {
         ChatKind::Notice
     );
 }
+
+/// r19（X2）worker 一侧：系统消息声明不响、不计角标时不出提示；只关声音的不带声音；没声明的照旧响铃。
+#[test]
+fn a_system_message_alert_follows_its_declared_sound_and_badge() {
+    use flare_im_core_protocol::common::SystemContent;
+
+    let system = |play_sound, show_badge| {
+        event_task(message_with_content(Content::System(SystemContent {
+            event_kind: "x.y".into(),
+            body: "notice".into(),
+            play_sound,
+            show_badge,
+            ..Default::default()
+        })))
+    };
+    assert!(matches!(
+        push_plan(&system(Some(false), Some(false))).expect("plan"),
+        PushPlan::Nothing
+    ));
+    let badged = alert_of(&system(Some(false), Some(true)));
+    assert!(!badged.play_sound && badged.show_badge);
+    let plain = alert_of(&system(None, None));
+    assert!(plain.play_sound && !plain.show_badge);
+}

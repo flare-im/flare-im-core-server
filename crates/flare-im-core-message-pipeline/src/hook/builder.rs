@@ -239,6 +239,7 @@ pub fn build_draft_from_request(request: &Message) -> Result<MessageDraft> {
     if let Some(conv) = non_empty(request.conversation_id.clone()) {
         draft.set_conversation_id(conv);
     }
+    draft.offline_push_info = request.offline_push_info.clone();
     draft.headers = request
         .attributes
         .get(EXTRA_KEY_TAGS)
@@ -391,6 +392,7 @@ pub fn apply_draft_to_request(request: &mut Message, draft: &MessageDraft) -> Re
     if let Some(conv) = draft.conversation_id.as_ref() {
         request.conversation_id = conv.clone();
     }
+    request.offline_push_info = draft.offline_push_info.clone();
     if let Ok(tags_json) = serde_json::to_string(&draft.headers) {
         request
             .attributes
@@ -676,6 +678,31 @@ mod tests {
         apply_draft_to_request(&mut message, &draft).unwrap();
 
         assert_eq!(message.content, Some(text("***")));
+    }
+
+    /// 推送展示随草稿往返：Hook 填的标题写回消息，原有字段保留。
+    #[test]
+    fn a_push_title_set_by_a_hook_reaches_the_message() {
+        use flare_im_core_protocol::common::OfflinePushInfo;
+
+        let mut message = Message {
+            content: Some(text("hello")),
+            offline_push_info: Some(OfflinePushInfo {
+                payload: "route".into(),
+                ..Default::default()
+            }),
+            ..Default::default()
+        };
+        let mut draft = build_draft_from_request(&message).unwrap();
+        assert_eq!(draft.offline_push_info, message.offline_push_info);
+        if let Some(info) = draft.offline_push_info.as_mut() {
+            info.title = "t".into();
+        }
+
+        apply_draft_to_request(&mut message, &draft).unwrap();
+
+        let info = message.offline_push_info.expect("push info");
+        assert_eq!((info.title.as_str(), info.payload.as_str()), ("t", "route"));
     }
 
     /// 没有正文的消息不会被写回一个空内容。

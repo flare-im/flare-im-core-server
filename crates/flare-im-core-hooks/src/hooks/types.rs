@@ -5,6 +5,7 @@ use std::time::Duration;
 
 use crate::Ctx;
 use async_trait::async_trait;
+use flare_im_core_protocol::common::OfflinePushInfo;
 use flare_im_server_runtime::error::{ErrorBuilder, FlareError, Result};
 use serde::{Deserialize, Serialize};
 use serde_json::Value as JsonValue;
@@ -52,6 +53,9 @@ pub struct MessageDraft {
     pub metadata: HashMap<String, String>,
     #[serde(default)]
     pub extra: HashMap<String, JsonValue>,
+    /// 消息的离线推送展示；Hook 可改写，经 gRPC 草稿往返（wire 类型不进 JSON）。
+    #[serde(skip)]
+    pub offline_push_info: Option<OfflinePushInfo>,
 }
 
 impl MessageDraft {
@@ -65,6 +69,7 @@ impl MessageDraft {
             headers: HashMap::new(),
             metadata: HashMap::new(),
             extra: HashMap::new(),
+            offline_push_info: None,
         }
     }
 

@@ -14,6 +14,10 @@ pub fn message_has_mobile_alert(message: &Message) -> bool {
                 && !notice.show_badge
                 && !notice.play_sound)
         }
+        // 系统消息：声音与角标都明确关掉才不提示；没声明按普通消息。
+        Some(Content::System(system)) => {
+            !(system.play_sound == Some(false) && system.show_badge == Some(false))
+        }
         _ => true,
     }
 }
@@ -26,19 +30,20 @@ pub fn event_has_mobile_alert(event: &Event) -> bool {
 /// 一条消息对「没被点名的普通接收者」的提示等级。
 ///
 /// 是否点名因接收者而异，由推送路由在逐个接收者时升到 [`AlertClass::Mention`]；这里不看提及。
-/// 通知类内容：要响铃的是普通消息，只计角标或只进列表的静默更新，三者皆无则不提示。
+/// 通知类与系统消息按内容声明的提醒策略：要响铃的是普通消息，不响但仍要提示（计角标、进列表）的是
+/// 静默更新，都不要则不提示。系统消息没声明的按普通消息；其余内容一律是普通消息。
 pub fn message_alert_class(message: &Message) -> AlertClass {
-    match message.content.as_ref().and_then(|c| c.content.as_ref()) {
-        Some(Content::Notification(notice)) => {
-            if notice.play_sound {
-                AlertClass::Normal
-            } else if message_has_mobile_alert(message) {
-                AlertClass::Silent
-            } else {
-                AlertClass::None
-            }
-        }
-        _ => AlertClass::Normal,
+    let play_sound = match message.content.as_ref().and_then(|c| c.content.as_ref()) {
+        Some(Content::Notification(notice)) => notice.play_sound,
+        Some(Content::System(system)) => system.play_sound != Some(false),
+        _ => true,
+    };
+    if play_sound {
+        AlertClass::Normal
+    } else if message_has_mobile_alert(message) {
+        AlertClass::Silent
+    } else {
+        AlertClass::None
     }
 }
 
@@ -106,7 +111,7 @@ pub fn device_digest_collapse_key(app_id: &str, user_id: &str, device_id: &str) 
 #[cfg(test)]
 mod tests {
     use super::*;
-    use flare_im_core_protocol::common::{MessageContent, NotificationContent};
+    use flare_im_core_protocol::common::{MessageContent, NotificationContent, SystemContent};
     #[test]
     fn sync_facts_keep_their_carrier_but_cannot_become_mobile_alerts() {
         let mut message = Message {
@@ -167,6 +172,49 @@ mod tests {
                 play_sound: true,
                 ..Default::default()
             })),
+            AlertClass::Normal
+        );
+    }
+
+    fn system_message(play_sound: Option<bool>, show_badge: Option<bool>) -> Message {
+        Message {
+            content: Some(MessageContent {
+                content: Some(Content::System(SystemContent {
+                    event_kind: "x.y".into(),
+                    body: "notice".into(),
+                    play_sound,
+                    show_badge,
+                    ..Default::default()
+                })),
+            }),
+            ..Default::default()
+        }
+    }
+
+    /// r19（X2）：系统消息带的提醒策略与通知类内容同一规则（I4）。都关掉的既不响铃也不计角标
+    /// （不提示，送达确认也不跟踪），只关声音的静默更新，没声明的照旧按普通消息。
+    #[test]
+    fn a_system_message_that_declines_sound_and_badge_neither_rings_nor_counts() {
+        let quiet = system_message(Some(false), Some(false));
+        assert_eq!(message_alert_class(&quiet), AlertClass::None);
+        assert!(!message_has_mobile_alert(&quiet));
+        assert!(!alert_class_needs_delivery_watch(message_alert_class(
+            &quiet
+        )));
+        assert_eq!(
+            message_alert_class(&system_message(Some(false), None)),
+            AlertClass::Silent
+        );
+        assert_eq!(
+            message_alert_class(&system_message(Some(false), Some(true))),
+            AlertClass::Silent
+        );
+        assert_eq!(
+            message_alert_class(&system_message(None, None)),
+            AlertClass::Normal
+        );
+        assert_eq!(
+            message_alert_class(&system_message(Some(true), Some(false))),
             AlertClass::Normal
         );
     }

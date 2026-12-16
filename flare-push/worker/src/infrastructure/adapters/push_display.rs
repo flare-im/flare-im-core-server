@@ -718,14 +718,19 @@ fn message_shown(message: &flare_im_core_protocol::common::Message, envelope: &P
         (String::new(), None)
     };
     // I4：业务经 offline_push_info 给的文案优先，没给的字段按内容补。它不决定响不响：`sound` 空着
-    // 表示按用户设置，各通道一律用系统默认音；响铃只看内容自己的声明（通知类内容的 play_sound），
-    // 其余内容类型（含系统消息）同一规则。
+    // 表示按用户设置，各通道一律用系统默认音；响铃只看内容自己的声明（通知类与系统消息的
+    // play_sound，系统消息没声明按响铃），其余内容类型同一规则。
     let info = message.offline_push_info.as_ref();
     let (content_title, play_sound, content_badge) = match content {
         Some(Content::Notification(notice)) => (
             clean_title(&notice.title),
             notice.play_sound,
             notice.show_badge,
+        ),
+        Some(Content::System(system)) => (
+            None,
+            system.play_sound != Some(false),
+            system.show_badge == Some(true),
         ),
         _ => (None, true, false),
     };

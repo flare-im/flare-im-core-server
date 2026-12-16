@@ -89,6 +89,8 @@ Flare IM Core 使用强类型消息体和领域事件表达稳定协议语义。
 - 系统消息默认持久化，参与 `conversation_seq`。
 - `event_kind` 使用稳定键，建议 `domain.entity.action`。
 - 展示文案可以放 `body`，结构化字段放 `attributes` 或 `payload`。
+- 提醒策略用 `play_sound`、`show_badge`，与 `NotificationContent` 同一规则：不设按普通消息响铃、计角标；
+  `play_sound=false` 只静默更新通知与角标；两者都是 `false` 时不提醒、不计角标。
 - 系统消息是时间线内容，不等于服务间领域事件。
 
 ## NotificationContent

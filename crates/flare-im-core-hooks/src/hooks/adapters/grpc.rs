@@ -314,6 +314,7 @@ fn build_draft(draft: &MessageDraft) -> ProtoHookMessageDraft {
         parent_message_id: String::new(),
         is_silent: false,
         extension_bag: None,
+        offline_push_info: draft.offline_push_info.clone(),
     }
 }
 
@@ -330,6 +331,10 @@ fn apply_draft(target: &mut MessageDraft, source: ProtoHookMessageDraft) {
     target.payload = source.payload;
     target.headers = source.headers;
     target.metadata = source.metadata;
+    // 没返回（含不认识该字段的旧 Hook）就保持原值：Hook 只能改写推送展示，不能清掉它。
+    if source.offline_push_info.is_some() {
+        target.offline_push_info = source.offline_push_info;
+    }
 }
 
 #[cfg(test)]
@@ -343,6 +348,31 @@ mod tests {
         outbound.transient_content = false;
         super::apply_draft(&mut draft, outbound);
         assert!(draft.transient_content);
+    }
+
+    /// 推送展示随草稿给 Hook，Hook 返回的值写回；没返回的（旧 Hook）保持原值，不被清掉。
+    #[test]
+    fn a_hook_rewrites_the_push_display_but_cannot_drop_it() {
+        use flare_im_core_protocol::common::OfflinePushInfo;
+
+        let mut draft = super::MessageDraft::new(vec![1]);
+        draft.offline_push_info = Some(OfflinePushInfo {
+            body: "b".into(),
+            ..Default::default()
+        });
+        let mut outbound = super::build_draft(&draft);
+        assert_eq!(outbound.offline_push_info, draft.offline_push_info);
+        if let Some(info) = outbound.offline_push_info.as_mut() {
+            info.title = "t".into();
+        }
+        super::apply_draft(&mut draft, outbound.clone());
+        assert_eq!(draft.offline_push_info, outbound.offline_push_info);
+        outbound.offline_push_info = None;
+        super::apply_draft(&mut draft, outbound);
+        assert_eq!(
+            draft.offline_push_info.as_ref().map(|info| info.title.as_str()),
+            Some("t")
+        );
     }
 
     /// A call the hook timeout cancels never reports its failure; dropping it unanswered still

@@ -57,6 +57,11 @@ headers and metadata, so send all three back. `payload` must decode as a `Messag
 not empty a message that had content; otherwise the rewrite failed (see §5). To change nothing,
 leave `draft` unset.
 
+The draft also carries the message's `offline_push_info` (push title, body, sound, badge and the
+opaque tap route). A returned value replaces it, for example to give the push a title; leaving it
+unset keeps the message's own value, so a hook cannot clear it. The gRPC hook carries this field;
+the webhook draft does not.
+
 ## 4. One chain
 
 Message Ingest runs one chain per send, serially:

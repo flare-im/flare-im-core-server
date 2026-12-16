@@ -558,6 +558,53 @@ fn event_corrections_collect_reads_and_recalls() {
     assert!(EventCorrections::of(&EventPushRequest::default()).is_empty());
 }
 
+/// r19（X2）：系统消息声明不响、不计角标（I4），闸门照办：不推送，也不计进角标，之后的普通消息
+/// 角标从 1 起；只关声音的系统消息静默更新，照样计角标。
+#[tokio::test]
+async fn a_system_message_that_declines_sound_and_badge_neither_rings_nor_counts() {
+    use flare_im_core_protocol::common::{MessageContent, SystemContent, message_content::Content};
+
+    async fn send_system(rig: &Rig, play_sound: Option<bool>, show_badge: Option<bool>) {
+        let mut message = group_message("m-1", 1);
+        message.content = Some(MessageContent {
+            content: Some(Content::System(SystemContent {
+                event_kind: "x.y".into(),
+                body: "notice".into(),
+                play_sound,
+                show_badge,
+                ..Default::default()
+            })),
+        });
+        rig.router
+            .handle_message(&app_ctx(), message_request(&["alice"], message))
+            .await
+            .expect("handle_message");
+    }
+
+    let declined = rig(false, UserPrefs::default(), AppNotifyPolicy::default());
+    send_system(&declined, Some(false), Some(false)).await;
+    assert!(
+        declined.tasks().is_empty(),
+        "X2: a system message that declines sound and badge still reached the device"
+    );
+    declined.send("m-2", 2).await;
+    let tasks = declined.tasks();
+    assert_eq!(tasks.len(), 1);
+    assert_eq!(disposition(&tasks[0]), PushDisposition::Loud);
+    assert_eq!(
+        tasks[0].badge,
+        Some(1),
+        "X2: the declined system message counted toward the badge"
+    );
+
+    let quiet = rig(false, UserPrefs::default(), AppNotifyPolicy::default());
+    send_system(&quiet, Some(false), None).await;
+    let tasks = quiet.tasks();
+    assert_eq!(tasks.len(), 1);
+    assert_eq!(disposition(&tasks[0]), PushDisposition::Quiet);
+    assert_eq!(tasks[0].badge, Some(1));
+}
+
 /// r20（X7）：角标单一公式（I6）。闸门给 iPhone 推的角标回放规则 crate 的角标向量
 /// （`flare-im-notify-rules/tests/vectors/badge.json`），与引擎未读总数回放同一份、得到同样的值。
 /// 服务端读不到归档状态，所以向量里的 `archived` 在这里没有对应的输入。
