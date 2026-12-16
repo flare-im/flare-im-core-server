@@ -16,7 +16,10 @@ use super::super::tests::{
 use super::*;
 use crate::application::handlers::command::notify_gate::NotifyGate;
 use crate::domain::aggregate::{AppNotifyPolicy, NotifyPolicy};
-use crate::domain::ports::{BoundDevices, DeviceBindingRepository, UserNotifySettingsRepository};
+use crate::domain::ports::{
+    BoundDevices, DeviceBindingRepository, NotifyPolicyRepository, NotifyPreference,
+    UserNotifySettingsRepository,
+};
 use crate::infrastructure::adapters::MemoryGateStore;
 use async_trait::async_trait;
 
@@ -120,6 +123,51 @@ impl UserNotifySettingsRepository for Settings {
             .iter()
             .map(|user_id| (user_id.clone(), self.0))
             .collect())
+    }
+}
+
+/// alice 对 `g-1` 的会话偏好（免打扰、仅 @我）；群的波次没接线，只读这一项。
+struct Prefs(NotifyPreference);
+
+#[async_trait]
+impl NotifyPolicyRepository for Prefs {
+    async fn preferences_for(
+        &self,
+        _ctx: &flare_im_server_runtime::context::Ctx,
+        _conversation_id: &str,
+        user_ids: &[String],
+    ) -> std::result::Result<HashMap<String, NotifyPreference>, FlareError> {
+        Ok(user_ids
+            .iter()
+            .map(|user_id| (user_id.clone(), self.0))
+            .collect())
+    }
+
+    async fn all_participants(
+        &self,
+        _ctx: &flare_im_server_runtime::context::Ctx,
+        _conversation_id: &str,
+        _cap: usize,
+    ) -> std::result::Result<Option<HashMap<String, NotifyPreference>>, FlareError> {
+        Ok(None)
+    }
+
+    async fn notification_subscribers(
+        &self,
+        _ctx: &flare_im_server_runtime::context::Ctx,
+        _conversation_id: &str,
+    ) -> std::result::Result<Vec<String>, FlareError> {
+        Ok(Vec::new())
+    }
+
+    async fn participant_page(
+        &self,
+        _ctx: &flare_im_server_runtime::context::Ctx,
+        _conversation_id: &str,
+        _cursor: &str,
+        _limit: usize,
+    ) -> std::result::Result<crate::domain::ports::ParticipantPage, FlareError> {
+        Ok(Default::default())
     }
 }
 
@@ -508,4 +556,83 @@ fn event_corrections_collect_reads_and_recalls() {
         vec![("g-1".to_string(), "m-1".to_string())]
     );
     assert!(EventCorrections::of(&EventPushRequest::default()).is_empty());
+}
+
+/// r20（X7）：角标单一公式（I6）。闸门给 iPhone 推的角标回放规则 crate 的角标向量
+/// （`flare-im-notify-rules/tests/vectors/badge.json`），与引擎未读总数回放同一份、得到同样的值。
+/// 服务端读不到归档状态，所以向量里的 `archived` 在这里没有对应的输入。
+#[tokio::test]
+#[ignore = "B0 red test (X7): enable in B4"]
+async fn the_server_badge_follows_the_shared_badge_vectors() {
+    use flare_im_core_protocol::common::{
+        Mention, MentionType, MessageContent, TextContent, message_content::Content,
+    };
+
+    let path = std::path::Path::new(env!("CARGO_MANIFEST_DIR"))
+        .join("../../../flare-im-notify-rules/tests/vectors/badge.json");
+    let text = std::fs::read_to_string(&path)
+        .unwrap_or_else(|error| panic!("read {}: {error}", path.display()));
+    let vectors: serde_json::Value = serde_json::from_str(&text).expect("badge vectors");
+    assert_eq!(vectors["format"], 1);
+    let mut mismatches = Vec::new();
+    for case in vectors["cases"].as_array().expect("cases") {
+        let input = &case["input"];
+        let flag = |key: &str| input[key].as_bool().expect(key);
+        let count = |key: &str| input[key].as_u64().expect(key);
+        let Rig {
+            router,
+            gate,
+            publisher,
+        } = rig(false, UserPrefs::default(), AppNotifyPolicy::default());
+        let rig = Rig {
+            router: router.with_notify_policy(Arc::new(Prefs(NotifyPreference {
+                muted: flag("muted"),
+                mention_only: flag("mention_only"),
+            }))),
+            gate,
+            publisher,
+        };
+        let mentions = count("mentions");
+        for seq in 1..=count("unread") {
+            let mut message = group_message(&format!("m-{seq}"), seq);
+            if seq <= mentions {
+                message.content = Some(MessageContent {
+                    content: Some(Content::Text(TextContent {
+                        text: "@alice".to_string(),
+                        mentions: vec![Mention {
+                            r#type: MentionType::User as i32,
+                            user_id: "alice".to_string(),
+                            ..Default::default()
+                        }],
+                    })),
+                });
+            }
+            rig.router
+                .handle_message(&app_ctx(), message_request(&["alice"], message))
+                .await
+                .expect("handle_message");
+        }
+        for _ in 0..8 {
+            if rig.run_due().await == 0 {
+                break;
+            }
+        }
+        let badge = rig
+            .tasks()
+            .iter()
+            .filter_map(|task| task.badge)
+            .max()
+            .unwrap_or(0);
+        let expected = case["expect"]["weight"].as_u64().expect("weight");
+        if u64::from(badge) != expected {
+            mismatches.push(format!(
+                "{}: server {badge}, formula {expected}",
+                case["name"].as_str().unwrap_or_default()
+            ));
+        }
+    }
+    assert!(
+        mismatches.is_empty(),
+        "X7: the server gate badge disagrees with the shared badge vectors: {mismatches:?}"
+    );
 }

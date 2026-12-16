@@ -686,3 +686,32 @@ fn a_missing_disposition_or_unusable_collapse_key_is_terminal() {
 }
 
 mod payload;
+
+/// r18（X1）：普通聊天推送的标题是发送者或会话，不是通用的「新消息」。B2 里 IM 发送前钩子把标题填进
+/// `offline_push_info`、`sound` 留空；按 I4，空 `sound` 表示「按用户设置」，消息照样响铃。现在 `sound`
+/// 为空就静音：谁填了标题，谁的消息就不再响，所以没人敢填，标题只能是「新消息」。
+#[test]
+#[ignore = "B0 red test (X1): enable in B2"]
+fn a_chat_push_titled_by_its_sender_still_rings() {
+    let mut message = message_with_content(Content::Text(TextContent {
+        text: "明天见".into(),
+        ..Default::default()
+    }));
+    message.sender_id = "u-1".into();
+    message.sender_name = "小明".into();
+    message.offline_push_info = Some(OfflinePushInfo {
+        title: "小明".into(),
+        ..Default::default()
+    });
+    let task = event_task(message);
+    let (title, body) = zh(&task);
+    assert_ne!(
+        title, "新消息",
+        "X1: the chat push fell back to the generic title"
+    );
+    assert_eq!((title.as_str(), body.as_str()), ("小明", "明天见"));
+    assert!(
+        alert_of(&task).play_sound,
+        "X1: a push title supplied by the business muted the alert; an empty sound must mean the user's setting"
+    );
+}

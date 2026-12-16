@@ -617,3 +617,39 @@ fn only_alerting_content_with_a_seq_is_watched() {
     // 纯水位通知（没有内联事件）不跟踪。
     assert!(DeliveryItem::from_events(&[]).is_empty());
 }
+
+/// r17（R5）：个人通知（收件箱）不分配会话 seq，也要按消息 ID 进确认环：在线却被冻结的设备等不到
+/// 确认就交接给推送。现在 seq 为 0 的一律不跟踪，提示丢失，收件箱又不同步。
+#[tokio::test]
+#[ignore = "B0 red test (R5): enable in B1"]
+async fn a_personal_notice_without_a_seq_is_watched_by_its_message_id() {
+    let notice = Message {
+        server_id: "n-1".to_string(),
+        conversation_id: "inbox:u1".to_string(),
+        conversation_seq: 0,
+        content: Some(MessageContent {
+            content: Some(Content::Notification(NotificationContent {
+                title: "title".to_string(),
+                body: "body".to_string(),
+                show_in_list: true,
+                show_badge: true,
+                play_sound: true,
+                ..Default::default()
+            })),
+        }),
+        ..Default::default()
+    };
+    let items = DeliveryItem::from_messages(std::slice::from_ref(&notice));
+    assert_eq!(
+        items,
+        [DeliveryItem::new("inbox:u1", 0, "n-1")],
+        "R5: a personal notice has no seq and is never watched, so a frozen online device loses it"
+    );
+
+    let f = fixture(DeliveryWatchConfig::default());
+    let t0 = written(&f, "c1", &items);
+    f.watch.sweep(t0 + ms(3_000)).await;
+    let handoffs = f.handoffs.take();
+    assert_eq!(handoffs.len(), 1);
+    assert_eq!(handoffs[0].pending[0].message_id, "n-1");
+}

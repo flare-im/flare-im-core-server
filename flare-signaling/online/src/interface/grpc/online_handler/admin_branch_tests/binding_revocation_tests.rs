@@ -268,3 +268,37 @@ pub(super) async fn identity_revocation_rpc_revokes_push_bindings_within_the_sig
     );
     assert_eq!(revocations.cutoffs(), vec![cutoff_ms]);
 }
+
+/// r15（R2）：吊销跟身份走（I3）。运维踢用户时，这个用户在该应用下的推送绑定全部吊销，含已托管、
+/// 没有在线会话的设备（iOS 进后台即托管，正是最常见的状态）。现在只吊销有在线会话的设备，被踢的
+/// 手机照收推送，还带预览。
+#[tokio::test]
+#[ignore = "B0 red test (R2): enable in B1"]
+pub(super) async fn kicking_a_user_revokes_every_binding_including_parked_devices() {
+    let revocations = Arc::new(RecordedRevocations::default());
+    let online = revoking_handler(seeded(), &revocations);
+
+    // app-a 下 u1 只有 a1 在线；他已托管的手机只剩推送绑定，Online 里没有它的会话。
+    online
+        .handle_admin_kick_user(staff(
+            AdminKickUserRequest {
+                user_id: "u1".to_string(),
+            },
+            "app-a",
+            USERS_KICK,
+        ))
+        .await
+        .unwrap();
+
+    let targets = revocations.targets();
+    assert!(
+        targets.contains(&revocation_target(
+            "app-a",
+            "u1",
+            None,
+            BindingRevocationReason::Kicked
+        )),
+        "R2: kicking a user revoked only the devices with an online session ({targets:?}); \
+         a parked phone keeps its binding and still gets pushes"
+    );
+}
