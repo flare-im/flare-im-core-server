@@ -1208,6 +1208,8 @@ pub mod plugin_card_bindings;
 mod plugin_card_marks_pg_tests;
 mod queries;
 mod search;
+#[cfg(test)]
+mod seq_visibility_pg_tests;
 mod snapshot;
 #[cfg(test)]
 mod tests;
