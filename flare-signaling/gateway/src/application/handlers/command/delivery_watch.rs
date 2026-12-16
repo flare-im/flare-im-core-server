@@ -327,7 +327,8 @@ impl DeliveryWatch {
     /// - 报告回到前台：立即交接结束，前台的核心重新负责提示，之后写出的可提示帧恢复等确认。
     /// - 报告 `Deferred`（后台、自己不提示）：此后它的提示由推送路由在路由时直接推送，这条
     ///   连接不再跟踪，立即交接随之结束。环里还没确认的条目都是它声明之前写出的，路由没有为
-    ///   它们推送过，现在也等不到确认了：立刻交接。
+    ///   它们推送过，现在也等不到确认了：立刻按 `Parked` 交接——是设备自己把提示交给推送，
+    ///   不是确认超时，指标与决策链按托管归因。
     pub fn set_device_state(&self, connection_id: &str, state: DeviceLinkState) -> bool {
         let handoff = {
             let mut shard = self.shard(connection_id);
@@ -348,7 +349,7 @@ impl DeliveryWatch {
                     } else {
                         let handoff = self.handoff(
                             connection,
-                            DeviceHandoffCause::AckTimeout,
+                            DeviceHandoffCause::Parked,
                             connection.ring.iter().map(|pending| &pending.item),
                         );
                         connection.ring.clear();

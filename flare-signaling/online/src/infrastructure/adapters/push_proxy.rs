@@ -72,27 +72,32 @@ impl GrpcPushProxyClient {
         })
     }
 
-    /// Online 自己的 Service 上下文，限定在这次调用所属的应用。
-    fn context_token(&self, app_id: &str) -> Result<String> {
+    /// Online 自己的 Service 上下文，限定在这次调用所属的应用。签不出来时重试也一样：不可重试。
+    fn context_token(&self, app_id: &str, request_id: &str) -> Result<String> {
         self.signer
             .sign(
                 &SignedContextIdentity::new(
                     SignedActorType::Service,
                     SIGNALING_ONLINE,
                     app_id,
-                    uuid::Uuid::new_v4().to_string(),
+                    request_id,
                 )
                 .with_credential_id(PUSH_PROXY_CREDENTIAL_ID),
             )
-            .map_err(|error| unavailable("push proxy context could not be signed", error))
+            .map_err(|error| final_failure("push proxy context could not be signed", error))
     }
 
     /// 带签名上下文的请求。
-    fn signed_request<T>(&self, app_id: &str, payload: T) -> Result<tonic::Request<T>> {
-        let token = self.context_token(app_id)?;
+    fn signed_request<T>(
+        &self,
+        app_id: &str,
+        request_id: &str,
+        payload: T,
+    ) -> Result<tonic::Request<T>> {
+        let token = self.context_token(app_id, request_id)?;
         let mut request = tonic::Request::new(payload);
         set_signed_context_token(&mut request, &token)
-            .map_err(|status| unavailable("push proxy context could not be attached", status))?;
+            .map_err(|status| final_failure("push proxy context could not be attached", status))?;
         Ok(request)
     }
 
@@ -108,6 +113,21 @@ impl GrpcPushProxyClient {
         self.channels
             .invalidate_static_channel_on_transport_failure(&self.authority, &status);
         unavailable(reason, status)
+    }
+
+    /// 交接调用失败：推送代理明确拒绝（身份或载荷不被接受）时重试结果一样，不可重试；其余按
+    /// 暂时性故障处理。
+    fn handoff_failed(&self, status: tonic::Status) -> FlareError {
+        match status.code() {
+            tonic::Code::PermissionDenied
+            | tonic::Code::Unauthenticated
+            | tonic::Code::InvalidArgument
+            | tonic::Code::FailedPrecondition
+            | tonic::Code::Unimplemented => {
+                final_failure("push proxy refused the device handoff", status)
+            }
+            _ => self.call_failed("device handoff report failed", status),
+        }
     }
 }
 
@@ -173,10 +193,18 @@ fn unavailable(reason: &str, error: impl std::fmt::Display) -> FlareError {
         .build_error()
 }
 
+/// 重试结果也一样的失败：不可重试。
+fn final_failure(reason: &str, error: impl std::fmt::Display) -> FlareError {
+    ErrorBuilder::new(ErrorCode::OperationFailed, reason)
+        .details(error.to_string())
+        .build_error()
+}
+
 impl DeviceHandoffReporter for GrpcPushProxyClient {
-    async fn report(&self, handoff: &GatewayLostHandoff) -> Result<()> {
+    async fn report(&self, handoff: &GatewayLostHandoff, request_id: &str) -> Result<()> {
         let request = self.signed_request(
             &handoff.app_id,
+            request_id,
             ReportDeviceHandoffRequest {
                 handoff: Some(device_handoff(handoff)),
             },
@@ -188,18 +216,22 @@ impl DeviceHandoffReporter for GrpcPushProxyClient {
         {
             Ok(response) if response.get_ref().accepted => Ok(()),
             Ok(_) => Err(ErrorBuilder::new(
-                ErrorCode::ServiceUnavailable,
+                ErrorCode::OperationFailed,
                 "push proxy did not accept the device handoff",
             )
             .build_error()),
-            Err(status) => Err(self.call_failed("device handoff report failed", status)),
+            Err(status) => Err(self.handoff_failed(status)),
         }
     }
 }
 
 impl PushBindingRevoker for GrpcPushProxyClient {
     async fn revoke(&self, revocation: &BindingRevocation) -> Result<u32> {
-        let request = self.signed_request(&revocation.app_id, revocation_request(revocation)?)?;
+        let request = self.signed_request(
+            &revocation.app_id,
+            &uuid::Uuid::new_v4().to_string(),
+            revocation_request(revocation)?,
+        )?;
         let channel = self.channel().await?;
         match PushServiceClient::new(channel)
             .revoke_device_bindings(request)
@@ -385,7 +417,8 @@ mod tests {
         }
     }
 
-    /// 调用带的是 Online 自己的 Service 身份，应用取自这次调用；每次现签，请求 ID 各不相同。
+    /// 调用带的是 Online 自己的 Service 身份，应用取自这次调用；每次现签，请求 ID 由调用方给
+    /// （同一次交接的重试共用一个）。
     #[test]
     fn calls_are_signed_as_the_online_service_within_the_app() {
         let (signer, verifier) = keys();
@@ -393,7 +426,7 @@ mod tests {
             GrpcPushProxyClient::new("http://127.0.0.1:50091", signer, Default::default()).unwrap();
 
         let first = verifier
-            .verify(&client.context_token("app-a").unwrap())
+            .verify(&client.context_token("app-a", "req-1").unwrap())
             .unwrap();
         assert_eq!(first.actor_type, SignedActorType::Service);
         assert_eq!(first.actor_id, SIGNALING_ONLINE);
@@ -405,12 +438,46 @@ mod tests {
         );
 
         let second = verifier
-            .verify(&client.context_token("app-b").unwrap())
+            .verify(&client.context_token("app-b", "req-1").unwrap())
             .unwrap();
         assert_eq!(second.app_id, "app-b");
-        assert_ne!(first.request_id, second.request_id);
-        // 应用为空签不出上下文：不会带着无应用的身份去调用。
-        assert!(client.context_token("").is_err());
+        assert_eq!(
+            (first.request_id.as_str(), second.request_id.as_str()),
+            ("req-1", "req-1")
+        );
+        // 应用为空签不出上下文：不会带着无应用的身份去调用，重试也一样。
+        let error = client.context_token("", "req-1").unwrap_err();
+        assert!(!error.is_retryable());
+    }
+
+    /// 推送代理明确拒绝的交接重试结果一样，不可重试；其余失败按暂时性故障可重试。
+    #[test]
+    fn only_explicit_handoff_refusals_are_final() {
+        let client =
+            GrpcPushProxyClient::new("http://127.0.0.1:50091", keys().0, Default::default())
+                .unwrap();
+        for status in [
+            tonic::Status::permission_denied("caller not permitted"),
+            tonic::Status::unauthenticated("signed identity required"),
+            tonic::Status::invalid_argument("handoff required"),
+            tonic::Status::failed_precondition("app mismatch"),
+            tonic::Status::unimplemented("no such rpc"),
+        ] {
+            assert!(
+                !client.handoff_failed(status.clone()).is_retryable(),
+                "{status}"
+            );
+        }
+        for status in [
+            tonic::Status::unavailable("connection refused"),
+            tonic::Status::deadline_exceeded("timeout"),
+            tonic::Status::internal("broker publish failed"),
+        ] {
+            assert!(
+                client.handoff_failed(status.clone()).is_retryable(),
+                "{status}"
+            );
+        }
     }
 
     /// 地址只收 `http(s)://` 与 `discovery://`，写错在构造时报出来。
@@ -450,11 +517,15 @@ mod tests {
                 .unwrap();
         let limit = std::time::Duration::from_secs(10);
 
-        let error = tokio::time::timeout(limit, client.report(&handoff()))
+        let error = tokio::time::timeout(limit, client.report(&handoff(), "req-1"))
             .await
             .expect("a refused connection fails without waiting")
             .expect_err("nothing answers on that port");
         assert_eq!(error.code(), Some(ErrorCode::ServiceUnavailable));
+        assert!(
+            error.is_retryable(),
+            "an unreachable proxy is worth retrying"
+        );
 
         let revocation = BindingRevocation::device(
             "app-a",

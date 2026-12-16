@@ -24,6 +24,10 @@ pub struct GatewayLostHandoff {
 
 /// 把交接送到推送通道的入口。
 pub trait DeviceHandoffReporter: Send + Sync {
-    /// 上报一次交接。推送侧明确收下才算成功；不可达、被拒绝都返回错误，由调用方计数。
-    async fn report(&self, handoff: &GatewayLostHandoff) -> Result<()>;
+    /// 上报一次交接。推送侧明确收下才算成功；不可达、被拒绝都返回错误，由调用方重试或计数。
+    /// 暂时性故障返回可重试的错误（[`FlareError::is_retryable`]），重试结果也一样的（被明确
+    /// 拒绝、签不出身份）返回不可重试的。同一次交接的每次尝试带同一个 `request_id`。
+    ///
+    /// [`FlareError::is_retryable`]: flare_im_server_runtime::error::FlareError::is_retryable
+    async fn report(&self, handoff: &GatewayLostHandoff, request_id: &str) -> Result<()>;
 }

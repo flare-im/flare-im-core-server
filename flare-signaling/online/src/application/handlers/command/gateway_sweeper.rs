@@ -996,7 +996,7 @@ mod tests {
     struct RecordedHandoffs(Mutex<Vec<GatewayLostHandoff>>);
 
     impl DeviceHandoffReporter for RecordedHandoffs {
-        async fn report(&self, handoff: &GatewayLostHandoff) -> Result<()> {
+        async fn report(&self, handoff: &GatewayLostHandoff, _request_id: &str) -> Result<()> {
             self.0.lock().unwrap().push(handoff.clone());
             Ok(())
         }

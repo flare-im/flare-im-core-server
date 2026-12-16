@@ -289,7 +289,8 @@ async fn a_deferred_connection_receives_every_frame_and_is_never_watched() {
 }
 
 /// 前台 → `Deferred`：声明之前写出、还没确认的条目，路由没有为它们推送过，声明的那一刻
-/// 立刻交接；此后写出的帧不再跟踪。重复声明、断开都不会再交接。
+/// 立刻按 `Parked` 交接（是设备自己把提示交给推送，不是确认超时）；此后写出的帧不再跟踪。
+/// 重复声明、断开都不会再交接。
 #[tokio::test]
 async fn declaring_deferred_hands_off_what_was_written_before_and_stops_watching() {
     let f = fixture(DeliveryWatchConfig::default());
@@ -298,14 +299,15 @@ async fn declaring_deferred_hands_off_what_was_written_before_and_stops_watching
     assert!(f.watch.set_device_state("c1", DEFERRED));
     let handoffs = f.handoffs.take();
     assert_eq!(handoffs.len(), 1);
-    assert_eq!(handoffs[0].cause, DeviceHandoffCause::AckTimeout);
+    assert_eq!(handoffs[0].cause, DeviceHandoffCause::Parked);
     assert_eq!(handoffs[0].connection_id, "c1");
     assert_eq!(
         pending_of(&handoffs[0]),
         [("g1".to_string(), 5), ("g2".to_string(), 7)]
     );
     assert!(f.watch.pending("c1").is_empty());
-    assert_eq!(f.handoffs_counted("ack_timeout"), 1);
+    assert_eq!(f.handoffs_counted("parked"), 1);
+    assert_eq!(f.handoffs_counted("ack_timeout"), 0);
 
     // 声明之后写出的帧：照写，不入环，不交接。
     let mut targets = vec!["c1".to_string()];

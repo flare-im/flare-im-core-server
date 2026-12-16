@@ -3,7 +3,8 @@
 //! 清扫器每移除一条失联网关上的会话，就把那台设备的交接放进这里的有界队列（[`HandoffQueue`]）；
 //! 派发任务（[`HandoffDispatcher`]）从队列取出，经 [`DeviceHandoffReporter`] 送到推送通道。两边
 //! 只通过队列相连：推送代理慢或不可达时清扫照常进行，入队不等待，队列满了就丢弃并计数；派发的
-//! 在途数量与单次耗时都有上限。
+//! 在途数量与单次耗时都有上限。暂时性失败按退避重试有限几次（与网关的交接上报相同），被明确
+//! 拒绝的不重试；重试用完或被拒绝的交接计数并留日志。
 
 use std::future::Future;
 use std::sync::Arc;
@@ -28,6 +29,9 @@ pub struct HandoffDispatchConfig {
     pub concurrency: usize,
     /// 单次上报的时限，覆盖解析通道、建连与调用本身。
     pub call_timeout: Duration,
+    /// 第一次重试前的等待，之后每次翻倍；每条交接最多尝试 `MAX_ATTEMPTS` 次。等待重试的交接
+    /// 占着在途名额，推送代理不可达时队列照样会满、照样丢弃计数，不会无界堆积。
+    pub retry_backoff: Duration,
     /// 停机时给已入队交接的宽限，须小于运行时等待任务退出的时间。
     pub shutdown_grace: Duration,
 }
@@ -38,10 +42,14 @@ impl Default for HandoffDispatchConfig {
             queue_capacity: 65_536,
             concurrency: 64,
             call_timeout: Duration::from_secs(2),
+            retry_backoff: Duration::from_millis(200),
             shutdown_grace: Duration::from_secs(3),
         }
     }
 }
+
+/// 每条交接最多尝试的次数（含第一次）。
+const MAX_ATTEMPTS: u32 = 3;
 
 /// 交接上报的累计计数（进程内）。
 #[derive(Debug, Default)]
@@ -57,7 +65,7 @@ impl HandoffStats {
         self.reported.load(Ordering::Relaxed)
     }
 
-    /// 上报失败（不可达、被拒绝、超时）的交接数。
+    /// 没送到推送侧的交接数：暂时性失败（不可达、超时）重试用完，或被明确拒绝。
     pub fn failed(&self) -> u64 {
         self.failed.load(Ordering::Relaxed)
     }
@@ -146,11 +154,11 @@ impl<H: DeviceHandoffReporter> HandoffDispatcher<H> {
         } = self;
         let reporter: &H = &reporter;
         let stats: &HandoffStats = &stats;
-        let call_timeout = config.call_timeout;
+        let config: &HandoffDispatchConfig = &config;
         let deliveries = ReceiverStream::new(receiver).for_each_concurrent(
             config.concurrency.max(1),
             |handoff| async move {
-                deliver(reporter, stats, call_timeout, handoff).await;
+                deliver(reporter, stats, config, handoff).await;
             },
         );
         tokio::pin!(deliveries);
@@ -173,20 +181,46 @@ impl<H: DeviceHandoffReporter> HandoffDispatcher<H> {
     }
 }
 
-/// 上报一次交接：限时，结果只进计数与日志，不向清扫器回传。
+/// 上报一次交接：每次尝试限时，暂时性失败（不可达、超时）退避重试，重试共用同一个请求号；
+/// 被明确拒绝的不重试。结果只进计数与日志，不向清扫器回传。
 async fn deliver<H: DeviceHandoffReporter>(
     reporter: &H,
     stats: &HandoffStats,
-    call_timeout: Duration,
+    config: &HandoffDispatchConfig,
     handoff: GatewayLostHandoff,
 ) {
-    let failure = match tokio::time::timeout(call_timeout, reporter.report(&handoff)).await {
-        Ok(Ok(())) => {
-            stats.reported.fetch_add(1, Ordering::Relaxed);
-            return;
+    let call_timeout = config.call_timeout;
+    let request_id = uuid::Uuid::new_v4().to_string();
+    let mut wait = config.retry_backoff;
+    let mut attempt = 1;
+    let failure = loop {
+        let attempted = reporter.report(&handoff, &request_id);
+        let (failure, retryable) = match tokio::time::timeout(call_timeout, attempted).await {
+            Ok(Ok(())) => {
+                stats.reported.fetch_add(1, Ordering::Relaxed);
+                return;
+            }
+            Ok(Err(error)) => (error.to_string(), error.is_retryable()),
+            // 没有应答按暂时性故障处理。
+            Err(_) => (
+                format!("no answer within {}ms", call_timeout.as_millis()),
+                true,
+            ),
+        };
+        if !retryable || attempt >= MAX_ATTEMPTS {
+            break failure;
         }
-        Ok(Err(error)) => error.to_string(),
-        Err(_) => format!("no answer within {}ms", call_timeout.as_millis()),
+        debug!(
+            app_id = %handoff.app_id,
+            user_id = %handoff.user_id,
+            device_id = %handoff.device_id,
+            attempt,
+            error = %failure,
+            "device handoff report failed, retrying"
+        );
+        tokio::time::sleep(wait).await;
+        wait = wait.saturating_mul(2);
+        attempt += 1;
     };
     let failed = stats.failed.fetch_add(1, Ordering::Relaxed) + 1;
     // 推送代理不可用时一台网关的清扫会连续失败上万次：计数照常累加，日志按 2 的幂次记。
@@ -195,6 +229,7 @@ async fn deliver<H: DeviceHandoffReporter>(
             app_id = %handoff.app_id,
             gateway_id = %handoff.gateway_id,
             error = %failure,
+            attempt,
             failed_total = failed,
             reported_total = stats.reported(),
             "device handoff report failed"
@@ -206,6 +241,7 @@ async fn deliver<H: DeviceHandoffReporter>(
             user_id = %handoff.user_id,
             device_id = %handoff.device_id,
             error = %failure,
+            attempt,
             "device handoff report failed"
         );
     }
@@ -213,50 +249,77 @@ async fn deliver<H: DeviceHandoffReporter>(
 
 #[cfg(test)]
 mod tests {
+    use std::collections::VecDeque;
     use std::sync::Mutex;
     use std::sync::atomic::AtomicUsize;
 
-    use flare_im_server_runtime::error::{FlareError, Result};
+    use flare_im_server_runtime::error::{ErrorBuilder, ErrorCode, FlareError, Result};
 
     use super::*;
 
     #[derive(Clone, Copy)]
     enum Answer {
         Accept,
+        /// 暂时性故障（推送代理不可达）：可重试。
+        Unavailable,
+        /// 明确拒绝：不可重试。
         Reject,
         Hang,
     }
 
-    /// 推送通道的替身：记下收到的交接与同时在途的峰值。
+    /// 推送通道的替身：记下收到的交接、每次尝试的（会话，请求号）与同时在途的峰值。先按脚本
+    /// 应答，脚本用完后一律按 `then` 应答。
     struct Recording {
-        answer: Answer,
+        script: Mutex<VecDeque<Answer>>,
+        then: Answer,
         seen: Mutex<Vec<GatewayLostHandoff>>,
+        attempts: Mutex<Vec<(String, String)>>,
         in_flight: AtomicUsize,
         peak: AtomicUsize,
     }
 
     impl Recording {
         fn answering(answer: Answer) -> Arc<Self> {
+            Self::scripted([], answer)
+        }
+
+        fn scripted(script: impl IntoIterator<Item = Answer>, then: Answer) -> Arc<Self> {
             Arc::new(Self {
-                answer,
+                script: Mutex::new(script.into_iter().collect()),
+                then,
                 seen: Mutex::new(Vec::new()),
+                attempts: Mutex::new(Vec::new()),
                 in_flight: AtomicUsize::new(0),
                 peak: AtomicUsize::new(0),
             })
         }
+
+        fn attempts(&self) -> Vec<(String, String)> {
+            self.attempts.lock().unwrap().clone()
+        }
     }
 
     impl DeviceHandoffReporter for Recording {
-        async fn report(&self, handoff: &GatewayLostHandoff) -> Result<()> {
+        async fn report(&self, handoff: &GatewayLostHandoff, request_id: &str) -> Result<()> {
+            self.attempts
+                .lock()
+                .unwrap()
+                .push((handoff.session_id.clone(), request_id.to_string()));
+            let answer = self.script.lock().unwrap().pop_front().unwrap_or(self.then);
             let in_flight = self.in_flight.fetch_add(1, Ordering::SeqCst) + 1;
             self.peak.fetch_max(in_flight, Ordering::SeqCst);
-            let outcome = match self.answer {
+            let outcome = match answer {
                 Answer::Accept => {
                     // 让出执行，别的上报才有机会同时在途。
                     tokio::time::sleep(Duration::from_millis(2)).await;
                     self.seen.lock().unwrap().push(handoff.clone());
                     Ok(())
                 }
+                Answer::Unavailable => Err(ErrorBuilder::new(
+                    ErrorCode::ServiceUnavailable,
+                    "push proxy unreachable",
+                )
+                .build_error()),
                 Answer::Reject => Err(FlareError::system("push proxy rejected the handoff")),
                 Answer::Hang => std::future::pending().await,
             };
@@ -282,6 +345,7 @@ mod tests {
             queue_capacity: 1_024,
             concurrency,
             call_timeout,
+            retry_backoff: Duration::from_millis(1),
             shutdown_grace: Duration::from_millis(200),
         }
     }
@@ -316,13 +380,14 @@ mod tests {
         assert!((2..=4).contains(&peak), "peak in flight was {peak}");
     }
 
-    /// 被拒绝与超时的上报只计数，不重试、不卡住后面的交接。
+    /// 被明确拒绝的上报不重试；没有应答的按暂时性故障重试到上限。两者最后都只计数，不卡住后面的
+    /// 交接。
     #[tokio::test]
     async fn rejected_and_unanswered_reports_are_counted_as_failed() {
-        for answer in [Answer::Reject, Answer::Hang] {
+        for (answer, attempts_each) in [(Answer::Reject, 1), (Answer::Hang, MAX_ATTEMPTS)] {
             let reporter = Recording::answering(answer);
             let (queue, dispatcher) =
-                handoff_channel(reporter, config(8, Duration::from_millis(20)));
+                handoff_channel(reporter.clone(), config(8, Duration::from_millis(20)));
             let stats = dispatcher.stats();
             for session in 0..5 {
                 assert!(queue.offer(handoff(session)));
@@ -338,7 +403,68 @@ mod tests {
 
             assert_eq!(stats.failed(), 5);
             assert_eq!(stats.reported(), 0);
+            assert_eq!(reporter.attempts().len(), 5 * attempts_each as usize);
         }
+    }
+
+    /// 暂时性失败退避重试，重试带同一个请求号，送到后算成功、不算失败。
+    #[tokio::test]
+    async fn a_transient_failure_is_retried_under_the_same_request_id() {
+        let reporter =
+            Recording::scripted([Answer::Unavailable, Answer::Unavailable], Answer::Accept);
+        let (queue, dispatcher) =
+            handoff_channel(reporter.clone(), config(4, Duration::from_secs(5)));
+        let stats = dispatcher.stats();
+        assert!(queue.offer(handoff(1)));
+        drop(queue);
+
+        dispatcher.run(std::future::pending()).await;
+
+        // 两次暂时性失败、第三次收下。
+        let attempts = reporter.attempts();
+        assert_eq!(attempts.len(), 3);
+        assert!(
+            attempts
+                .iter()
+                .all(|attempt| *attempt == ("session-1".to_string(), attempts[0].1.clone())),
+            "retries of one handoff share a request id: {attempts:?}"
+        );
+        assert_eq!(reporter.seen.lock().unwrap().len(), 1);
+        assert_eq!((stats.reported(), stats.failed()), (1, 0));
+    }
+
+    /// 一直失败的交接尝试到上限就放弃并计数，不无限重试；不同交接的请求号各不相同。
+    #[tokio::test]
+    async fn a_handoff_that_keeps_failing_is_given_up_after_the_attempt_limit() {
+        let reporter = Recording::answering(Answer::Unavailable);
+        let (queue, dispatcher) =
+            handoff_channel(reporter.clone(), config(4, Duration::from_secs(5)));
+        let stats = dispatcher.stats();
+        assert!(queue.offer(handoff(1)));
+        assert!(queue.offer(handoff(2)));
+        drop(queue);
+
+        tokio::time::timeout(
+            Duration::from_secs(5),
+            dispatcher.run(std::future::pending()),
+        )
+        .await
+        .expect("retries are bounded");
+
+        let attempts = reporter.attempts();
+        assert_eq!(attempts.len(), 2 * MAX_ATTEMPTS as usize);
+        let mut request_ids: Vec<&str> = attempts.iter().map(|(_, id)| id.as_str()).collect();
+        request_ids.sort_unstable();
+        request_ids.dedup();
+        assert_eq!(
+            request_ids.len(),
+            2,
+            "one request id per handoff: {attempts:?}"
+        );
+        assert_eq!(
+            (stats.reported(), stats.failed(), stats.dropped()),
+            (0, 2, 0)
+        );
     }
 
     /// 入队不等待：队列满了或派发任务已退出，交接被丢弃并计数。
