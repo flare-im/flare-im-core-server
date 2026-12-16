@@ -146,22 +146,29 @@ minutes of validity. Active fences do not expire. Repeating an immutable command
 changing its content or stale expectedVersion conflicts. Read-back never returns an OS token
 or another account's identity. Public ingress rate limiting still applies to revocation.
 
-Server-initiated revocation is a separate entry to the same authority.
-`PushService.RevokeDeviceBindings` is called by Online when a device is kicked, replaced by
-another device, removed by an app kick, or its identity session is revoked; reasons are
+Server-initiated revocation is a separate entry to the same authority, and it follows the
+identity, not the online session: a parked device with no live session is in scope too.
+`PushService.RevokeDeviceBindings` is called by Online when a device, a user or the app is
+kicked, a device is replaced by another, or identity sessions are revoked; reasons are
 `kicked`, `device_replaced`, `app_kicked` and `identity_revoked`, used for the log line only.
 Push Proxy accepts it from the signed `flare-signaling-online` Service identity alone (not the
-gateway, never a user), and the body app must equal the signed app. It names a user, an
-optional device (empty means every device of that user in the app) and a mandatory
-`registered_before`: only bindings whose Redis registration time is at or before it are
-revoked, on every provider. Revocation arrives asynchronously, so a binding the device
-registered after logging in again is newer than the revoking event and survives it. Each
+gateway, never a user), and the body app must equal the signed app. The request names one
+scope: a device of a user, every device of a user, the whole app, or 1 to 100 identity session
+ids (UUIDs) of a user. It also carries a mandatory `registered_before`: only bindings whose
+Redis registration time is at or before it are revoked, on every provider. Each binding
+records the identity session it was registered under, taken by Push Proxy from the verified
+user context (the client sends nothing); a binding of a revoked identity session goes whenever
+it was registered, and a binding registered without one falls back to `registered_before`, the
+rule Online applies to connections. App scope walks a private per-app index of user registries
+one page per script; a registry left empty leaves the index and a new registration adds it
+back. Revocation arrives asynchronously, so a binding the device registered after logging in
+again is newer than the revoking event and survives it. Each
 binding is removed by the same script step as the client revocation, atomically per call:
 the slot keeps its version but owns nothing, the registry row is deleted and the binding id
 becomes a 24-hour tombstone. Read-back therefore reports `revoked`, the same binding id cannot
 be registered again, and a CAS on the kept version can. The response is the number of bindings
 revoked; zero is success and a repeat returns zero. One info line per call records app,
-user, device (or `all`), reason and count, never a token. A revoked device does not get its
+scope, reason and count, never a token. A revoked device does not get its
 binding back by reconnecting: it has to register a new one.
 
 ### Activity and lazy expiry

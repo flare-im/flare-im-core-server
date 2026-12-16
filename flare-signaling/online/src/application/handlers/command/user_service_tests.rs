@@ -401,16 +401,20 @@ async fn seeded() -> (Arc<MemoryRepo>, UserService<MemoryRepo>) {
     (repo, service)
 }
 
-/// 一条吊销请求针对谁：`(应用, 用户, 设备, 原因)`；设备为 `None` 是全部设备。
-type Target = (String, String, Option<String>, BindingRevocationReason);
+/// 一条吊销请求针对谁：`(应用, 范围, 原因)`。
+type Target = (String, BindingRevocationScope, BindingRevocationReason);
 
+/// 点名设备是设备范围，设备为 `None` 是这个用户的全部设备。
 fn target(app: &str, user: &str, device: Option<&str>, reason: BindingRevocationReason) -> Target {
-    (
-        app.to_string(),
-        user.to_string(),
-        device.map(str::to_string),
-        reason,
-    )
+    let user_id = user.to_string();
+    let scope = match device {
+        Some(device) => BindingRevocationScope::Device {
+            user_id,
+            device_id: device.to_string(),
+        },
+        None => BindingRevocationScope::User { user_id },
+    };
+    (app.to_string(), scope, reason)
 }
 
 /// 记下提交的推送绑定吊销请求。
@@ -418,23 +422,16 @@ fn target(app: &str, user: &str, device: Option<&str>, reason: BindingRevocation
 struct RecordedRevocations(Mutex<Vec<BindingRevocation>>);
 
 impl RecordedRevocations {
-    /// 各条请求针对谁，按 (用户, 设备) 排序：踢应用按索引顺序走，顺序不定。
+    /// 各条请求针对谁，按范围排序。
     fn targets(&self) -> Vec<Target> {
         let mut targets: Vec<Target> = self
             .0
             .lock()
             .unwrap()
             .iter()
-            .map(|r| {
-                (
-                    r.app_id.clone(),
-                    r.user_id.clone(),
-                    r.device_id.clone(),
-                    r.reason,
-                )
-            })
+            .map(|r| (r.app_id.clone(), r.scope.clone(), r.reason))
             .collect();
-        targets.sort_by(|a, b| (&a.1, &a.2).cmp(&(&b.1, &b.2)));
+        targets.sort_by(|a, b| a.1.cmp(&b.1));
         targets
     }
 
@@ -586,43 +583,37 @@ async fn a_kick_awaiting_gateway_confirmation_still_revokes_the_bindings() {
     );
 }
 
-/// 踢整个应用：每条被移除的会话所属设备各吊销一次，原因是应用被踢；只剩索引的陈旧成员（没有
-/// 在线会话，也不是谁点名要踢的设备）与别的应用不吊销。
+/// 踢整个应用：推送绑定按应用一次吊销，含在线索引里没有的已托管设备；被移除的会话不再逐台
+/// 吊销。登记时刻的上限是开踢的那一刻。
 #[tokio::test]
-async fn kicking_a_app_revokes_the_bindings_of_each_removed_device() {
+async fn kicking_an_app_revokes_every_binding_in_the_app_once() {
     let (repo, service, revocations) = seeded_with_revocations().await;
     repo.seed_stale("acme", &app_session_member("ghost", "d1"));
 
+    let before_ms = now_ms();
     let response = service.kick_app("acme", "suspended").await.unwrap();
+    let after_ms = now_ms();
 
     assert_eq!(response, 3);
-    let app_kicked = |user: &str, device: &str| {
-        target(
-            "acme",
-            user,
-            Some(device),
-            BindingRevocationReason::AppKicked,
-        )
-    };
     assert_eq!(
         revocations.targets(),
-        vec![
-            app_kicked("u1", "d1"),
-            app_kicked("u1", "d2"),
-            app_kicked("u2", "d1"),
-        ]
+        vec![(
+            "acme".to_string(),
+            BindingRevocationScope::App,
+            BindingRevocationReason::AppKicked
+        )]
     );
+    assert!((before_ms..=after_ms).contains(&revocations.cutoffs()[0]));
 }
 
 fn bound(app: &str, user: &str, device: &str, identity_session: &str) -> Connection {
     connection(app, user, device).with_identity_session_id(Some(identity_session.into()))
 }
 
-/// 身份吊销点名了会话：只吊销被这次吊销结束的在线会话所属的设备（一台设备挂几条连接也只报
-/// 一次），包括截止时刻之前登记、没有身份会话 ID 的连接；别的身份会话的设备不动。登记时刻的
-/// 上限是请求的截止时刻。
+/// 身份吊销点名了会话：按身份会话吊销一次，推送侧吊销登记在这些会话下的绑定，不论设备在不
+/// 在线、有几条连接；会话照旧只结束被点名的那些。登记时刻的上限是请求的截止时刻。
 #[tokio::test]
-async fn an_identity_revocation_with_named_sessions_revokes_the_devices_it_ends() {
+async fn an_identity_revocation_with_named_sessions_revokes_those_sessions_bindings() {
     let repo = Arc::new(MemoryRepo::default());
     for session in [
         bound("acme", "u1", "phone", "sid-old"),
@@ -646,23 +637,18 @@ async fn an_identity_revocation_with_named_sessions_revokes_the_devices_it_ends(
         .unwrap();
 
     assert_eq!(kicked, 4);
-    let identity_revoked = |device: &str| {
-        target(
-            "acme",
-            "u1",
-            Some(device),
-            BindingRevocationReason::IdentityRevoked,
-        )
-    };
     assert_eq!(
         revocations.targets(),
-        vec![
-            identity_revoked("legacy"),
-            identity_revoked("phone"),
-            identity_revoked("tablet"),
-        ]
+        vec![(
+            "acme".to_string(),
+            BindingRevocationScope::IdentitySessions {
+                user_id: "u1".into(),
+                session_ids: sessions.clone()
+            },
+            BindingRevocationReason::IdentityRevoked
+        )]
     );
-    assert_eq!(revocations.cutoffs(), vec![cutoff_ms; 3]);
+    assert_eq!(revocations.cutoffs(), vec![cutoff_ms]);
     // 没被吊销的身份会话还在线。
     let remaining = repo
         .get_user_connections("acme", &UserId::new("u1".into()).unwrap())
@@ -758,10 +744,12 @@ async fn an_identity_revocation_revokes_bindings_even_while_retirement_is_pendin
     assert!(outcome.is_err());
     assert_eq!(
         revocations.targets(),
-        vec![target(
-            "acme",
-            "u1",
-            Some("phone"),
+        vec![(
+            "acme".to_string(),
+            BindingRevocationScope::IdentitySessions {
+                user_id: "u1".into(),
+                session_ids: vec!["sid-old".to_string()]
+            },
             BindingRevocationReason::IdentityRevoked
         )]
     );

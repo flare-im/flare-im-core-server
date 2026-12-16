@@ -51,8 +51,7 @@ impl DeviceBindingRegistry for NoBindings {
     async fn revoke_bindings(
         &self,
         _: &str,
-        _: &str,
-        _: &str,
+        _: &crate::domain::aggregate::device_binding::RevocationScope,
         _: i64,
     ) -> std::result::Result<u32, BindingError> {
         Err(BindingError::Unavailable)
@@ -112,10 +111,4 @@ async fn capability_packets_keep_no_task_status() {
         .unwrap();
     assert_eq!(recording.published.lock().unwrap().len(), 1);
     assert!(recording.saved.lock().unwrap().is_empty());
-}
-
-#[test]
-fn the_log_names_every_device_as_all() {
-    assert_eq!(revoked_device_label(""), "all");
-    assert_eq!(revoked_device_label("d1"), "d1");
 }

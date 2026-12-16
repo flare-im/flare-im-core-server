@@ -41,7 +41,7 @@ use crate::domain::aggregate::{
 use crate::domain::ports::connection_event_publisher::NoopConnectionEventPublisher;
 use crate::domain::ports::presence::PresenceChangeEvent;
 use crate::domain::ports::push_binding::{
-    BindingRevocation, BindingRevocationReason, BindingRevocationSink,
+    BindingRevocation, BindingRevocationReason, BindingRevocationScope, BindingRevocationSink,
 };
 use crate::domain::ports::{SessionRevocation, SessionRevocationProjection};
 use crate::domain::write_repo::{

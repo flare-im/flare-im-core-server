@@ -6,8 +6,10 @@ use flare_im_core_contracts::{
 use sha2::{Digest, Sha256};
 use std::time::Duration;
 
-use crate::domain::aggregate::device_binding::{BindingError, BindingView};
+use crate::domain::aggregate::device_binding::{BindingError, BindingView, RevocationScope};
 const BUDGET: Duration = Duration::from_secs(3);
+/// Registries one app-wide revocation step walks (SSCAN COUNT hint).
+const APP_REVOCATION_PAGE: usize = 256;
 // A binding stores the prior account's index/command keys. These bounded
 // writes follow those authority-owned references atomically. Dragonfly must
 // acquire the global transaction lock; Redis ignores the comment. Never add
@@ -41,6 +43,7 @@ local slot={binding_id=ARGV[2],user_id=value.user_id,registry=KEYS[2],field=ARGV
 redis.call('SET',KEYS[3],cjson.encode({digest=ARGV[3],slot=KEYS[1],registry=KEYS[2],field=ARGV[5]}))
 redis.call('SET',KEYS[1],cjson.encode(slot))
 redis.call('HSET',KEYS[2],ARGV[5],cjson.encode(value))
+redis.call('SADD',KEYS[4],KEYS[2])
 return 1
 "#;
 // The one removal of a binding: detach its slot (kept 24h as the CAS version),
@@ -73,35 +76,74 @@ end
 revoke_binding(KEYS[1],ARGV[1],cmd)
 return 1
 "#;
-// Server revocation: walk one user's registry (at most 128 rows) and revoke the
-// rows of the named device (ARGV[2], '' = every device) on every provider that
-// were registered at or before ARGV[3]. `registered_at_ms` is this authority's
-// own clock at registration, so a binding registered after the revoking event
-// survives a revocation that arrives late. The trailing HDEL only matters when a
-// row has lost its command key: the row must not outlive the revocation.
+// Server revocation of one registry (one user in one app, at most 128 rows): the
+// rows of `device` ('' = every device) on every provider that were registered at
+// or before `before`. `registered_at_ms` is this authority's own clock at
+// registration, so a binding registered after the revoking event survives a
+// revocation that arrives late. With `sessions`, a row registered under one of
+// those identity sessions goes whenever it was registered (the session is dead),
+// and a row without a session falls back to `before`. The trailing HDEL only
+// matters when a row has lost its command key: it must not outlive the revocation.
+const REVOKE_ROWS_FN: &str = r#"local function revoke_rows(registry,prefix,device,before,sessions)
+ local revoked=0
+ local rows=redis.call('HGETALL',registry)
+ for i=1,#rows,2 do
+  local ok,value=pcall(cjson.decode,rows[i+1])
+  if ok and type(value)=='table' and (device=='' or value.device_id==device) then
+   local sid=value.identity_session_id
+   local covered
+   if sessions and type(sid)=='string' and sid~='' then covered=sessions[sid]==true
+   else covered=(tonumber(value.registered_at_ms) or 0)<=before end
+   if covered then
+    local id=value.registration_id
+    if type(id)=='string' and id~='' then
+     local command_key=prefix..id
+     local raw=redis.call('GET',command_key);local cmd=nil
+     if raw then cmd=cjson.decode(raw) end
+     revoke_binding(command_key,id,cmd)
+    end
+    redis.call('HDEL',registry,rows[i])
+    revoked=revoked+1
+   end
+  end
+ end
+ return revoked
+end
+"#;
+// One user's registry: ARGV[2] is the device ('' = every device), ARGV[3] the
+// bound, ARGV[4..] the revoked identity sessions (none = no session rule).
 const REVOKE_BINDINGS: &str = r#"local before=tonumber(ARGV[3])
 if not before or before<=0 then return -1 end
+local sessions=nil
+if #ARGV>3 then sessions={};for i=4,#ARGV do sessions[ARGV[i]]=true end end
+return revoke_rows(KEYS[1],ARGV[1],ARGV[2],before,sessions)
+"#;
+// One page of an app: KEYS[1] is the app's registry index, KEYS[2..] registries
+// listed in it. A registry left empty leaves the index; a later registration
+// adds it back atomically with its row.
+const REVOKE_APP_PAGE: &str = r#"local before=tonumber(ARGV[2])
+if not before or before<=0 then return -1 end
 local revoked=0
-local rows=redis.call('HGETALL',KEYS[1])
-for i=1,#rows,2 do
- local ok,value=pcall(cjson.decode,rows[i+1])
- if ok and type(value)=='table' and (ARGV[2]=='' or value.device_id==ARGV[2]) and (tonumber(value.registered_at_ms) or 0)<=before then
-  local id=value.registration_id
-  if type(id)=='string' and id~='' then
-   local command_key=ARGV[1]..id
-   local raw=redis.call('GET',command_key);local cmd=nil
-   if raw then cmd=cjson.decode(raw) end
-   revoke_binding(command_key,id,cmd)
-  end
-  redis.call('HDEL',KEYS[1],rows[i])
-  revoked=revoked+1
- end
+for i=2,#KEYS do
+ revoked=revoked+revoke_rows(KEYS[i],ARGV[1],'',before,nil)
+ if redis.call('HLEN',KEYS[i])==0 then redis.call('SREM',KEYS[1],KEYS[i]) end
 end
 return revoked
 "#;
 /// A revocation script: the shared removal followed by its own entry point.
 fn revocation_script(entry: &str) -> redis::Script {
-    redis::Script::new(&format!("{UNDECLARED_KEYS}{REVOKE_BINDING_FN}{entry}"))
+    redis::Script::new(&format!(
+        "{UNDECLARED_KEYS}{REVOKE_BINDING_FN}{REVOKE_ROWS_FN}{entry}"
+    ))
+}
+/// Every user registry of one app that has held a binding, so an app-wide
+/// revocation reaches devices no session index knows (parked, offline).
+fn push_binding_app_index(prefix: &str, app_id: &str) -> String {
+    format!(
+        "{}:binding-app:{}",
+        prefix.trim_end_matches(':'),
+        binding_hash(&[app_id])
+    )
 }
 // Read-back by the binding's owner. The client does this on every return to the
 // foreground, so an owner who finds its own current binding also refreshes that
@@ -182,6 +224,7 @@ impl RedisDeviceTokenRegistry {
                     &self.key_prefix,
                     &token.registration_id,
                 ))
+                .key(push_binding_app_index(&self.key_prefix, &token.app_id))
                 .arg(expected)
                 .arg(&token.registration_id)
                 .arg(digest)
@@ -225,20 +268,31 @@ impl RedisDeviceTokenRegistry {
         }
         Ok(())
     }
-    /// Server-initiated revocation of one user's bindings in an app, on every
-    /// provider: the named device, or every device when `device_id` is empty.
-    /// Only bindings registered at or before `registered_before` (ms) go. Returns
-    /// how many were revoked; none is not an error, and a repeat finds none.
+    /// Server-initiated revocation of the bindings in `scope`, on every provider.
+    /// Only bindings registered at or before `registered_before` (ms) go, except
+    /// that a binding registered under a revoked identity session goes whenever it
+    /// was registered. Returns how many were revoked; none is not an error, and a
+    /// repeat finds none.
     pub async fn revoke_bindings(
         &self,
         app_id: &str,
-        user_id: &str,
-        device_id: &str,
+        scope: &RevocationScope,
         registered_before: i64,
     ) -> Result<u32, BindingError> {
         if registered_before <= 0 {
             return Err(BindingError::Invalid);
         }
+        let (user_id, device_id, sessions): (&str, &str, &[String]) = match scope {
+            RevocationScope::Device { user_id, device_id } => (user_id, device_id, &[]),
+            RevocationScope::User { user_id } => (user_id, "", &[]),
+            RevocationScope::IdentitySessions {
+                user_id,
+                session_ids,
+            } => (user_id, "", session_ids),
+            RevocationScope::App => {
+                return self.revoke_app_bindings(app_id, registered_before).await;
+            }
+        };
         let revoked = tokio::time::timeout(BUDGET, async {
             let mut conn = self.client.get_multiplexed_tokio_connection().await?;
             revocation_script(REVOKE_BINDINGS)
@@ -250,6 +304,7 @@ impl RedisDeviceTokenRegistry {
                 .arg(push_binding_command_prefix(&self.key_prefix))
                 .arg(device_id)
                 .arg(registered_before)
+                .arg(sessions)
                 .invoke_async::<i64>(&mut conn)
                 .await
         })
@@ -257,6 +312,61 @@ impl RedisDeviceTokenRegistry {
         .map_err(|_| BindingError::Unavailable)?
         .map_err(|_| BindingError::Unavailable)?;
         u32::try_from(revoked).map_err(|_| BindingError::Invalid)
+    }
+    /// Every binding of the app, one page of the app's registry index at a time;
+    /// each page is one atomic script under its own budget.
+    // shortcut: runs inside the caller's RPC deadline; a cut-off call resumes on
+    // retry from what is left (emptied registries leave the index). Move to a
+    // proxy-side job if an app outgrows a few retries.
+    async fn revoke_app_bindings(
+        &self,
+        app_id: &str,
+        registered_before: i64,
+    ) -> Result<u32, BindingError> {
+        let index = push_binding_app_index(&self.key_prefix, app_id);
+        let prefix = push_binding_command_prefix(&self.key_prefix);
+        let script = revocation_script(REVOKE_APP_PAGE);
+        let mut conn = tokio::time::timeout(BUDGET, self.client.get_multiplexed_tokio_connection())
+            .await
+            .map_err(|_| BindingError::Unavailable)?
+            .map_err(|_| BindingError::Unavailable)?;
+        let mut cursor = 0u64;
+        let mut revoked = 0u32;
+        loop {
+            let (next, registries): (u64, Vec<String>) = tokio::time::timeout(
+                BUDGET,
+                redis::cmd("SSCAN")
+                    .arg(&index)
+                    .arg(cursor)
+                    .arg("COUNT")
+                    .arg(APP_REVOCATION_PAGE)
+                    .query_async(&mut conn),
+            )
+            .await
+            .map_err(|_| BindingError::Unavailable)?
+            .map_err(|_| BindingError::Unavailable)?;
+            if !registries.is_empty() {
+                let mut page = script.key(&index);
+                for registry in &registries {
+                    page.key(registry);
+                }
+                let count = tokio::time::timeout(
+                    BUDGET,
+                    page.arg(&prefix)
+                        .arg(registered_before)
+                        .invoke_async::<i64>(&mut conn),
+                )
+                .await
+                .map_err(|_| BindingError::Unavailable)?
+                .map_err(|_| BindingError::Unavailable)?;
+                let count = u32::try_from(count).map_err(|_| BindingError::Invalid)?;
+                revoked = revoked.saturating_add(count);
+            }
+            if next == 0 {
+                return Ok(revoked);
+            }
+            cursor = next;
+        }
     }
     pub async fn inspect(
         &self,
@@ -306,18 +416,10 @@ impl crate::domain::ports::DeviceBindingRegistry for RedisDeviceTokenRegistry {
     async fn revoke_bindings(
         &self,
         app_id: &str,
-        user_id: &str,
-        device_id: &str,
+        scope: &RevocationScope,
         registered_before: i64,
     ) -> Result<u32, BindingError> {
-        RedisDeviceTokenRegistry::revoke_bindings(
-            self,
-            app_id,
-            user_id,
-            device_id,
-            registered_before,
-        )
-        .await
+        RedisDeviceTokenRegistry::revoke_bindings(self, app_id, scope, registered_before).await
     }
     async fn inspect(
         &self,
@@ -332,467 +434,4 @@ impl crate::domain::ports::DeviceBindingRegistry for RedisDeviceTokenRegistry {
 }
 
 #[cfg(test)]
-mod tests {
-    use super::*;
-    use redis::AsyncCommands;
-    struct PrivateRedis {
-        child: std::process::Child,
-        directory: std::path::PathBuf,
-    }
-    impl Drop for PrivateRedis {
-        fn drop(&mut self) {
-            let _ = self.child.kill();
-            let _ = self.child.wait();
-            let _ = std::fs::remove_dir_all(&self.directory);
-        }
-    }
-    /// A throwaway Redis on a private socket, and a registry over it.
-    async fn private_registry() -> (PrivateRedis, redis::Client, RedisDeviceTokenRegistry) {
-        let binary = std::env::var("FLARE_CORE_PUSH_TEST_REDIS_BIN").expect("explicit binary");
-        let directory = std::path::Path::new("/tmp")
-            .join(format!("flare-push-binding-{}", uuid::Uuid::new_v4()));
-        std::fs::create_dir(&directory).unwrap();
-        #[cfg(unix)]
-        {
-            use std::os::unix::fs::PermissionsExt;
-            std::fs::set_permissions(&directory, std::fs::Permissions::from_mode(0o700)).unwrap();
-        }
-        let socket = directory.join("redis.sock");
-        let child = std::process::Command::new(binary)
-            .args([
-                "--port",
-                "0",
-                "--save",
-                "",
-                "--appendonly",
-                "no",
-                "--unixsocket",
-            ])
-            .arg(&socket)
-            .args(["--unixsocketperm", "700"])
-            .stdout(std::process::Stdio::null())
-            .stderr(std::process::Stdio::null())
-            .spawn()
-            .unwrap();
-        let guard = PrivateRedis { child, directory };
-        for _ in 0..100 {
-            if socket.exists() {
-                break;
-            }
-            tokio::time::sleep(Duration::from_millis(20)).await;
-        }
-        let client = redis::Client::open(format!("redis+unix://{}", socket.display())).unwrap();
-        let registry = RedisDeviceTokenRegistry {
-            client: client.clone(),
-            key_prefix: "binding-test".into(),
-        };
-        (guard, client, registry)
-    }
-    /// Every binding attribute takes part in the attempt identity: retrying the same
-    /// registration is idempotent, changing any field under the same binding id conflicts.
-    #[test]
-    fn every_binding_attribute_is_part_of_the_registration_digest() {
-        let base = DevicePushToken {
-            app_id: "a".into(),
-            user_id: "alice".into(),
-            device_id: "device".into(),
-            platform: "android".into(),
-            provider: "fcm".into(),
-            token: "token".into(),
-            registration_id: "b".repeat(64),
-            app_bundle: "com.example.app".into(),
-            locale: "zh-CN".into(),
-            time_zone: "Asia/Shanghai".into(),
-            app_version: "1.0.0".into(),
-            capabilities: vec!["dataMessages".into()],
-            ..Default::default()
-        };
-        let digest = |token: &DevicePushToken| {
-            registration_digest(&serde_json::to_string(token).unwrap(), "", 1)
-        };
-        assert_eq!(digest(&base), digest(&base.clone()));
-        let changes: [fn(&mut DevicePushToken); 6] = [
-            |t| t.app_bundle = "com.example.other".into(),
-            |t| t.environment = "sandbox".into(),
-            |t| t.locale = "en-US".into(),
-            |t| t.time_zone = "Europe/Berlin".into(),
-            |t| t.app_version = "1.0.1".into(),
-            |t| t.capabilities.clear(),
-        ];
-        for change in changes {
-            let mut changed = base.clone();
-            change(&mut changed);
-            assert_ne!(digest(&base), digest(&changed), "{changed:?}");
-        }
-        // An empty capability list is left out of the record: Redis's cjson would turn
-        // an empty array into `{}` when the scripts re-encode the row.
-        let mut bare = base.clone();
-        bare.capabilities.clear();
-        assert!(
-            !serde_json::to_string(&bare)
-                .unwrap()
-                .contains("capabilities")
-        );
-    }
-
-    #[tokio::test]
-    #[ignore = "explicit private Redis binary; never an installed registry"]
-    async fn conditional_binding_revoke_and_unknown_write_recovery() {
-        let (_guard, client, registry) = private_registry().await;
-        let deadline = chrono::Utc::now().timestamp_millis() + 60_000;
-        let make = |owner: &str, secret: &str| DevicePushToken {
-            app_id: "a".into(),
-            user_id: owner.into(),
-            device_id: "device".into(),
-            platform: "ios".into(),
-            provider: "apns".into(),
-            token: "aabb".into(),
-            registration_id: binding_id(secret).unwrap(),
-            app_bundle: "com.example.app".into(),
-            environment: "sandbox".into(),
-            ..Default::default()
-        };
-        let secret_a = "a".repeat(64);
-        let a = make("alice", &secret_a);
-        assert!(registry.register(&a, "", deadline).await.is_ok());
-        assert!(
-            registry.register(&a, "", deadline).await.is_ok(),
-            "same immutable request is idempotent"
-        );
-        let mut conflict = a.clone();
-        conflict.token = "bbcc".into();
-        assert_eq!(
-            registry.register(&conflict, "", deadline).await,
-            Err(BindingError::Conflict)
-        );
-        // A changed binding attribute is a different registration as well.
-        let mut moved = a.clone();
-        moved.environment = "production".into();
-        assert_eq!(
-            registry.register(&moved, "", deadline).await,
-            Err(BindingError::Conflict)
-        );
-        // The owner's read-back stamps the row with Redis time; it starts unseen.
-        let alice_rows = device_push_token_registry_key("binding-test", "a", "alice");
-        let field = device_push_token_registry_field("apns", "device");
-        let row = |raw: String| serde_json::from_str::<DevicePushToken>(&raw).unwrap();
-        {
-            let mut conn = client.get_multiplexed_tokio_connection().await.unwrap();
-            let before = row(conn.hget(&alice_rows, &field).await.unwrap());
-            assert_eq!(before.last_seen_ms, 0);
-            assert_eq!(before.app_bundle, "com.example.app");
-            assert!(before.capabilities.is_empty());
-            // Another user's read-back of the same slot refreshes nothing.
-            registry
-                .inspect("a", "mallory", "apns", "device", "")
-                .await
-                .unwrap();
-            let untouched = row(conn.hget(&alice_rows, &field).await.unwrap());
-            assert_eq!(untouched.last_seen_ms, 0);
-            let view = registry
-                .inspect("a", "alice", "apns", "device", &a.registration_id)
-                .await
-                .unwrap();
-            assert_eq!(view.state, "active");
-            let seen = row(conn.hget(&alice_rows, &field).await.unwrap());
-            assert!(seen.last_seen_ms >= seen.registered_at_ms);
-            assert!(seen.last_seen_ms > 0);
-            assert_eq!(
-                DevicePushToken {
-                    last_seen_ms: 0,
-                    ..seen
-                },
-                before,
-                "only the activity time changes"
-            );
-        }
-        let secret_b = "b".repeat(64);
-        let b = make("bob", &secret_b);
-        assert!(
-            registry
-                .register(&b, &a.registration_id, deadline)
-                .await
-                .is_ok()
-        );
-        let mut conn = client.get_multiplexed_tokio_connection().await.unwrap();
-        let old_count: usize = conn
-            .hlen(device_push_token_registry_key("binding-test", "a", "alice"))
-            .await
-            .unwrap();
-        assert_eq!(
-            old_count, 0,
-            "account switch atomically removes prior user's index"
-        );
-        registry.revoke(&secret_a).await.unwrap();
-        assert_eq!(
-            registry.register(&a, "", deadline).await,
-            Err(BindingError::Revoked)
-        );
-        assert_eq!(
-            registry
-                .inspect("a", "bob", "apns", "device", &b.registration_id)
-                .await
-                .unwrap()
-                .state,
-            "active"
-        );
-        assert!(
-            registry
-                .inspect("a", "alice", "apns", "device", "")
-                .await
-                .unwrap()
-                .current_binding_id
-                .is_empty()
-        );
-        assert!(
-            registry
-                .inspect("other-app", "bob", "apns", "device", "")
-                .await
-                .unwrap()
-                .version
-                .is_empty()
-        );
-        let secret_c = "c".repeat(64);
-        let c = make("bob", &secret_c);
-        registry.revoke(&secret_c).await.unwrap();
-        assert_eq!(
-            registry.register(&c, &b.registration_id, deadline).await,
-            Err(BindingError::Revoked),
-            "revoke-before-late-PUT wins"
-        );
-        registry.revoke(&secret_b).await.unwrap();
-        registry.revoke(&secret_b).await.unwrap();
-        assert_eq!(
-            registry
-                .inspect("a", "bob", "apns", "device", &b.registration_id)
-                .await
-                .unwrap()
-                .state,
-            "revoked"
-        );
-        let d = make("bob", &"d".repeat(64));
-        let e = make("bob", &"e".repeat(64));
-        let (left, right) = tokio::join!(
-            registry.register(&d, &b.registration_id, deadline),
-            registry.register(&e, &b.registration_id, deadline)
-        );
-        assert_eq!(
-            [left.is_ok(), right.is_ok()]
-                .into_iter()
-                .filter(|v| *v)
-                .count(),
-            1,
-            "one conditional winner"
-        );
-        assert!(
-            matches!(left, Ok(()) | Err(BindingError::Conflict))
-                && matches!(right, Ok(()) | Err(BindingError::Conflict))
-        );
-        let winner = registry
-            .inspect("a", "bob", "apns", "device", "")
-            .await
-            .unwrap();
-        registry.revoke(&secret_b).await.unwrap();
-        assert_eq!(
-            registry
-                .inspect("a", "bob", "apns", "device", "")
-                .await
-                .unwrap()
-                .version,
-            winner.version,
-            "old logout cannot erase winner"
-        );
-        assert_eq!(
-            registry
-                .register(
-                    &c,
-                    &winner.version,
-                    chrono::Utc::now().timestamp_millis() - 1
-                )
-                .await,
-            Err(BindingError::Invalid)
-        );
-        // Anonymous pre-PUT cancellations cannot allocate an unbounded authority.
-        let index = "binding-test:unbound-revocations";
-        let mut fill = redis::cmd("ZADD");
-        fill.arg(index);
-        for i in 0..4096 {
-            fill.arg(chrono::Utc::now().timestamp_millis())
-                .arg(format!("quota-{i}"));
-        }
-        let _: i64 = fill.query_async(&mut conn).await.unwrap();
-        assert_eq!(
-            registry.revoke(&"f".repeat(64)).await,
-            Err(BindingError::Unavailable)
-        );
-        let unknown: bool = conn
-            .exists(push_binding_command(
-                "binding-test",
-                &binding_id(&"f".repeat(64)).unwrap(),
-            ))
-            .await
-            .unwrap();
-        assert!(
-            !unknown,
-            "capacity failure is not an acknowledged tombstone"
-        );
-        let winner_secret = if left.is_ok() {
-            "d".repeat(64)
-        } else {
-            "e".repeat(64)
-        };
-        registry.revoke(&winner_secret).await.unwrap();
-    }
-    #[tokio::test]
-    #[ignore = "explicit private Redis binary; never an installed registry"]
-    async fn server_revocation_by_device_by_user_and_by_registration_time() {
-        let (_guard, client, registry) = private_registry().await;
-        let mut conn = client.get_multiplexed_tokio_connection().await.unwrap();
-        let deadline = chrono::Utc::now().timestamp_millis() + 60_000;
-        let make = |owner: &str, device: &str, provider: &str, secret: char| DevicePushToken {
-            app_id: "a".into(),
-            user_id: owner.into(),
-            device_id: device.into(),
-            platform: "ios".into(),
-            provider: provider.into(),
-            token: "aabb".into(),
-            registration_id: binding_id(&secret.to_string().repeat(64)).unwrap(),
-            app_bundle: "com.example.app".into(),
-            ..Default::default()
-        };
-        // alice: a tablet, then a phone bound on two providers; bob: one phone.
-        let tablet = make("alice", "tablet", "apns", 'c');
-        let phone_apns = make("alice", "phone", "apns", 'a');
-        let phone_fcm = make("alice", "phone", "fcm", 'b');
-        let bob = make("bob", "bob-phone", "apns", 'd');
-        for token in [&tablet, &phone_apns, &phone_fcm, &bob] {
-            registry.register(token, "", deadline).await.unwrap();
-        }
-        let alice_rows = device_push_token_registry_key("binding-test", "a", "alice");
-        let mut phone_times = Vec::new();
-        for provider in ["apns", "fcm"] {
-            let row: String = conn
-                .hget(
-                    &alice_rows,
-                    device_push_token_registry_field(provider, "phone"),
-                )
-                .await
-                .unwrap();
-            phone_times.push(
-                serde_json::from_str::<DevicePushToken>(&row)
-                    .unwrap()
-                    .registered_at_ms,
-            );
-        }
-        let first = *phone_times.iter().min().unwrap();
-        let last = *phone_times.iter().max().unwrap();
-        assert!(first > 0, "registration time comes from Redis");
-        let far_future = last + 3_600_000;
-
-        // Registered one millisecond after the revoking event: kept.
-        assert_eq!(
-            registry
-                .revoke_bindings("a", "alice", "phone", first - 1)
-                .await
-                .unwrap(),
-            0,
-            "registered after the revoking event"
-        );
-        assert_eq!(
-            registry
-                .revoke_bindings("other-app", "alice", "phone", far_future)
-                .await
-                .unwrap(),
-            0
-        );
-        // Registered exactly at the event time: revoked. Both providers of the phone go;
-        // the tablet and another user are untouched.
-        assert_eq!(
-            registry
-                .revoke_bindings("a", "alice", "phone", last)
-                .await
-                .unwrap(),
-            2
-        );
-        let left: Vec<String> = conn.hkeys(&alice_rows).await.unwrap();
-        assert_eq!(
-            left,
-            vec![device_push_token_registry_field("apns", "tablet")]
-        );
-        let bob_rows: usize = conn
-            .hlen(device_push_token_registry_key("binding-test", "a", "bob"))
-            .await
-            .unwrap();
-        assert_eq!(bob_rows, 1);
-        // Repeats find nothing.
-        assert_eq!(
-            registry
-                .revoke_bindings("a", "alice", "phone", far_future)
-                .await
-                .unwrap(),
-            0
-        );
-
-        // Same state as a client revoke: the slot keeps its version but owns nothing, the
-        // binding reads as revoked, the same binding cannot come back, a CAS on the kept
-        // version can.
-        let view = registry
-            .inspect("a", "alice", "apns", "phone", &phone_apns.registration_id)
-            .await
-            .unwrap();
-        assert_eq!(view.version, phone_apns.registration_id);
-        assert!(view.current_binding_id.is_empty());
-        assert_eq!(view.state, "revoked");
-        assert_eq!(
-            registry.register(&phone_apns, "", deadline).await,
-            Err(BindingError::Revoked)
-        );
-        // Logging in again registers a new binding, strictly later on the Redis clock.
-        tokio::time::sleep(Duration::from_millis(5)).await;
-        let again = make("alice", "phone", "apns", 'e');
-        registry
-            .register(&again, &phone_apns.registration_id, deadline)
-            .await
-            .unwrap();
-        // It survives the late revocation of everything the user had at the event time.
-        assert_eq!(
-            registry
-                .revoke_bindings("a", "alice", "", last)
-                .await
-                .unwrap(),
-            1,
-            "only the tablet is that old"
-        );
-        assert_eq!(
-            registry
-                .inspect("a", "alice", "apns", "phone", &again.registration_id)
-                .await
-                .unwrap()
-                .state,
-            "active"
-        );
-        // Empty device: every remaining device of the user.
-        assert_eq!(
-            registry
-                .revoke_bindings("a", "alice", "", far_future)
-                .await
-                .unwrap(),
-            1
-        );
-        let alice_left: usize = conn.hlen(&alice_rows).await.unwrap();
-        assert_eq!(alice_left, 0);
-        assert_eq!(
-            registry
-                .revoke_bindings("a", "alice", "", far_future)
-                .await
-                .unwrap(),
-            0
-        );
-        assert_eq!(
-            registry.revoke_bindings("a", "alice", "", 0).await,
-            Err(BindingError::Invalid)
-        );
-        // A client revoke of a binding the server already revoked is still accepted.
-        registry.revoke(&"a".repeat(64)).await.unwrap();
-    }
-}
+mod tests;

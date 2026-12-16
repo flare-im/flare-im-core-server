@@ -4,12 +4,20 @@ use flare_im_core_contracts::service_names::{ACCESS_GATEWAY, SIGNALING_ONLINE};
 use flare_im_core_protocol::common::{DeviceHandoff, DeviceHandoffCause};
 use flare_im_server_runtime::auth::SignedContextClaims;
 
+use flare_im_core_protocol_grpc::push::revoke_device_bindings_request::{
+    App as RevokeApp, Device as RevokeDevice, IdentitySessions as RevokeIdentitySessions, Scope,
+    User as RevokeUser,
+};
+
 use super::super::convert::device_binding::{
     BINDING_REVOCATION_REASONS, validate_binding_revocation,
 };
 use super::super::convert::push::MAX_HANDOFF_PENDING;
-use super::identity::{validate_actor_claims, validate_binding_revoker, validate_handoff_reporter};
+use super::identity::{
+    identity_session_of, validate_actor_claims, validate_binding_revoker, validate_handoff_reporter,
+};
 use super::*;
+use crate::domain::aggregate::device_binding::RevocationScope;
 
 #[test]
 fn capability_pushes_need_a_packet_and_one_to_thirty_two_unique_users() {
@@ -302,16 +310,32 @@ fn only_the_online_service_may_revoke_device_bindings() {
 fn revocation() -> RevokeDeviceBindingsRequest {
     RevokeDeviceBindingsRequest {
         app_id: "t1".into(),
-        user_id: "u1".into(),
-        device_id: "d1".into(),
         reason: "kicked".into(),
         registered_before: 1_760_000_000_000,
+        scope: Some(Scope::Device(RevokeDevice {
+            user_id: "u1".into(),
+            device_id: "d1".into(),
+        })),
     }
 }
 
-/// 四种原因都收；设备 ID 为空表示这个用户的全部设备。
+fn scoped(scope: Scope) -> RevokeDeviceBindingsRequest {
+    RevokeDeviceBindingsRequest {
+        scope: Some(scope),
+        ..revocation()
+    }
+}
+
+fn sessions(user_id: &str, session_ids: Vec<String>) -> Scope {
+    Scope::IdentitySessions(RevokeIdentitySessions {
+        user_id: user_id.into(),
+        session_ids,
+    })
+}
+
+/// 四种原因都收；四种范围都收：一台设备、一个用户、整个应用、点名的身份会话。
 #[test]
-fn a_binding_revocation_names_a_user_a_known_reason_and_a_time_bound() {
+fn a_binding_revocation_names_a_scope_a_known_reason_and_a_time_bound() {
     for reason in BINDING_REVOCATION_REASONS {
         let request = RevokeDeviceBindingsRequest {
             reason: reason.into(),
@@ -322,25 +346,45 @@ fn a_binding_revocation_names_a_user_a_known_reason_and_a_time_bound() {
             "{reason}"
         );
     }
-    let every_device = RevokeDeviceBindingsRequest {
-        device_id: String::new(),
-        ..revocation()
-    };
-    assert!(validate_binding_revocation(&every_device, "t1").is_ok());
+    let sid = uuid::Uuid::new_v4().to_string();
+    for scope in [
+        Scope::User(RevokeUser {
+            user_id: "u1".into(),
+        }),
+        Scope::App(RevokeApp {}),
+        sessions("u1", vec![sid.clone()]),
+        sessions("u1", vec![sid.clone(); 100]),
+    ] {
+        assert!(
+            validate_binding_revocation(&scoped(scope.clone()), "t1").is_ok(),
+            "{scope:?}"
+        );
+    }
 
+    let device = |user_id: &str, device_id: &str| {
+        scoped(Scope::Device(RevokeDevice {
+            user_id: user_id.into(),
+            device_id: device_id.into(),
+        }))
+    };
     for invalid in [
         RevokeDeviceBindingsRequest {
-            user_id: String::new(),
+            scope: None,
             ..revocation()
         },
-        RevokeDeviceBindingsRequest {
-            user_id: "  ".into(),
-            ..revocation()
-        },
-        RevokeDeviceBindingsRequest {
-            device_id: "  ".into(),
-            ..revocation()
-        },
+        device("", "d1"),
+        device("  ", "d1"),
+        // 点名一台设备却没有设备：不会放大成这个用户的全部设备。
+        device("u1", ""),
+        device("u1", "  "),
+        scoped(Scope::User(RevokeUser {
+            user_id: " ".into(),
+        })),
+        scoped(sessions("", vec![sid.clone()])),
+        // 没有点名会话：不会退化成按登记时间吊销这个用户的全部绑定。
+        scoped(sessions("u1", Vec::new())),
+        scoped(sessions("u1", vec!["session-a".into()])),
+        scoped(sessions("u1", vec![sid.clone(); 101])),
         RevokeDeviceBindingsRequest {
             registered_before: 0,
             ..revocation()
@@ -370,6 +414,73 @@ fn a_binding_revocation_names_a_user_a_known_reason_and_a_time_bound() {
             "{invalid:?}"
         );
     }
+}
+
+/// 命令里的用户与设备去掉首尾空白、会话 ID 用规范写法，与登记时一致；范围原样转成领域范围。
+#[test]
+fn a_binding_revocation_becomes_a_trimmed_scope() {
+    let sid = uuid::Uuid::new_v4().to_string();
+    let cases = [
+        (
+            Scope::Device(RevokeDevice {
+                user_id: " u1 ".into(),
+                device_id: " d1 ".into(),
+            }),
+            RevocationScope::Device {
+                user_id: "u1".into(),
+                device_id: "d1".into(),
+            },
+        ),
+        (
+            Scope::User(RevokeUser {
+                user_id: " u1".into(),
+            }),
+            RevocationScope::User {
+                user_id: "u1".into(),
+            },
+        ),
+        (Scope::App(RevokeApp {}), RevocationScope::App),
+        // 会话 ID 换成登记时记下的规范 UUID 写法。
+        (
+            sessions("u1 ", vec![sid.to_uppercase()]),
+            RevocationScope::IdentitySessions {
+                user_id: "u1".into(),
+                session_ids: vec![sid.clone()],
+            },
+        ),
+    ];
+    for (wire, expected) in cases {
+        let command = revoke_bindings_command(scoped(wire), "t1").unwrap();
+        assert_eq!(command.scope, expected);
+        assert_eq!(command.app_id, "t1");
+        assert_eq!(command.registered_before, 1_760_000_000_000);
+    }
+}
+
+/// 绑定记下的身份会话 ID 只取签名：没有就为空，不是 UUID 的拒绝（接入网关建连也这样拒）。
+#[test]
+fn the_binding_identity_session_comes_from_the_signed_user_context() {
+    let user = claims(SignedActorType::User, "t1");
+    assert_eq!(identity_session_of(&user).unwrap(), "");
+    let sid = uuid::Uuid::new_v4().to_string();
+    let signed = SignedContextClaims {
+        session_id: Some(sid.clone()),
+        ..user.clone()
+    };
+    assert_eq!(identity_session_of(&signed).unwrap(), sid);
+    let upper = SignedContextClaims {
+        session_id: Some(sid.to_uppercase()),
+        ..user.clone()
+    };
+    assert_eq!(identity_session_of(&upper).unwrap(), sid, "canonical form");
+    let malformed = SignedContextClaims {
+        session_id: Some("session-a".into()),
+        ..user
+    };
+    assert_eq!(
+        identity_session_of(&malformed).unwrap_err().code(),
+        tonic::Code::PermissionDenied
+    );
 }
 
 /// 请求体里的应用必须就是签名里的应用：别的应用、没写应用都拒绝，而且先于其余校验。

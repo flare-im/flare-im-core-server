@@ -4,18 +4,22 @@ use super::device_state_tests::{RevocationTarget, user_ctx};
 use super::kicks_tests::{admin_kick_device_req, kick_device_req};
 use super::*;
 
+/// 点名设备是设备范围，设备为 `None` 是这个用户的全部设备。
 pub(super) fn revocation_target(
     app: &str,
     user: &str,
     device: Option<&str>,
     reason: BindingRevocationReason,
 ) -> RevocationTarget {
-    (
-        app.to_string(),
-        user.to_string(),
-        device.map(str::to_string),
-        reason,
-    )
+    let user_id = user.to_string();
+    let scope = match device {
+        Some(device) => BindingRevocationScope::Device {
+            user_id,
+            device_id: device.to_string(),
+        },
+        None => BindingRevocationScope::User { user_id },
+    };
+    (app.to_string(), scope, reason)
 }
 
 /// 记下提交的推送绑定吊销请求。
@@ -23,23 +27,16 @@ pub(super) fn revocation_target(
 pub(super) struct RecordedRevocations(Mutex<Vec<BindingRevocation>>);
 
 impl RecordedRevocations {
-    /// 各条请求针对谁，按 (应用, 用户, 设备) 排序。
+    /// 各条请求针对谁，按 (应用, 范围) 排序。
     pub(super) fn targets(&self) -> Vec<RevocationTarget> {
         let mut targets: Vec<RevocationTarget> = self
             .0
             .lock()
             .unwrap()
             .iter()
-            .map(|r| {
-                (
-                    r.app_id.clone(),
-                    r.user_id.clone(),
-                    r.device_id.clone(),
-                    r.reason,
-                )
-            })
+            .map(|r| (r.app_id.clone(), r.scope.clone(), r.reason))
             .collect();
-        targets.sort_by(|a, b| (&a.0, &a.1, &a.2).cmp(&(&b.0, &b.1, &b.2)));
+        targets.sort_by(|a, b| (&a.0, &a.1).cmp(&(&b.0, &b.1)));
         targets
     }
 
@@ -200,8 +197,8 @@ pub(super) async fn kick_rpcs_revoke_the_bindings_of_a_named_device_that_is_not_
     );
 }
 
-/// 身份会话吊销：点名会话时吊销被结束的在线会话所属设备的绑定，没点名时一次吊销该用户在
-/// 签名应用下的全部设备。应用取自已验证的上下文，登记时刻的上限是请求的截止时刻。
+/// 身份会话吊销：点名会话时按这些身份会话吊销（推送侧含已托管、没有在线会话的设备），没点名时
+/// 一次吊销该用户在签名应用下的全部设备。应用取自已验证的上下文，登记时刻的上限是请求的截止时刻。
 #[tokio::test]
 pub(super) async fn identity_revocation_rpc_revokes_push_bindings_within_the_signed_app() {
     use flare_im_core_protocol_grpc::auth_revoke::RevokeIdentitySessionsRequest;
@@ -232,24 +229,24 @@ pub(super) async fn identity_revocation_rpc_revokes_push_bindings_within_the_sig
         )
     };
 
-    // 点名了会话：app-b 下 u1 的两条连接都早于截止时刻、没有身份会话 ID，被这次吊销结束。
+    // 点名了会话：一次按身份会话吊销，不逐台列在线设备。
+    let session = uuid::Uuid::new_v4().to_string();
     online
-        .handle_revoke_identity_sessions(revoke("app-b", vec![uuid::Uuid::new_v4().to_string()]))
+        .handle_revoke_identity_sessions(revoke("app-b", vec![session.clone()]))
         .await
         .unwrap();
-    let identity_revoked = |device: &str| {
-        revocation_target(
-            "app-b",
-            "u1",
-            Some(device),
-            BindingRevocationReason::IdentityRevoked,
-        )
-    };
     assert_eq!(
         revocations.targets(),
-        vec![identity_revoked("b1"), identity_revoked("b2")]
+        vec![(
+            "app-b".to_string(),
+            BindingRevocationScope::IdentitySessions {
+                user_id: "u1".into(),
+                session_ids: vec![session]
+            },
+            BindingRevocationReason::IdentityRevoked
+        )]
     );
-    assert_eq!(revocations.cutoffs(), vec![cutoff_ms; 2]);
+    assert_eq!(revocations.cutoffs(), vec![cutoff_ms]);
 
     // 没点名会话：一次吊销全部设备，只在签名应用内。
     revocations.0.lock().unwrap().clear();
@@ -273,7 +270,6 @@ pub(super) async fn identity_revocation_rpc_revokes_push_bindings_within_the_sig
 /// 没有在线会话的设备（iOS 进后台即托管，正是最常见的状态）。现在只吊销有在线会话的设备，被踢的
 /// 手机照收推送，还带预览。
 #[tokio::test]
-#[ignore = "B0 red test (R2): enable in B1"]
 pub(super) async fn kicking_a_user_revokes_every_binding_including_parked_devices() {
     let revocations = Arc::new(RecordedRevocations::default());
     let online = revoking_handler(seeded(), &revocations);
@@ -301,4 +297,83 @@ pub(super) async fn kicking_a_user_revokes_every_binding_including_parked_device
         "R2: kicking a user revoked only the devices with an online session ({targets:?}); \
          a parked phone keeps its binding and still gets pushes"
     );
+}
+
+/// I3：运维踢整个应用时，这个应用的推送绑定一次全部吊销，含已托管、没有在线会话的设备；
+/// 不逐台列在线设备，也不碰别的应用。登记时刻的上限是踢线计划定下的时刻。
+#[tokio::test]
+pub(super) async fn kicking_an_app_revokes_every_binding_in_the_app() {
+    let revocations = Arc::new(RecordedRevocations::default());
+    let online = revoking_handler(seeded(), &revocations);
+
+    let before_ms = chrono::Utc::now().timestamp_millis();
+    online
+        .handle_admin_kick_app(staff(AdminKickAppRequest {}, "app-a", APP_KICK))
+        .await
+        .unwrap();
+    let after_ms = chrono::Utc::now().timestamp_millis();
+
+    assert_eq!(
+        revocations.targets(),
+        vec![(
+            "app-a".to_string(),
+            BindingRevocationScope::App,
+            BindingRevocationReason::AppKicked
+        )]
+    );
+    assert!(
+        revocations
+            .cutoffs()
+            .iter()
+            .all(|cutoff| (before_ms..=after_ms).contains(cutoff))
+    );
+}
+
+/// I3：点名身份会话的吊销跟着身份走：u1 在 app-a 下没有任何会话属于被吊销的身份会话（他的手机
+/// 已托管，Online 里没有它），吊销照样按这些身份会话提交，由推送侧按绑定记下的身份会话吊销。
+#[tokio::test]
+pub(super) async fn revoking_named_identity_sessions_reaches_devices_without_a_session() {
+    use flare_im_core_protocol_grpc::auth_revoke::RevokeIdentitySessionsRequest;
+
+    let revocations = Arc::new(RecordedRevocations::default());
+    let online = revoking_handler(Arc::new(AppSessions::default()), &revocations);
+    let cutoff_ms = chrono::Utc::now().timestamp_millis();
+    let parked_session = uuid::Uuid::new_v4().to_string();
+    let identity = SignedContextIdentity::new(
+        SignedActorType::Service,
+        INTEGRATION,
+        "app-a",
+        "owned-revocation",
+    )
+    .with_roles(vec!["identity.revoke".into()]);
+    let token = SignedContextSigner::from_private_key(&pem(GATEWAY_KEY).0)
+        .unwrap()
+        .sign(&identity)
+        .unwrap();
+
+    online
+        .handle_revoke_identity_sessions(with_ctx(
+            RevokeIdentitySessionsRequest {
+                user_id: "u1".into(),
+                revocation_id: uuid::Uuid::new_v4().to_string(),
+                cutoff_ms,
+                session_ids: vec![parked_session.clone()],
+            },
+            &token,
+        ))
+        .await
+        .unwrap();
+
+    assert_eq!(
+        revocations.targets(),
+        vec![(
+            "app-a".to_string(),
+            BindingRevocationScope::IdentitySessions {
+                user_id: "u1".into(),
+                session_ids: vec![parked_session]
+            },
+            BindingRevocationReason::IdentityRevoked
+        )]
+    );
+    assert_eq!(revocations.cutoffs(), vec![cutoff_ms]);
 }

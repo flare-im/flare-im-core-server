@@ -57,6 +57,9 @@ pub struct DevicePushToken {
     /// 设备最近一次核对这条绑定的时间（Redis 的毫秒时间）。0 表示登记之后还没核对过。
     #[serde(default)]
     pub last_seen_ms: i64,
+    /// 登记时已验证的身份会话 ID（UUID）；身份会话被吊销时按它吊销。空表示登记时没有身份会话。
+    #[serde(default, skip_serializing_if = "String::is_empty")]
+    pub identity_session_id: String,
 }
 
 impl std::fmt::Debug for DevicePushToken {

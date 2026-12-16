@@ -3,6 +3,7 @@
 use flare_im_core_contracts::domain::push_binding::{
     APNS_ENVIRONMENT_PRODUCTION, APNS_ENVIRONMENT_SANDBOX, PUSH_BINDING_CAPABILITIES,
 };
+use flare_im_core_protocol_grpc::push::revoke_device_bindings_request::Scope;
 use flare_im_core_protocol_grpc::push::{
     DevicePushProvider, InspectDevicePushBindingRequest, RegisterDevicePushTokenRequest,
     RevokeDeviceBindingsRequest,
@@ -14,12 +15,13 @@ use crate::application::commands::{
     InspectDeviceBinding, RegisterDeviceBinding, RevokeDeviceBindings,
 };
 use crate::domain::aggregate::device_binding::{
-    BindingAttributes, BindingError, DeviceRegistration,
+    BindingAttributes, BindingError, DeviceRegistration, RevocationScope,
 };
 
-/// 登记命令。调用方已校验请求里的用户就是已验证的用户；`app_id` 取自已验证上下文。
+/// 登记命令。调用方已校验请求里的用户就是已验证的用户；`app_id` 与身份会话 ID 取自已验证上下文。
 pub(in crate::interface::grpc) fn register_command(
     app_id: String,
+    identity_session_id: String,
     req: RegisterDevicePushTokenRequest,
 ) -> Result<RegisterDeviceBinding, Status> {
     let provider = provider_string(req.provider)?;
@@ -38,6 +40,7 @@ pub(in crate::interface::grpc) fn register_command(
             token: req.token,
             binding_id: req.binding_id,
             attributes,
+            identity_session_id,
         },
         expected_version: req.expected_version,
         expires_at_ms: req.expires_at_ms,
@@ -65,11 +68,32 @@ pub(in crate::interface::grpc) fn revoke_bindings_command(
     signed_app: &str,
 ) -> Result<RevokeDeviceBindings, Status> {
     validate_binding_revocation(&req, signed_app)?;
+    // 登记时用户与设备 ID 去掉了首尾空白，这里用同样的写法去比。
+    let user = |user_id: &str| user_id.trim().to_string();
+    let scope = match req.scope {
+        Some(Scope::Device(device)) => RevocationScope::Device {
+            user_id: user(&device.user_id),
+            device_id: device.device_id.trim().to_string(),
+        },
+        Some(Scope::User(target)) => RevocationScope::User {
+            user_id: user(&target.user_id),
+        },
+        Some(Scope::App(_)) => RevocationScope::App,
+        // 校验已确认都是 UUID；换成登记时记下的规范写法再比。
+        Some(Scope::IdentitySessions(target)) => RevocationScope::IdentitySessions {
+            user_id: user(&target.user_id),
+            session_ids: target
+                .session_ids
+                .iter()
+                .filter_map(|sid| uuid::Uuid::parse_str(sid).ok())
+                .map(|sid| sid.to_string())
+                .collect(),
+        },
+        None => return Err(Status::invalid_argument("revocation scope is required")),
+    };
     Ok(RevokeDeviceBindings {
-        // 登记时设备 ID 去掉了首尾空白，这里用同样的写法去比。
-        device_id: req.device_id.trim().to_string(),
         app_id: req.app_id,
-        user_id: req.user_id,
+        scope,
         registered_before: req.registered_before,
         reason: req.reason,
     })
@@ -95,6 +119,9 @@ pub(in crate::interface::grpc) const BINDING_REVOCATION_REASONS: [&str; 4] = [
     "device_replaced",
 ];
 
+/// 一次身份会话吊销最多点名的会话数，与身份吊销请求一致。
+const MAX_REVOKED_IDENTITY_SESSIONS: usize = 100;
+
 /// 吊销请求体校验。`signed_app` 是调用方已验证上下文里的应用：请求必须属于它，
 /// 一个应用的工作负载身份不能吊销另一个应用的绑定。
 pub(in crate::interface::grpc) fn validate_binding_revocation(
@@ -104,10 +131,29 @@ pub(in crate::interface::grpc) fn validate_binding_revocation(
     if req.app_id != signed_app {
         return Err(Status::permission_denied("binding revocation app mismatch"));
     }
-    require_non_empty(&req.user_id, "user_id")?;
-    // 空的设备 ID 表示这个用户的全部设备；只有空白的设备 ID 说不清是哪一种，拒绝。
-    if !req.device_id.is_empty() && req.device_id.trim().is_empty() {
-        return Err(Status::invalid_argument("device_id is blank"));
+    match &req.scope {
+        Some(Scope::Device(device)) => {
+            require_non_empty(&device.user_id, "user_id")?;
+            require_non_empty(&device.device_id, "device_id")?;
+        }
+        Some(Scope::User(user)) => require_non_empty(&user.user_id, "user_id")?,
+        Some(Scope::App(_)) => {}
+        Some(Scope::IdentitySessions(sessions)) => {
+            require_non_empty(&sessions.user_id, "user_id")?;
+            // 与身份吊销请求同一个上限；空表会退化成「按登记时间吊销全部」，那是 user 范围的事。
+            if sessions.session_ids.is_empty()
+                || sessions.session_ids.len() > MAX_REVOKED_IDENTITY_SESSIONS
+                || sessions
+                    .session_ids
+                    .iter()
+                    .any(|sid| uuid::Uuid::parse_str(sid).is_err())
+            {
+                return Err(Status::invalid_argument(
+                    "session_ids must be 1 to 100 identity session UUIDs",
+                ));
+            }
+        }
+        None => return Err(Status::invalid_argument("revocation scope is required")),
     }
     // 没有时间上界的吊销会把设备重新登录后登记的新绑定一起清掉。
     if req.registered_before <= 0 {

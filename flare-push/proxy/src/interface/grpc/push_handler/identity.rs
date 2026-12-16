@@ -108,6 +108,29 @@ pub(super) fn validate_registration_owner(
     Ok(())
 }
 
+/// 已验证用户上下文里的身份会话 ID，登记绑定时记下，身份会话被吊销时按它吊销；没有时为空。
+/// 只取签名里的值，不看请求体。身份会话 ID 是 UUID：接入网关建连也按这条拒收。
+pub(super) fn verified_identity_session(ctx: &Ctx) -> Result<String, Status> {
+    match ctx
+        .get_data::<VerifiedContext>()
+        .and_then(|marker| marker.claims())
+    {
+        Some(claims) => identity_session_of(claims),
+        None => Ok(String::new()),
+    }
+}
+
+/// 记下 UUID 的规范写法，吊销时按同一写法比对。
+pub(super) fn identity_session_of(claims: &SignedContextClaims) -> Result<String, Status> {
+    match claims.session_id.as_deref().map(uuid::Uuid::parse_str) {
+        None => Ok(String::new()),
+        Some(Ok(sid)) => Ok(sid.to_string()),
+        Some(Err(_)) => Err(Status::permission_denied(
+            "invalid authenticated identity session",
+        )),
+    }
+}
+
 /// 网关代用户吊销推送绑定：只有接入 API 网关的服务凭据可以。
 pub(super) fn require_gateway_revoker(ctx: &Ctx) -> Result<(), Status> {
     let claims = ctx

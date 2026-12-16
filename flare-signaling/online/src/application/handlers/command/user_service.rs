@@ -14,7 +14,7 @@ use crate::domain::aggregate::Connection;
 use crate::domain::aggregate::UserId;
 use crate::domain::aggregate::UserPresence;
 use crate::domain::ports::push_binding::{
-    BindingRevocation, BindingRevocationReason, BindingRevocationSink,
+    BindingRevocation, BindingRevocationReason, BindingRevocationScope, BindingRevocationSink,
 };
 use crate::domain::write_repo::{
     ConversationRepository, is_kick_pending_confirmation, kick_reason, parse_app_session_member,
@@ -54,14 +54,6 @@ impl KickScope {
             Self::App => kick_reason::APP_UNAVAILABLE,
         }
     }
-
-    /// 吊销被踢设备推送绑定的原因。
-    fn binding_reason(self) -> BindingRevocationReason {
-        match self {
-            Self::Device => BindingRevocationReason::Kicked,
-            Self::App => BindingRevocationReason::AppKicked,
-        }
-    }
 }
 
 /// 用户领域服务 - 包含所有业务逻辑（泛型仓储，避免 `dyn` 异步 trait）
@@ -79,7 +71,7 @@ impl<R: ConversationRepository + Send + Sync> UserService<R> {
         }
     }
 
-    /// 接上推送绑定吊销的出口：踢设备、踢应用、吊销身份会话时，吊销被结束的设备的绑定。
+    /// 接上推送绑定吊销的出口：踢设备、踢用户、踢应用、吊销身份会话时，按范围吊销绑定。
     pub fn with_binding_revocations(
         mut self,
         sink: Option<Arc<dyn BindingRevocationSink>>,
@@ -92,85 +84,62 @@ impl<R: ConversationRepository + Send + Sync> UserService<R> {
     ///
     /// 登记时刻的上限取提交的这一刻：踢线已经生效（或已经登记、必然生效），在这之前登记的绑定
     /// 都属于被踢掉的那次登录；设备之后重新登录登记的绑定不在范围内，吊销送得再晚也不会清掉它。
-    fn revoke_device_bindings(
-        &self,
-        app_id: &str,
-        user_id: &str,
-        device_id: &str,
-        reason: BindingRevocationReason,
-    ) {
+    fn revoke_device_bindings(&self, app_id: &str, user_id: &str, device_id: &str) {
         if let Some(sink) = self.binding_revocations.as_ref() {
             let kicked_at_ms = Utc::now().timestamp_millis();
             sink.submit(BindingRevocation::device(
                 app_id,
                 user_id,
                 device_id,
-                reason,
+                BindingRevocationReason::Kicked,
                 kicked_at_ms,
             ));
         }
     }
 
-    /// 身份会话被吊销的设备，推送绑定一并吊销。
+    /// 身份会话被吊销，推送绑定跟着身份走：按范围吊销，不看设备在不在线。
     ///
-    /// 在仓储结束这些会话之前算出涉及的设备并提交：会话一旦移除就再也对不上设备。身份侧的吊销
-    /// 此时已成事实，哪怕这一次网关还没确认断开（仓储返回错误、调用方稍后重试），绑定也该吊销；
-    /// 重试会重复提交，吊销可以重复执行。
+    /// 在仓储结束这些会话之前提交。身份侧的吊销此时已成事实，哪怕这一次网关还没确认断开（仓储
+    /// 返回错误、调用方稍后重试），绑定也该吊销；重试会重复提交，吊销可以重复执行。
     ///
-    /// - 请求没有点名会话：这次吊销针对该用户的全部登录，凡是还留着的绑定都失效，一次吊销他在
-    ///   本应用下全部设备的绑定。
-    /// - 请求点名了会话：只吊销被这次吊销结束的在线会话所属的设备。已托管的设备没有在线会话，
-    ///   这里对不上它属于哪个身份会话，不会被吊销；要覆盖它，推送绑定得先带上身份会话 ID。
+    /// - 请求没有点名会话：这次吊销针对该用户的全部登录，一次吊销他在本应用下全部设备的绑定。
+    /// - 请求点名了会话：吊销登记在这些身份会话下的绑定，含已托管、没有在线会话的设备；登记时没有
+    ///   身份会话 ID 的绑定按登记时刻算，与连接的规则相同。
     ///
     /// 登记时刻的上限是身份侧吊销发生的时刻，即请求的 `cutoff_ms`：调用方重投时它不变，用户在那
     /// 之后重新登录登记的绑定不受影响。请求没带截止时刻时退到收到请求的时刻 `received_at_ms`。
-    async fn revoke_bindings_of_identity_sessions(
+    fn revoke_bindings_of_identity_sessions(
         &self,
         app: &str,
         user: &UserId,
         sessions: &[String],
         cutoff_ms: i64,
         received_at_ms: i64,
-    ) -> Result<()> {
+    ) {
         let Some(sink) = self.binding_revocations.as_ref() else {
-            return Ok(());
+            return;
         };
         let registered_before_ms = if cutoff_ms > 0 {
             cutoff_ms
         } else {
             received_at_ms
         };
-        if sessions.is_empty() {
-            sink.submit(BindingRevocation::all_devices(
-                app,
-                user.as_str(),
-                BindingRevocationReason::IdentityRevoked,
-                registered_before_ms,
-            ));
-            return Ok(());
-        }
-        let live = self
-            .conversation_repository
-            .get_user_connections(app, user)
-            .await?;
-        let mut devices: Vec<&str> = live
-            .iter()
-            .filter(|connection| connection.ended_by_identity_revocation(sessions, cutoff_ms))
-            .map(|connection| connection.device_id().as_str())
-            .collect();
-        // 一台设备可以同时挂着几条连接，只报一次。
-        devices.sort_unstable();
-        devices.dedup();
-        for device_id in devices {
-            sink.submit(BindingRevocation::device(
-                app,
-                user.as_str(),
-                device_id,
-                BindingRevocationReason::IdentityRevoked,
-                registered_before_ms,
-            ));
-        }
-        Ok(())
+        let scope = if sessions.is_empty() {
+            BindingRevocationScope::User {
+                user_id: user.as_str().to_string(),
+            }
+        } else {
+            BindingRevocationScope::IdentitySessions {
+                user_id: user.as_str().to_string(),
+                session_ids: sessions.to_vec(),
+            }
+        };
+        sink.submit(BindingRevocation::new(
+            app,
+            scope,
+            BindingRevocationReason::IdentityRevoked,
+            registered_before_ms,
+        ));
     }
 
     /// 查询用户在线状态
@@ -292,8 +261,7 @@ impl<R: ConversationRepository + Send + Sync> UserService<R> {
         let user = crate::domain::aggregate::UserId::new(user.to_owned()).map_err(|error| {
             flare_im_server_runtime::error::FlareError::system(error.to_string())
         })?;
-        self.revoke_bindings_of_identity_sessions(app, &user, sessions, cutoff_ms, received_at_ms)
-            .await?;
+        self.revoke_bindings_of_identity_sessions(app, &user, sessions, cutoff_ms, received_at_ms);
         self.conversation_repository
             .revoke_identity_sessions(
                 app,
@@ -327,30 +295,30 @@ impl<R: ConversationRepository + Send + Sync> UserService<R> {
             .conversation_repository
             .plan_staff_kick(&command)
             .await?;
+        // 吊销跟身份走：按踢的范围吊销，已托管、没有在线会话的设备也在范围里。
         if let Some(sink) = &self.binding_revocations {
-            let reason = if matches!(command.target, KickTarget::App) {
-                BindingRevocationReason::AppKicked
-            } else {
-                BindingRevocationReason::Kicked
-            };
-            let mut devices = std::collections::BTreeSet::new();
-            devices.extend(
-                plan.targets
-                    .iter()
-                    .map(|target| (target.user.as_str(), target.device.as_str())),
-            );
-            if let KickTarget::Device { user, device } = command.target {
-                devices.insert((user, device));
-            }
-            for (user, device) in devices {
-                sink.submit(BindingRevocation::device(
+            let revocation = match command.target {
+                KickTarget::App => BindingRevocation::new(
+                    command.app,
+                    BindingRevocationScope::App,
+                    BindingRevocationReason::AppKicked,
+                    plan.cutoff_ms,
+                ),
+                KickTarget::User { user } => BindingRevocation::user(
+                    command.app,
+                    user,
+                    BindingRevocationReason::Kicked,
+                    plan.cutoff_ms,
+                ),
+                KickTarget::Device { user, device } => BindingRevocation::device(
                     command.app,
                     user,
                     device,
-                    reason,
+                    BindingRevocationReason::Kicked,
                     plan.cutoff_ms,
-                ));
-            }
+                ),
+            };
+            sink.submit(revocation);
         }
         let command_ids: Vec<_> = plan
             .targets
@@ -384,7 +352,7 @@ impl<R: ConversationRepository + Send + Sync> UserService<R> {
         Ok(devices)
     }
 
-    /// `scope` 决定下发给被踢连接的原因、吊销推送绑定的原因，以及设备没有在线会话时吊不吊销。
+    /// `scope` 决定下发给被踢连接的原因，以及吊不吊销这台设备的绑定：踢应用时绑定已按应用一次吊销。
     async fn kick_device_because(
         &self,
         target: &DeviceKick,
@@ -392,7 +360,7 @@ impl<R: ConversationRepository + Send + Sync> UserService<R> {
         scope: KickScope,
     ) -> Result<bool> {
         let wire_reason = scope.wire_reason();
-        let binding_reason = scope.binding_reason();
+        let revokes_bindings = scope == KickScope::Device;
         let user_id = &target.user_id;
         let device_id = &target.device_id;
 
@@ -423,13 +391,8 @@ impl<R: ConversationRepository + Send + Sync> UserService<R> {
                 Err(error) => {
                     // 踢线已经持久登记、只是网关还没确认：这条会话必然结束，但结束时不再经过
                     // 这里，绑定现在就吊销。其余失败会话还在，绑定不动。
-                    if is_kick_pending_confirmation(&error) {
-                        self.revoke_device_bindings(
-                            expected_app_id,
-                            user_id,
-                            device_id,
-                            binding_reason,
-                        );
+                    if revokes_bindings && is_kick_pending_confirmation(&error) {
+                        self.revoke_device_bindings(expected_app_id, user_id, device_id);
                     }
                     return Err(error);
                 }
@@ -439,7 +402,9 @@ impl<R: ConversationRepository + Send + Sync> UserService<R> {
                 return Ok(false);
             };
             // 被踢的设备可能根本收不到踢线通知（不在线、连接半死），不会自己吊销绑定。
-            self.revoke_device_bindings(expected_app_id, user_id, device_id, binding_reason);
+            if revokes_bindings {
+                self.revoke_device_bindings(expected_app_id, user_id, device_id);
+            }
 
             info!(
                 user_id = %user_id,
@@ -454,9 +419,8 @@ impl<R: ConversationRepository + Send + Sync> UserService<R> {
         } else {
             // 点名踢的设备没有在线会话（已托管、已断开）：它收不到踢线，推送却还在往它的绑定上发，
             // 这正是踢它要止住的。绑定照样吊销，调用方拿到的仍是「设备不存在」。
-            // 踢应用时走到这里的是只剩索引的陈旧成员，不是谁点名要踢的设备，不吊销。
-            if scope == KickScope::Device {
-                self.revoke_device_bindings(expected_app_id, user_id, device_id, binding_reason);
+            if revokes_bindings {
+                self.revoke_device_bindings(expected_app_id, user_id, device_id);
             }
             Err(flare_err!(ErrorCode::UserNotFound, "device not found"))
         }
@@ -464,6 +428,7 @@ impl<R: ConversationRepository + Send + Sync> UserService<R> {
 
     /// 踢出整个应用：按 `app:sessions:{app}` 索引分页 SSCAN，每个成员复用 `kick_device`；
     /// 陈旧索引以条件删除清理；只通知旧物理连接，绝不广播踢整个用户。返回踢下线的设备数。
+    /// 推送绑定在开踢之前按应用一次吊销：在线索引里没有已托管的设备。
     pub async fn kick_app(&self, app_id: &str, reason: &str) -> Result<u32> {
         let requested_app_id = app_id;
         let app_id = normalize_app_id(requested_app_id);
@@ -477,6 +442,14 @@ impl<R: ConversationRepository + Send + Sync> UserService<R> {
             "" => KICK_APP_DEFAULT_REASON,
             reason => reason,
         };
+        if let Some(sink) = self.binding_revocations.as_ref() {
+            sink.submit(BindingRevocation::new(
+                &app_id,
+                BindingRevocationScope::App,
+                BindingRevocationReason::AppKicked,
+                Utc::now().timestamp_millis(),
+            ));
+        }
 
         let mut cursor = 0u64;
         let mut kicked = 0u32;

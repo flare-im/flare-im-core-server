@@ -56,6 +56,24 @@ pub struct DeviceRegistration {
     pub token: String,
     pub binding_id: String,
     pub attributes: BindingAttributes,
+    /// 已验证用户上下文里的身份会话 ID；空表示登记时没有身份会话。
+    pub identity_session_id: String,
+}
+
+/// 服务端吊销的范围。用户与设备已去掉首尾空白，与登记时的写法一致。
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub enum RevocationScope {
+    /// 一个用户的一台设备。
+    Device { user_id: String, device_id: String },
+    /// 一个用户的全部设备。
+    User { user_id: String },
+    /// 本应用的全部绑定。
+    App,
+    /// 一个用户在这些身份会话下登记的绑定；没有身份会话 ID 的按登记时间算。
+    IdentitySessions {
+        user_id: String,
+        session_ids: Vec<String>,
+    },
 }
 
 impl DeviceRegistration {
@@ -80,6 +98,7 @@ impl DeviceRegistration {
             capabilities: attributes.capabilities,
             // 活跃时间由 Redis 在核对时写；登记请求里固定为 0，重放摘要才不变。
             last_seen_ms: 0,
+            identity_session_id: self.identity_session_id,
         }
     }
 }
@@ -98,6 +117,7 @@ mod tests {
             token: " abcd ".into(),
             binding_id: "b".into(),
             attributes: BindingAttributes::default(),
+            identity_session_id: "sid-1".into(),
         }
         .into_push_token("app-1".into());
         assert_eq!(
@@ -111,5 +131,6 @@ mod tests {
         );
         assert_eq!(token.app_id, "app-1");
         assert_eq!((token.registered_at_ms, token.last_seen_ms), (0, 0));
+        assert_eq!(token.identity_session_id, "sid-1");
     }
 }

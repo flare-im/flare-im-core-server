@@ -244,8 +244,7 @@ async fn settle<R: PushBindingRevoker>(
                 stats.revoked.fetch_add(1, Ordering::Relaxed);
                 debug!(
                     app_id = %revocation.app_id,
-                    user_id = %revocation.user_id,
-                    device_id = revocation.device_id.as_deref().unwrap_or("*"),
+                    scope = ?revocation.scope,
                     reason = revocation.reason.as_str(),
                     revoked,
                     attempt,
@@ -262,8 +261,7 @@ async fn settle<R: PushBindingRevoker>(
         stats.retried.fetch_add(1, Ordering::Relaxed);
         warn!(
             app_id = %revocation.app_id,
-            user_id = %revocation.user_id,
-            device_id = revocation.device_id.as_deref().unwrap_or("*"),
+            scope = ?revocation.scope,
             reason = revocation.reason.as_str(),
             error = %failure,
             attempt,
@@ -276,8 +274,7 @@ async fn settle<R: PushBindingRevoker>(
     let failed = stats.failed.fetch_add(1, Ordering::Relaxed) + 1;
     error!(
         app_id = %revocation.app_id,
-        user_id = %revocation.user_id,
-        device_id = revocation.device_id.as_deref().unwrap_or("*"),
+        scope = ?revocation.scope,
         reason = revocation.reason.as_str(),
         error = %failure,
         attempts,

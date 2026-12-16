@@ -2,7 +2,7 @@
 //!
 //! 帧写进套接字不等于送达：半开连接、被系统冻结的进程都会照单全收却什么也不提示。网关按连接
 //! 记下还没被客户端确认的可提示下行帧，客户端按会话回 `ConversationAck.last_delivered_seq`（领域里是 [`DeliveryAck`]）
-//! 清掉它们；到期没清掉的，连同之后写给这条连接的可提示帧，一律交接给推送通道。
+//! 清掉它们，没有 seq 的个人通知按 `server_msg_ids` 逐条清；到期没清掉的，连同之后写给这条连接的可提示帧，一律交接给推送通道。
 //!
 //! 每条连接只有两样东西：一个有界环（[`RING_CAPACITY`] 项，存会话、seq、消息 ID 与写出时间），
 //! 以及环里最早一条的写出时间（就是环头，条目按写出顺序入环）。全部在内存里，不随群成员数
@@ -92,7 +92,7 @@ impl Default for DeliveryWatchConfig {
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct DeliveryItem {
     pub conversation_id: Arc<str>,
-    /// 会话 seq，客户端的确认按它清条目
+    /// 会话 seq，客户端的确认按它清条目；0 表示没有 seq（个人通知），只能按消息 ID 清
     pub seq: u64,
     /// 服务端消息 ID
     pub message_id: Arc<str>,
@@ -107,13 +107,14 @@ impl DeliveryItem {
         }
     }
 
-    /// 一批下行消息里需要送达确认的那些：提示等级要求跟踪，并且带会话 seq。
-    /// 没有 seq 的内容客户端无从确认，跟踪它只会必然超时，所以跳过。
+    /// 一批下行消息里需要送达确认的那些：提示等级要求跟踪，并且客户端能确认——带会话 seq，
+    /// 或者（个人通知不分配 seq）带消息 ID，客户端按消息 ID 逐条确认。两样都没有的跟踪了只会
+    /// 必然超时，所以跳过。
     pub fn from_messages(messages: &[Message]) -> Vec<Self> {
         messages
             .iter()
             .filter(|message| {
-                message.conversation_seq > 0
+                (message.conversation_seq > 0 || !message.server_id.is_empty())
                     && alert_class_needs_delivery_watch(message_alert_class(message))
             })
             .map(|message| {
@@ -150,9 +151,10 @@ impl DeliveryItem {
     }
 
     /// 这条确认是否覆盖本条目：同一会话，seq 不大于确认值，或消息 ID 被逐条点到。
+    /// 没有 seq 的条目只认消息 ID：同会话别的确认清不掉它。
     fn confirmed_by(&self, ack: &DeliveryAck) -> bool {
         &*self.conversation_id == ack.conversation_id.as_str()
-            && (self.seq <= ack.last_delivered_seq
+            && ((self.seq > 0 && self.seq <= ack.last_delivered_seq)
                 || (!self.message_id.is_empty()
                     && ack
                         .server_msg_ids

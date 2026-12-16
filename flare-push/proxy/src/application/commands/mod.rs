@@ -1,7 +1,7 @@
 //! 推送代理的命令：入队、设备绑定、到达回执。
 
 use crate::domain::PushSubmissionKind;
-use crate::domain::aggregate::device_binding::DeviceRegistration;
+use crate::domain::aggregate::device_binding::{DeviceRegistration, RevocationScope};
 
 /// 入队一次推送：整包编码的请求，代理不解释内容。
 #[derive(Debug, Clone)]
@@ -31,13 +31,11 @@ pub struct InspectDeviceBinding {
     pub binding_id: String,
 }
 
-/// 服务端吊销一个用户的绑定。
+/// 服务端吊销应用里一个范围的绑定。
 #[derive(Debug, Clone)]
 pub struct RevokeDeviceBindings {
     pub app_id: String,
-    pub user_id: String,
-    /// 已去掉首尾空白；空表示这个用户的全部设备。
-    pub device_id: String,
+    pub scope: RevocationScope,
     pub registered_before: i64,
     /// 只用于诊断。
     pub reason: String,

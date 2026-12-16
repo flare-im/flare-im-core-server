@@ -1,7 +1,8 @@
 //! 推送绑定吊销
 //!
 //! 服务端主动结束一台设备的会话（踢线、身份会话被吊销、被别的设备顶下线）之后，这台设备不该再
-//! 收到带消息预览的推送。正常登出时客户端自己吊销绑定；被踢的设备可能根本不在线、收不到踢线
+//! 收到带消息预览的推送。吊销跟身份走：踢用户、踢应用、吊销身份会话按范围吊销，已托管、没有在线
+//! 会话的设备一样覆盖。正常登出时客户端自己吊销绑定；被踢的设备可能根本不在线、收不到踢线
 //! 通知，所以由 Online 在结束会话的同时请推送侧吊销。
 //!
 //! 只在「服务端有意结束会话」时吊销。普通断开、客户端登出、心跳过期、托管、网关失联清扫都不是：
@@ -33,23 +34,51 @@ impl BindingRevocationReason {
     }
 }
 
-/// 一次吊销请求：某用户在某应用下的一台设备，或全部设备。
+/// 一次吊销的范围（I3 吊销跟身份走）。
+#[derive(Debug, Clone, PartialEq, Eq, PartialOrd, Ord)]
+pub enum BindingRevocationScope {
+    /// 一个用户的一台设备。
+    Device { user_id: String, device_id: String },
+    /// 一个用户在本应用下的全部设备，含已托管、没有在线会话的。
+    User { user_id: String },
+    /// 本应用的全部绑定。
+    App,
+    /// 一个用户在这些身份会话下登记的绑定，不论设备在不在线。
+    IdentitySessions {
+        user_id: String,
+        session_ids: Vec<String>,
+    },
+}
+
+/// 一次吊销请求：某应用里一个范围的绑定。
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct BindingRevocation {
     pub app_id: String,
-    pub user_id: String,
-    /// 目标设备；`None` 表示该用户在本应用下的全部设备。
-    pub device_id: Option<String>,
+    pub scope: BindingRevocationScope,
     pub reason: BindingRevocationReason,
     /// 只吊销登记时间不晚于它的绑定（Unix 毫秒）：触发吊销的那件事发生的时刻。
     ///
     /// 吊销是异步送达的，中途还可能重试；设备可能在这期间已经重新登录、登记了新绑定，新绑定不
     /// 能被迟到的吊销清掉。所以这个时刻在提交时定下，之后原样带到每一次重试，绝不是发送时的
-    /// 「现在」。
+    /// 「现在」。身份会话范围里登记在被吊销会话下的绑定不受它限制。
     pub registered_before_ms: i64,
 }
 
 impl BindingRevocation {
+    pub fn new(
+        app_id: &str,
+        scope: BindingRevocationScope,
+        reason: BindingRevocationReason,
+        registered_before_ms: i64,
+    ) -> Self {
+        Self {
+            app_id: app_id.to_string(),
+            scope,
+            reason,
+            registered_before_ms,
+        }
+    }
+
     /// 吊销一台设备在 `registered_before_ms` 及之前登记的绑定。
     pub fn device(
         app_id: &str,
@@ -58,29 +87,24 @@ impl BindingRevocation {
         reason: BindingRevocationReason,
         registered_before_ms: i64,
     ) -> Self {
-        Self {
-            app_id: app_id.to_string(),
+        let scope = BindingRevocationScope::Device {
             user_id: user_id.to_string(),
-            device_id: Some(device_id.to_string()),
-            reason,
-            registered_before_ms,
-        }
+            device_id: device_id.to_string(),
+        };
+        Self::new(app_id, scope, reason, registered_before_ms)
     }
 
     /// 吊销该用户在本应用下全部设备在 `registered_before_ms` 及之前登记的绑定。
-    pub fn all_devices(
+    pub fn user(
         app_id: &str,
         user_id: &str,
         reason: BindingRevocationReason,
         registered_before_ms: i64,
     ) -> Self {
-        Self {
-            app_id: app_id.to_string(),
+        let scope = BindingRevocationScope::User {
             user_id: user_id.to_string(),
-            device_id: None,
-            reason,
-            registered_before_ms,
-        }
+        };
+        Self::new(app_id, scope, reason, registered_before_ms)
     }
 }
 
@@ -116,7 +140,7 @@ mod tests {
     }
 
     #[test]
-    fn a_revocation_names_one_device_or_all_of_them_up_to_a_cutoff() {
+    fn a_revocation_names_one_device_or_all_of_a_user_up_to_a_cutoff() {
         let one = BindingRevocation::device(
             "app-a",
             "alice",
@@ -124,19 +148,27 @@ mod tests {
             BindingRevocationReason::Kicked,
             1_700_000_000_000,
         );
-        assert_eq!(one.device_id.as_deref(), Some("phone"));
+        assert_eq!(
+            one.scope,
+            BindingRevocationScope::Device {
+                user_id: "alice".into(),
+                device_id: "phone".into()
+            }
+        );
         assert_eq!(one.registered_before_ms, 1_700_000_000_000);
-        let all = BindingRevocation::all_devices(
+        let all = BindingRevocation::user(
             "app-a",
             "alice",
             BindingRevocationReason::IdentityRevoked,
             1_700_000_000_001,
         );
-        assert_eq!(all.device_id, None);
-        assert_eq!(all.registered_before_ms, 1_700_000_000_001);
         assert_eq!(
-            (all.app_id.as_str(), all.user_id.as_str()),
-            ("app-a", "alice")
+            all.scope,
+            BindingRevocationScope::User {
+                user_id: "alice".into()
+            }
         );
+        assert_eq!(all.registered_before_ms, 1_700_000_000_001);
+        assert_eq!(all.app_id, "app-a");
     }
 }

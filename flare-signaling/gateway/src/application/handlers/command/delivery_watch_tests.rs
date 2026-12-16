@@ -574,7 +574,7 @@ async fn timeout_actions_reach_the_link() {
 }
 
 #[test]
-fn only_alerting_content_with_a_seq_is_watched() {
+fn only_alerting_content_the_client_can_confirm_is_watched() {
     let text = Message {
         server_id: "m1".to_string(),
         conversation_id: "g1".to_string(),
@@ -588,12 +588,14 @@ fn only_alerting_content_with_a_seq_is_watched() {
         }),
         ..text.clone()
     };
-    let unsequenced = Message {
+    // 没有 seq 也没有消息 ID：客户端无从确认。
+    let unidentified = Message {
         conversation_seq: 0,
+        server_id: String::new(),
         ..text.clone()
     };
     assert_eq!(
-        DeliveryItem::from_messages(&[text.clone(), silent_fact, unsequenced]),
+        DeliveryItem::from_messages(&[text.clone(), silent_fact, unidentified]),
         [DeliveryItem::new("g1", 7, "m1")]
     );
 
@@ -621,7 +623,6 @@ fn only_alerting_content_with_a_seq_is_watched() {
 /// r17（R5）：个人通知（收件箱）不分配会话 seq，也要按消息 ID 进确认环：在线却被冻结的设备等不到
 /// 确认就交接给推送。现在 seq 为 0 的一律不跟踪，提示丢失，收件箱又不同步。
 #[tokio::test]
-#[ignore = "B0 red test (R5): enable in B1"]
 async fn a_personal_notice_without_a_seq_is_watched_by_its_message_id() {
     let notice = Message {
         server_id: "n-1".to_string(),
@@ -652,4 +653,29 @@ async fn a_personal_notice_without_a_seq_is_watched_by_its_message_id() {
     let handoffs = f.handoffs.take();
     assert_eq!(handoffs.len(), 1);
     assert_eq!(handoffs[0].pending[0].message_id, "n-1");
+}
+
+/// R5：没有 seq 的个人通知只认逐条点到它的消息 ID：同会话按 seq 的确认、点到别的消息的确认
+/// 都清不掉它，否则一条确认会把还没提示的通知一起清掉。
+#[test]
+fn a_personal_notice_is_confirmed_only_by_its_message_id() {
+    let f = fixture(DeliveryWatchConfig::default());
+    let notice = |id: &str| DeliveryItem::new("inbox:u1", 0, id);
+    written(&f, "c1", &[notice("n-1"), notice("n-2")]);
+    let by_ids = |ids: &[&str]| DeliveryAck {
+        conversation_id: "inbox:u1".to_string(),
+        server_msg_ids: ids.iter().map(ToString::to_string).collect(),
+        ..Default::default()
+    };
+
+    f.watch.confirm("c1", &ack("inbox:u1", 0));
+    f.watch.confirm("c1", &ack("inbox:u1", u64::MAX));
+    f.watch.confirm("c1", &by_ids(&["n-9"]));
+    assert_eq!(f.watch.pending("c1"), [notice("n-1"), notice("n-2")]);
+
+    f.watch.confirm("c1", &by_ids(&["n-1"]));
+    assert_eq!(f.watch.pending("c1"), [notice("n-2")]);
+    f.watch.confirm("c1", &by_ids(&["n-2"]));
+    assert!(f.watch.pending("c1").is_empty());
+    assert!(f.handoffs.take().is_empty());
 }

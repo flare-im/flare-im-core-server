@@ -307,5 +307,5 @@ pub(super) async fn a_device_state_report_is_bound_to_the_signed_user_and_app() 
     assert_eq!(untouched.badge, 0);
 }
 
-/// 一条吊销请求针对谁：`(应用, 用户, 设备, 原因)`；设备为 `None` 是全部设备。
-pub(super) type RevocationTarget = (String, String, Option<String>, BindingRevocationReason);
+/// 一条吊销请求针对谁：`(应用, 范围, 原因)`。
+pub(super) type RevocationTarget = (String, BindingRevocationScope, BindingRevocationReason);

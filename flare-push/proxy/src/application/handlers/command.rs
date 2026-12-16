@@ -126,17 +126,11 @@ impl PushProxyCommandHandler {
     ) -> std::result::Result<u32, BindingError> {
         let revoked = self
             .device_bindings
-            .revoke_bindings(
-                &command.app_id,
-                &command.user_id,
-                &command.device_id,
-                command.registered_before,
-            )
+            .revoke_bindings(&command.app_id, &command.scope, command.registered_before)
             .await?;
         tracing::info!(
             app_id = %command.app_id,
-            user_id = %command.user_id,
-            device_id = %revoked_device_label(&command.device_id),
+            scope = ?command.scope,
             reason = %command.reason,
             revoked,
             "Revoked device push bindings"
@@ -170,15 +164,6 @@ impl PushProxyCommandHandler {
             }
         }
         u32::try_from(command.receipts.len()).unwrap_or(u32::MAX)
-    }
-}
-
-/// 日志里的设备：空的设备 ID 记成 `all`。
-fn revoked_device_label(device_id: &str) -> &str {
-    if device_id.is_empty() {
-        "all"
-    } else {
-        device_id
     }
 }
 

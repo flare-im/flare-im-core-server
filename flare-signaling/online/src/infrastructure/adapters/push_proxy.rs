@@ -1,6 +1,6 @@
 //! Push Proxy `PushService` 的 gRPC 适配器，Online 的两个出站端口都落在它上面：
 //! [`DeviceHandoffReporter`] → `ReportDeviceHandoff`（网关失联交接），
-//! [`PushBindingRevoker`] → `RevokeDeviceBindings`（服务端有意结束会话时吊销推送绑定）。
+//! [`PushBindingRevoker`] → `RevokeDeviceBindings`（服务端有意结束会话时按范围吊销推送绑定）。
 //!
 //! 每次调用带一枚本 Cell 现签的 Service 上下文：主体是 Online 自己，应用是这次调用所属的应用。
 //! Push Proxy 对这两个 RPC 只收内部工作负载的已验证身份，并把调用限定在签名应用内。
@@ -9,6 +9,10 @@
 
 use flare_im_core_contracts::service_names::SIGNALING_ONLINE;
 use flare_im_core_protocol_grpc::push::push_service_client::PushServiceClient;
+use flare_im_core_protocol_grpc::push::revoke_device_bindings_request::{
+    App as AppScope, Device as DeviceScope, IdentitySessions as IdentitySessionsScope, Scope,
+    User as UserScope,
+};
 use flare_im_core_protocol_grpc::push::{ReportDeviceHandoffRequest, RevokeDeviceBindingsRequest};
 use std::sync::Arc;
 
@@ -21,7 +25,9 @@ use flare_im_server_runtime::{
 use tonic::transport::Channel;
 
 use crate::domain::ports::device_handoff::{DeviceHandoffReporter, GatewayLostHandoff};
-use crate::domain::ports::push_binding::{BindingRevocation, PushBindingRevoker};
+use crate::domain::ports::push_binding::{
+    BindingRevocation, BindingRevocationScope, PushBindingRevoker,
+};
 
 /// 签名上下文里的凭据标识：与接入网关的 `signaling-gateway` 同一套命名，Push Proxy 可据此区分
 /// 调用来自哪类工作负载。
@@ -121,35 +127,43 @@ fn device_handoff(handoff: &GatewayLostHandoff) -> DeviceHandoff {
     }
 }
 
-/// 线上的吊销请求。空的 `device_id` 在线上表示「该用户的全部设备」，所以点名一台设备的请求
-/// 设备 ID 不能为空：宁可报错，也不能把一台设备的吊销放大成全部设备。`registered_before` 原样取
-/// 请求提交时定下的时刻，重试不会改它；没有这个时刻的请求不发：不带上限的吊销会清掉设备重新
-/// 登录后登记的绑定。
+/// 线上的吊销请求：范围一一对应。点名一台设备的请求设备 ID 不能为空，点名身份会话的请求会话不能
+/// 为空：宁可报错，也不能把吊销放大。`registered_before` 原样取请求提交时定下的时刻，重试不会改它；
+/// 没有这个时刻的请求不发：不带上限的吊销会清掉设备重新登录后登记的绑定。
 fn revocation_request(revocation: &BindingRevocation) -> Result<RevokeDeviceBindingsRequest> {
+    let invalid =
+        |reason: &str| Err(ErrorBuilder::new(ErrorCode::InvalidParameter, reason).build_error());
     if revocation.registered_before_ms <= 0 {
-        return Err(ErrorBuilder::new(
-            ErrorCode::InvalidParameter,
-            "a binding revocation needs the time of the event that triggered it",
-        )
-        .build_error());
+        return invalid("a binding revocation needs the time of the event that triggered it");
     }
-    let device_id = match revocation.device_id.as_deref() {
-        Some(device_id) if device_id.trim().is_empty() => {
-            return Err(ErrorBuilder::new(
-                ErrorCode::InvalidParameter,
-                "a device binding revocation needs a device id",
-            )
-            .build_error());
+    let scope = match &revocation.scope {
+        BindingRevocationScope::Device { device_id, .. } if device_id.trim().is_empty() => {
+            return invalid("a device binding revocation needs a device id");
         }
-        Some(device_id) => device_id.to_string(),
-        None => String::new(),
+        BindingRevocationScope::Device { user_id, device_id } => Scope::Device(DeviceScope {
+            user_id: user_id.clone(),
+            device_id: device_id.clone(),
+        }),
+        BindingRevocationScope::User { user_id } => Scope::User(UserScope {
+            user_id: user_id.clone(),
+        }),
+        BindingRevocationScope::App => Scope::App(AppScope {}),
+        BindingRevocationScope::IdentitySessions { session_ids, .. } if session_ids.is_empty() => {
+            return invalid("an identity session binding revocation needs a session id");
+        }
+        BindingRevocationScope::IdentitySessions {
+            user_id,
+            session_ids,
+        } => Scope::IdentitySessions(IdentitySessionsScope {
+            user_id: user_id.clone(),
+            session_ids: session_ids.clone(),
+        }),
     };
     Ok(RevokeDeviceBindingsRequest {
         app_id: revocation.app_id.clone(),
-        user_id: revocation.user_id.clone(),
-        device_id,
         reason: revocation.reason.as_str().to_string(),
         registered_before: revocation.registered_before_ms,
+        scope: Some(scope),
     })
 }
 
@@ -256,8 +270,8 @@ mod tests {
     /// 触发吊销的事件发生的时刻（用例里的固定值）。
     const DECIDED_AT_MS: i64 = 1_700_000_040_000;
 
-    /// 吊销请求：点名设备时带设备 ID，全部设备时 `device_id` 为空；原因是约定的小写名；
-    /// `registered_before` 是请求里定下的时刻。
+    /// 吊销请求：四种范围一一映射到线上的范围；原因是约定的小写名；`registered_before` 是请求里
+    /// 定下的时刻。
     #[test]
     fn a_binding_revocation_maps_onto_the_wire_request() {
         let one = revocation_request(&BindingRevocation::device(
@@ -269,26 +283,66 @@ mod tests {
         ))
         .unwrap();
         assert_eq!(one.app_id, "app-a");
-        assert_eq!(one.user_id, "alice");
-        assert_eq!(one.device_id, "phone");
+        assert_eq!(
+            one.scope,
+            Some(Scope::Device(DeviceScope {
+                user_id: "alice".into(),
+                device_id: "phone".into()
+            }))
+        );
         assert_eq!(one.reason, "device_replaced");
         assert_eq!(one.registered_before, DECIDED_AT_MS);
 
-        let all = revocation_request(&BindingRevocation::all_devices(
+        let all = revocation_request(&BindingRevocation::user(
             "app-a",
             "alice",
-            BindingRevocationReason::IdentityRevoked,
+            BindingRevocationReason::Kicked,
             DECIDED_AT_MS + 1,
         ))
         .unwrap();
-        assert_eq!(all.device_id, "");
-        assert_eq!(all.reason, "identity_revoked");
+        assert_eq!(
+            all.scope,
+            Some(Scope::User(UserScope {
+                user_id: "alice".into()
+            }))
+        );
+        assert_eq!(all.reason, "kicked");
         assert_eq!(all.registered_before, DECIDED_AT_MS + 1);
+
+        let app = revocation_request(&BindingRevocation::new(
+            "app-a",
+            BindingRevocationScope::App,
+            BindingRevocationReason::AppKicked,
+            DECIDED_AT_MS,
+        ))
+        .unwrap();
+        assert_eq!(app.scope, Some(Scope::App(AppScope {})));
+        assert_eq!(app.reason, "app_kicked");
+
+        let sessions = vec!["7c0a3f0e-5b1d-4a55-9c57-2f1f6f3f8a10".to_string()];
+        let identity = revocation_request(&BindingRevocation::new(
+            "app-a",
+            BindingRevocationScope::IdentitySessions {
+                user_id: "alice".into(),
+                session_ids: sessions.clone(),
+            },
+            BindingRevocationReason::IdentityRevoked,
+            DECIDED_AT_MS,
+        ))
+        .unwrap();
+        assert_eq!(
+            identity.scope,
+            Some(Scope::IdentitySessions(IdentitySessionsScope {
+                user_id: "alice".into(),
+                session_ids: sessions
+            }))
+        );
+        assert_eq!(identity.reason, "identity_revoked");
     }
 
-    /// 点名一台设备却没有设备 ID：报错，不会变成吊销全部设备。
+    /// 点名一台设备却没有设备 ID、点名身份会话却没有会话：报错，不会放大成用户的全部设备。
     #[test]
-    fn a_device_revocation_without_a_device_id_is_never_widened_to_all_devices() {
+    fn a_named_revocation_without_its_target_is_never_widened() {
         for device_id in ["", "  "] {
             let error = revocation_request(&BindingRevocation::device(
                 "app-a",
@@ -301,6 +355,17 @@ mod tests {
             .unwrap_or_else(|| panic!("{device_id:?} must be rejected"));
             assert_eq!(error.code(), Some(ErrorCode::InvalidParameter));
         }
+        let error = revocation_request(&BindingRevocation::new(
+            "app-a",
+            BindingRevocationScope::IdentitySessions {
+                user_id: "alice".into(),
+                session_ids: Vec::new(),
+            },
+            BindingRevocationReason::IdentityRevoked,
+            DECIDED_AT_MS,
+        ))
+        .unwrap_err();
+        assert_eq!(error.code(), Some(ErrorCode::InvalidParameter));
     }
 
     /// 没有事件时刻的吊销不发：不带上限会清掉设备重新登录后登记的绑定。

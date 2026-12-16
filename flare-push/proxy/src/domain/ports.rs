@@ -6,7 +6,7 @@ use flare_im_core_contracts::domain::device_handoff::DeviceHandoff;
 use flare_im_server_runtime::error::Result;
 
 use super::PushSubmission;
-use super::aggregate::device_binding::{BindingError, BindingView};
+use super::aggregate::device_binding::{BindingError, BindingView, RevocationScope};
 use super::aggregate::push_trace::{PushTraceRead, TraceReadUnavailable};
 
 /// 推送入队端口：把 Push gRPC 请求写入推送 Topic。
@@ -38,12 +38,11 @@ pub trait DeviceBindingRegistry: Send + Sync {
         expires: i64,
     ) -> std::result::Result<(), BindingError>;
     async fn revoke(&self, secret: &str) -> std::result::Result<(), BindingError>;
-    /// 服务端吊销一个用户在应用里的绑定；返回吊销了几条。
+    /// 服务端吊销应用里一个范围的绑定；返回吊销了几条。
     async fn revoke_bindings(
         &self,
         app_id: &str,
-        user_id: &str,
-        device_id: &str,
+        scope: &RevocationScope,
         registered_before: i64,
     ) -> std::result::Result<u32, BindingError>;
     async fn inspect(

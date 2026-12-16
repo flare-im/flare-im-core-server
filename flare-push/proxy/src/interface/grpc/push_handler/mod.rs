@@ -27,7 +27,7 @@ use crate::application::{PushProxyCommandHandler, PushProxyQueryHandler};
 use crate::domain::PushSubmissionKind;
 use identity::{
     require_app_id, require_binding_revoker, require_gateway_revoker, require_handoff_reporter,
-    require_verified_actor, validate_registration_owner,
+    require_verified_actor, validate_registration_owner, verified_identity_session,
 };
 
 mod identity;
@@ -188,7 +188,8 @@ impl PushService for PushServiceHandler {
         let req = request.into_inner();
         validate_registration_owner(&ctx, &req.user_id)?;
         let binding_id = req.binding_id.clone();
-        let command = register_command(require_app_id(&ctx)?, req)?;
+        let command =
+            register_command(require_app_id(&ctx)?, verified_identity_session(&ctx)?, req)?;
         self.command_handler
             .register_device_binding(command)
             .await
@@ -261,8 +262,8 @@ impl PushService for PushServiceHandler {
         }))
     }
 
-    /// 服务端吊销推送绑定：设备被踢下线、被另一台设备顶替、被应用踢出，或它的身份会话被吊销之后，
-    /// 这台设备不该再收到任何推送。不在任何用户路径上，只有 Online 的已验证服务身份可以调用：
+    /// 服务端吊销推送绑定：设备、用户或应用被踢下线，设备被另一台设备顶替，或身份会话被吊销之后，
+    /// 范围内的设备不该再收到任何推送。不在任何用户路径上，只有 Online 的已验证服务身份可以调用：
     /// 请求体点名了用户与设备，谁都能调就等于谁都能让别人的设备收不到推送。
     #[instrument(skip(self, request))]
     async fn revoke_device_bindings(
