@@ -1,7 +1,9 @@
-//! Bounded attachment authorization lookup as the original employee.
+//! Bounded attachment authorization lookup as the original employee or user.
 use crate::domain::ports::MessageAttachmentReader;
+use flare_im_core_protocol::common::Message;
 use flare_im_core_protocol_grpc::storage::{
-    GetMessageRequest, storage_reader_service_client::StorageReaderServiceClient,
+    GetMessageRequest, QueryMessagesBySeqRequest,
+    storage_reader_service_client::StorageReaderServiceClient,
 };
 use flare_im_core_service_kit::ServiceClient;
 use flare_im_server_runtime::{
@@ -87,47 +89,95 @@ impl Reader {
     }
 }
 
+fn unavailable() -> flare_im_server_runtime::error::FlareError {
+    flare_im_server_runtime::flare_err!(
+        ErrorCode::ServiceUnavailable,
+        "message attachment reader unavailable"
+    )
+}
+
+/// The request carries the caller's verified context unchanged; without one nothing is asked.
+fn signed<T>(ctx: &Context, message: T) -> Result<tonic::Request<T>> {
+    let mut request = tonic::Request::new(message);
+    if !flare_im_server_runtime::forward_signed_context(&mut request, ctx).unwrap_or(false) {
+        return Err(flare_im_server_runtime::flare_err!(
+            ErrorCode::PermissionDenied,
+            "verified message reader context required"
+        ));
+    }
+    Ok(request)
+}
+
+fn refused(status: tonic::Status) -> flare_im_server_runtime::error::FlareError {
+    if status.code() == tonic::Code::PermissionDenied {
+        flare_im_server_runtime::flare_err!(
+            ErrorCode::PermissionDenied,
+            "message attachment is not readable"
+        )
+    } else {
+        unavailable()
+    }
+}
+
+async fn bounded<T>(call: impl std::future::Future<Output = Result<T>>) -> Result<T> {
+    tokio::time::timeout(Duration::from_secs(3), call)
+        .await
+        .map_err(|_| unavailable())?
+}
+
 #[async_trait::async_trait]
 impl MessageAttachmentReader for Reader {
-    async fn read_staff_message(
-        &self,
-        ctx: &Context,
-        message_id: &str,
-    ) -> Result<Option<flare_im_core_protocol::common::Message>> {
-        let unavailable = || {
-            flare_im_server_runtime::flare_err!(
-                ErrorCode::ServiceUnavailable,
-                "message attachment reader unavailable"
-            )
-        };
-        let call = async {
-            let mut request = tonic::Request::new(GetMessageRequest {
-                message_id: message_id.to_owned(),
-            });
-            if !flare_im_server_runtime::forward_signed_context(&mut request, ctx).unwrap_or(false)
-            {
-                return Err(flare_im_server_runtime::flare_err!(
-                    ErrorCode::PermissionDenied,
-                    "verified message reader context required"
-                ));
-            }
+    async fn read_staff_message(&self, ctx: &Context, message_id: &str) -> Result<Option<Message>> {
+        bounded(async {
+            let request = signed(
+                ctx,
+                GetMessageRequest {
+                    message_id: message_id.to_owned(),
+                },
+            )?;
             match StorageReaderServiceClient::new(self.channel().await?)
                 .get_message(request)
                 .await
             {
                 Ok(response) => Ok(response.into_inner().message),
                 Err(status) if status.code() == tonic::Code::NotFound => Ok(None),
-                Err(status) if status.code() == tonic::Code::PermissionDenied => {
-                    Err(flare_im_server_runtime::flare_err!(
-                        ErrorCode::PermissionDenied,
-                        "message attachment is not readable"
-                    ))
-                }
-                Err(_) => Err(unavailable()),
+                Err(status) => Err(refused(status)),
             }
-        };
-        tokio::time::timeout(Duration::from_secs(3), call)
-            .await
-            .map_err(|_| unavailable())?
+        })
+        .await
+    }
+
+    async fn read_visible_message(
+        &self,
+        ctx: &Context,
+        conversation_id: &str,
+        seq: i64,
+    ) -> Result<Option<Message>> {
+        bounded(async {
+            // An empty `user_id` binds to the signed user, so the reader applies that user's
+            // participant row, history floor and visibility, and reads PostgreSQL directly.
+            let request = signed(
+                ctx,
+                QueryMessagesBySeqRequest {
+                    conversation_id: conversation_id.to_owned(),
+                    after_seq: seq.saturating_sub(1),
+                    before_seq: seq.saturating_add(1),
+                    limit: 1,
+                    user_id: String::new(),
+                    include_burned_placeholder: false,
+                },
+            )?;
+            let messages = StorageReaderServiceClient::new(self.channel().await?)
+                .query_messages_by_seq(request)
+                .await
+                .map_err(refused)?
+                .into_inner()
+                .messages;
+            Ok(messages.into_iter().find(|message| {
+                i64::try_from(message.conversation_seq) == Ok(seq)
+                    && message.conversation_id == conversation_id
+            }))
+        })
+        .await
     }
 }

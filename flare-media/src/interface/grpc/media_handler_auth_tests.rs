@@ -475,30 +475,39 @@ fn upload_app_never_defaults_to_app_zero() {
     }
 }
 
+/// A read naming no message keeps the application policy for now; a read naming one is checked
+/// against that message, and this harness has no Storage Reader, so it fails closed.
 #[tokio::test]
-async fn app_user_file_urls_require_signed_login_and_app_but_not_file_ownership() {
+async fn app_user_file_urls_require_signed_login_and_app_and_check_a_named_message() {
     let h = serve().await;
     let file_id = seed_private_file(&h).await;
     let user = token(&h.signer, SignedActorType::User, "app-a", "reader");
-    for with_reference in [false, true] {
-        let request = GetFileUrlRequest {
-            file_id: file_id.clone(),
-            expires_in: 60,
-            conversation_id: if with_reference {
-                "unrelated-chat".into()
-            } else {
-                String::new()
-            },
-            message_seq: if with_reference { 7 } else { 0 },
-            ..Default::default()
-        };
-        let response = MediaServiceClient::new(h.channel.clone())
-            .get_file_url(raw(request, Some(&user), "app-b", "wrong-owner"))
+    let request = |conversation_id: &str, message_seq| GetFileUrlRequest {
+        file_id: file_id.clone(),
+        expires_in: 60,
+        conversation_id: conversation_id.into(),
+        message_seq,
+        ..Default::default()
+    };
+    let response = MediaServiceClient::new(h.channel.clone())
+        .get_file_url(raw(request("", 0), Some(&user), "app-b", "wrong-owner"))
+        .await
+        .expect("same-application signed user read")
+        .into_inner();
+    assert!(response.success);
+    assert_eq!(
+        MediaServiceClient::new(h.channel.clone())
+            .get_file_url(raw(
+                request("unrelated-chat", 7),
+                Some(&user),
+                "app-b",
+                "wrong-owner"
+            ))
             .await
-            .expect("same-application signed user read")
-            .into_inner();
-        assert!(response.success);
-    }
+            .unwrap_err()
+            .code(),
+        Code::Unavailable
+    );
     let request = || GetFileUrlRequest {
         file_id: file_id.clone(),
         ..Default::default()

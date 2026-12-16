@@ -60,13 +60,22 @@ pub trait MediaProcessingPort: Send + Sync {
     ) -> Result<Vec<ProcessingResult>>;
 }
 
-/// Storage Reader verifies the original signed application and employee.
+/// Storage Reader verifies the original signed application and employee or user.
 #[async_trait::async_trait]
 pub trait MessageAttachmentReader: Send + Sync {
     async fn read_staff_message(
         &self,
         ctx: &Context,
         message_id: &str,
+    ) -> Result<Option<flare_im_core_protocol::common::Message>>;
+
+    /// The message at `seq` as the signed user sees it: `None` when the reader hides it
+    /// (not a participant, before the user's history floor, hidden or purged).
+    async fn read_visible_message(
+        &self,
+        ctx: &Context,
+        conversation_id: &str,
+        seq: i64,
     ) -> Result<Option<flare_im_core_protocol::common::Message>>;
 }
 

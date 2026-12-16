@@ -464,6 +464,9 @@ impl MediaService {
         file_id: &str,
     ) -> Result<MediaFileMetadata> {
         let metadata = self.load_scoped_metadata(ctx, file_id).await?;
+        // shortcut: reads that name no carrying message keep the application policy while some
+        // clients still send only the file id; once every client names the message, refuse
+        // non-uploaders here (`authorize_file_read` for all) and drop this condition.
         if metadata.is_user_image() || authenticated_user(ctx).is_none() {
             self.authorize_file_read(ctx, &metadata).await?;
         }

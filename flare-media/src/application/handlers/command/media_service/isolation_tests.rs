@@ -6,6 +6,8 @@ use crate::domain::ports::{MediaLocalStore, UploadSessionStore};
 use crate::domain::write_repo::{MediaMetadataStore, OrphanAssetClaim};
 use std::sync::{Arc, Mutex};
 
+mod attachment_read_tests;
+
 type MetadataMap = Arc<Mutex<HashMap<(String, String), MediaFileMetadata>>>;
 
 type TestReceiptKey = (String, String, &'static str, String);
@@ -352,68 +354,6 @@ pub(crate) fn ctx(app: &str, user: &str) -> Context {
         .with_actor(flare_im_server_runtime::context::ActorContext::new(user))
 }
 
-struct VisibleAttachmentReader {
-    message: Option<flare_im_core_protocol::common::Message>,
-    unavailable: bool,
-}
-
-struct AttachmentObjects {
-    fail: bool,
-}
-#[async_trait::async_trait]
-impl crate::domain::ports::MediaObjectRepository for AttachmentObjects {
-    async fn put_object(&self, context: &UploadContext<'_>) -> Result<String> {
-        Ok(format!("{}/{}", context.app_id, context.file_id))
-    }
-    async fn delete_object(&self, _: &str) -> Result<()> {
-        Ok(())
-    }
-    async fn presign_object(&self, _: &str, _: i64) -> Result<String> {
-        if self.fail {
-            return Err(flare_im_server_runtime::flare_err!(
-                ErrorCode::ServiceUnavailable,
-                "signing unavailable"
-            ));
-        }
-        Ok("https://objects.test/private?proof=opaque-test".into())
-    }
-    fn base_url(&self) -> Option<String> {
-        Some("https://unsigned.test".into())
-    }
-    fn cdn_base_url(&self) -> Option<String> {
-        Some("https://unsigned-cdn.test".into())
-    }
-    fn use_presigned_urls(&self) -> bool {
-        true
-    }
-    fn bucket_name(&self) -> Option<String> {
-        Some("private-test".into())
-    }
-}
-#[async_trait::async_trait]
-impl crate::domain::ports::MessageAttachmentReader for VisibleAttachmentReader {
-    async fn read_staff_message(
-        &self,
-        context: &Context,
-        message_id: &str,
-    ) -> Result<Option<flare_im_core_protocol::common::Message>> {
-        if self.unavailable {
-            return Err(flare_im_server_runtime::flare_err!(
-                ErrorCode::ServiceUnavailable,
-                "reader unavailable"
-            ));
-        }
-        assert!(!message_id.is_empty());
-        Ok(
-            if context.app_id() == Some("app-a") && context.user_id() == Some("bob") {
-                self.message.clone()
-            } else {
-                None
-            },
-        )
-    }
-}
-
 async fn attachment_fixture(f: &Fixture) {
     let payload = b"private attachment";
     f.service
@@ -436,97 +376,6 @@ async fn attachment_fixture(f: &Fixture) {
         )
         .await
         .expect("owned upload");
-}
-
-fn readable_attachment() -> flare_im_core_protocol::common::Message {
-    flare_im_core_protocol::common::Message {
-        conversation_id: "chat-attachment".into(),
-        conversation_seq: 7,
-        sender_id: "alice".into(),
-        status: flare_im_core_protocol::common::MessageStatus::Persisted as i32,
-        content: Some(flare_im_core_protocol::common::MessageContent {
-            content: Some(
-                flare_im_core_protocol::common::message_content::Content::File(
-                    flare_im_core_protocol::common::FileContent {
-                        file_id: "attachment-file".into(),
-                        ..Default::default()
-                    },
-                ),
-            ),
-        }),
-        ..Default::default()
-    }
-}
-
-#[tokio::test]
-async fn app_user_media_reads_do_not_require_owner_grants_or_a_message_reader() {
-    let mut f = Fixture::new();
-    f.service.object_repo = Some(Arc::new(AttachmentObjects { fail: false }));
-    attachment_fixture(&f).await;
-    let bob = ctx("app-a", "bob");
-    assert!(
-        f.service
-            .get_readable_metadata(&bob, "attachment-file")
-            .await
-            .is_ok()
-    );
-    assert!(
-        f.service
-            .create_presigned_url(&bob, "attachment-file", 60)
-            .await
-            .is_ok()
-    );
-    // A normal client does not need to submit the message's conversation/sequence.
-    // Older clients that do supply a reference follow the same application policy.
-    assert!(f.service.message_reader.is_none());
-    assert!(
-        f.service
-            .create_message_presigned_url(&bob, "attachment-file", 60, "any-chat", 1)
-            .await
-            .is_ok()
-    );
-    f.service.message_reader = Some(Arc::new(VisibleAttachmentReader {
-        message: Some(readable_attachment()),
-        unavailable: true,
-    }));
-    assert!(
-        f.service
-            .create_message_presigned_url(&bob, "attachment-file", 60, "chat-attachment", 7)
-            .await
-            .is_ok()
-    );
-    assert!(
-        f.service
-            .get_readable_metadata(&ctx("app-a", "carol"), "attachment-file")
-            .await
-            .is_ok()
-    );
-    for denied in [ctx("app-b", "bob"), Context::root()] {
-        assert!(
-            f.service
-                .get_readable_metadata(&denied, "attachment-file")
-                .await
-                .is_err()
-        );
-        assert!(
-            f.service
-                .create_presigned_url(&denied, "attachment-file", 60)
-                .await
-                .is_err()
-        );
-    }
-    for (conversation, sequence) in [
-        ("", 7),
-        ("chat-attachment", 0),
-        ("chat-attachment", i64::MAX),
-    ] {
-        assert!(
-            f.service
-                .create_message_presigned_url(&bob, "attachment-file", 60, conversation, sequence)
-                .await
-                .is_err()
-        );
-    }
 }
 
 #[tokio::test]
