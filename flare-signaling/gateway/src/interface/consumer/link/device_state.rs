@@ -1,5 +1,7 @@
 //! DEVICE_STATE 上报 → 领域 [`DeviceStateUpdate`]。
 
+use std::time::Duration;
+
 use flare_im_core_protocol::common::{DeviceAppState, DeviceAttention, DeviceStateReport};
 
 use crate::domain::aggregate::{AppState, Attention, DeviceLinkState, DeviceStateUpdate};
@@ -25,6 +27,8 @@ pub(super) fn device_state_update(report: &DeviceStateReport) -> Option<DeviceSt
             attention,
         },
         badge: report.badge,
+        heartbeat_interval: (report.heartbeat_interval_sec > 0)
+            .then(|| Duration::from_secs(u64::from(report.heartbeat_interval_sec))),
     })
 }
 
@@ -38,6 +42,7 @@ mod tests {
             attention: attention as i32,
             badge: 3,
             reported_at: 1_794_000_000_000,
+            heartbeat_interval_sec: 0,
         }
     }
 
@@ -55,6 +60,7 @@ mod tests {
                     attention: Attention::Idle,
                 },
                 badge: 3,
+                heartbeat_interval: None,
             })
         );
         assert_eq!(device_state_update(&DeviceStateReport::default()), None);
@@ -84,6 +90,20 @@ mod tests {
             })),
             Some(DeviceLinkState::FOREGROUND)
         );
+    }
+
+    /// 心跳间隔 0 是不声明（旧客户端），其余按秒带进领域。
+    #[test]
+    fn a_zero_heartbeat_interval_is_not_declared() {
+        let declared = |secs| {
+            device_state_update(&DeviceStateReport {
+                heartbeat_interval_sec: secs,
+                ..report(DeviceAppState::Standby, DeviceAttention::Idle)
+            })
+            .and_then(|update| update.heartbeat_interval)
+        };
+        assert_eq!(declared(0), None);
+        assert_eq!(declared(540), Some(Duration::from_secs(540)));
     }
 
     /// 领域枚举的取值就是线上编码：下游请求与应答直接 `as i32`。

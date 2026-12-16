@@ -387,6 +387,21 @@ impl IConnectionPort for ConnectionRepository {
         Ok(core_info.metadata)
     }
 
+    async fn set_idle_timeout(
+        &self,
+        connection_id: &str,
+        timeout: Option<std::time::Duration>,
+    ) -> Result<()> {
+        self.connection_manager
+            .set_idle_timeout(connection_id, timeout)
+            .await
+            .map_err(|e| {
+                ErrorBuilder::new(ErrorCode::InvalidParameter, "connection not found")
+                    .details(format!("connection_id={connection_id}, error={e}"))
+                    .build_error()
+            })
+    }
+
     async fn build_ctx(&self, connection_id: &str) -> Result<Ctx> {
         let (_, core_info) = self
             .connection_manager

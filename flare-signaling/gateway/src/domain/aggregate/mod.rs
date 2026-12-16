@@ -29,7 +29,9 @@ pub use connection_info::ConnectionInfo;
 /// 连接上下文（ConnectionInfo 的别名，供 Port/Resolver 使用）
 pub use connection_info::ConnectionInfo as ConnectionContext;
 pub(crate) use connection_origin::AuthenticatedConnectionOrigin;
-pub use device_state::{AppState, Attention, DeviceLinkState, DeviceStateUpdate};
+pub use device_state::{
+    AppState, Attention, DeviceLinkState, DeviceStateUpdate, IdleDeadlinePolicy,
+};
 pub use event_batch::{EventBatch, EventDeliveryMode};
 pub use event_uplink_outcome::EventUplinkOutcome;
 pub use message::MessageWrapper;

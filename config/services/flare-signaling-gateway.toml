@@ -47,9 +47,10 @@ internal_ctx_public_key = "env:FLARE_CORE_INTERNAL_CTX_PUBLIC_KEY"
 # app_requests_per_second = 2000
 # app_burst = 5000
 
-# 其余旋钮（缺省值见代码）：max_connections、connection_timeout_secs、heartbeat_interval_secs、
-# heartbeat_timeout_secs、auth_timeout_secs、max_handshake_concurrency、delivery_ack_active_deadline_ms、
-# delivery_ack_standby_deadline_ms、delivery_probe_timeout_ms、notice_refresh_rps_per_node，
+# 其余旋钮（缺省值见代码）：max_connections、connection_timeout_secs、max_heartbeat_interval_secs、
+# heartbeat_interval_secs、heartbeat_timeout_secs、auth_timeout_secs、max_handshake_concurrency、
+# delivery_ack_active_deadline_ms、delivery_ack_standby_deadline_ms、delivery_probe_timeout_ms、
+# notice_refresh_rps_per_node，
 # 以及 [uplink_data]、[push_cache]、[build_floor] 三张表。
 
 [services.signaling_gateway.application_tokens]

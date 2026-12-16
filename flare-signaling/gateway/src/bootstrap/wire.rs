@@ -584,6 +584,7 @@ fn build_connection_handler_app(
     conversation_read_pool: &Arc<crate::infrastructure::adapters::ConversationReadGrpcPool>,
     delivery_watch: &Arc<crate::application::handlers::DeliveryWatch>,
     usage: &flare_im_core_usage::UsageReporter,
+    idle_deadline: crate::domain::aggregate::IdleDeadlinePolicy,
 ) -> Arc<ConnectionHandler> {
     let session_domain_service = Arc::new(ConnectionDomainService::new(
         connection_port.clone(),
@@ -602,7 +603,8 @@ fn build_connection_handler_app(
             conversation_read_pool.clone(),
             delivery_watch.clone(),
         )
-        .with_usage(usage.recorder()),
+        .with_usage(usage.recorder())
+        .with_idle_deadline(idle_deadline),
     )
 }
 
@@ -711,6 +713,7 @@ async fn build_delivery_layer(
         &conversation_read_pool,
         &delivery_watch,
         &usage,
+        access_config.idle_deadline_policy(),
     );
 
     // 7. Push 端口
@@ -840,6 +843,9 @@ pub fn build_flare_server(
         .with_max_handshake_concurrency(access_config.service.max_handshake_concurrency)
         .with_connection_timeout(Duration::from_secs(
             access_config.service.connection_timeout_secs,
+        ))
+        .with_max_heartbeat_interval(Duration::from_secs(
+            access_config.service.max_heartbeat_interval_secs,
         ))
         .with_heartbeat(
             HeartbeatConfig::new()

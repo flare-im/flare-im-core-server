@@ -513,6 +513,14 @@ mod tests {
         async fn build_ctx(&self, _connection_id: &str) -> Result<Ctx> {
             Ok(std::sync::Arc::new(flare_im_server_runtime::Context::root()))
         }
+
+        async fn set_idle_timeout(
+            &self,
+            _connection_id: &str,
+            _timeout: Option<std::time::Duration>,
+        ) -> Result<()> {
+            Ok(())
+        }
     }
 
     fn service_with_port(port: std::sync::Arc<CapturingConnectionPort>) -> ConnectionDomainService {

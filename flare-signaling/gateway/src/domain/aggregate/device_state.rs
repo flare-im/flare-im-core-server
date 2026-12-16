@@ -5,6 +5,7 @@
 //! 等多久。
 
 use std::collections::HashMap;
+use std::time::Duration;
 
 use crate::domain::METADATA_KEY_DEVICE_STATE;
 
@@ -38,6 +39,27 @@ pub struct DeviceStateUpdate {
     pub state: DeviceLinkState,
     /// 设备当前的未读总数，作为服务端角标的基线
     pub badge: u32,
+    /// 客户端此刻在这条连接上用的心跳间隔；没声明时为 `None`
+    pub heartbeat_interval: Option<Duration>,
+}
+
+/// 连接空闲期限：客户端声明的心跳间隔只能放宽期限，不能把它缩短到默认期限以下。
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct IdleDeadlinePolicy {
+    /// 默认期限（网关 `connection_timeout_secs`），没声明心跳间隔的连接按它回收
+    pub connection_timeout: Duration,
+    /// 服务端接受的最长心跳间隔（网关 `max_heartbeat_interval_secs`）
+    pub max_heartbeat_interval: Duration,
+}
+
+impl IdleDeadlinePolicy {
+    /// 声明了间隔 I 的连接的空闲期限：`clamp(5/2 × min(I, max), connection_timeout, 5/2 × max)`，
+    /// 两个界冲突时默认期限优先；没声明时为 `None`（按默认期限）。
+    pub fn idle_timeout(&self, heartbeat_interval: Option<Duration>) -> Option<Duration> {
+        heartbeat_interval.map(|interval| {
+            (interval.min(self.max_heartbeat_interval) * 5 / 2).max(self.connection_timeout)
+        })
+    }
 }
 
 /// 设备链路状态：应用状态 + 用户注意力。
@@ -145,6 +167,25 @@ mod tests {
                 "{value:?}"
             );
         }
+    }
+
+    #[test]
+    fn a_declared_heartbeat_only_lengthens_the_idle_deadline() {
+        let policy = IdleDeadlinePolicy {
+            connection_timeout: Duration::from_secs(300),
+            max_heartbeat_interval: Duration::from_secs(600),
+        };
+        let secs = |s| Some(Duration::from_secs(s));
+        assert_eq!(policy.idle_timeout(None), None);
+        assert_eq!(policy.idle_timeout(secs(30)), secs(300));
+        assert_eq!(policy.idle_timeout(secs(540)), secs(1350));
+        assert_eq!(policy.idle_timeout(secs(900)), secs(1500));
+        // 上限配得比默认期限还短：默认期限优先，声明仍不会缩短期限。
+        let tight = IdleDeadlinePolicy {
+            max_heartbeat_interval: Duration::from_secs(60),
+            ..policy
+        };
+        assert_eq!(tight.idle_timeout(secs(540)), secs(300));
     }
 
     #[test]

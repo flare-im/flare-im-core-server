@@ -5,6 +5,7 @@
 //! 驱动在线状态与路由表更新；默认 Noop，wire 中可替换为与 Online 打通的实现。
 
 use std::sync::Arc;
+use std::time::Duration;
 
 use crate::domain::ports::IConnectionPort;
 use flare_im_core_contracts::Ctx;
@@ -17,7 +18,7 @@ use tracing::{debug, instrument, warn};
 
 use crate::application::handlers::{ConnectionDomainService, DeliveryWatch, WatchedDevice};
 use crate::domain::aggregate::client_build_gate::{reported_build, stats_platform};
-use crate::domain::aggregate::{AppState, ConnectionInfo, DeviceStateUpdate};
+use crate::domain::aggregate::{AppState, ConnectionInfo, DeviceStateUpdate, IdleDeadlinePolicy};
 use crate::domain::{METADATA_KEY_APP_BUILD, METADATA_KEY_DISTRIBUTION};
 
 mod connect;
@@ -97,6 +98,8 @@ pub struct ConnectionHandler {
     /// Online 会话登记完成之前到达的设备状态上报（引擎在 CONNECT_ACK 之后立刻发一帧，可能
     /// 赶在登录走完之前）。每条连接只留最新一份，会话写入后转给 Online，连接断开时清掉。
     early_device_states: std::sync::Mutex<HashMap<String, DeviceStateUpdate>>,
+    /// 按客户端声明的心跳间隔放宽连接空闲期限的策略；不设则不动期限（全按传输层默认期限）。
+    idle_deadline: Option<IdleDeadlinePolicy>,
 }
 
 impl ConnectionHandler {
@@ -124,11 +127,17 @@ impl ConnectionHandler {
             delivery_watch,
             device_state_outbox: Arc::new(std::sync::Mutex::new(HashMap::new())),
             early_device_states: std::sync::Mutex::new(HashMap::new()),
+            idle_deadline: None,
         }
     }
 
     pub fn with_usage(mut self, usage: UsageRecorder) -> Self {
         self.usage = usage;
+        self
+    }
+
+    pub fn with_idle_deadline(mut self, policy: IdleDeadlinePolicy) -> Self {
+        self.idle_deadline = Some(policy);
         self
     }
 
@@ -258,13 +267,37 @@ impl ConnectionHandler {
     ) -> Option<AppState> {
         let state = update.state;
         let tracked = self.delivery_watch.set_device_state(connection_id, state);
-        if tracked && self.has_online_session(connection_id).await {
+        let applied = if tracked && self.has_online_session(connection_id).await {
             self.forward_device_state(connection_id, update);
-            return Some(state.app_state);
+            true
+        } else {
+            self.apply_early_device_state(connection_id, update, tracked)
+                .await
+        };
+        if applied {
+            self.apply_idle_deadline(connection_id, update.heartbeat_interval)
+                .await;
         }
-        self.apply_early_device_state(connection_id, update, tracked)
+        applied.then_some(state.app_state)
+    }
+
+    /// 按生效上报里声明的心跳间隔设这条连接的空闲期限；没声明就回到默认期限。
+    async fn apply_idle_deadline(&self, connection_id: &str, heartbeat_interval: Option<Duration>) {
+        let Some(policy) = self.idle_deadline else {
+            return;
+        };
+        let timeout = policy.idle_timeout(heartbeat_interval);
+        if let Err(err) = self
+            .connection_port
+            .set_idle_timeout(connection_id, timeout)
             .await
-            .then_some(state.app_state)
+        {
+            debug!(
+                connection_id = %connection_id,
+                error = %err,
+                "idle deadline not set: connection gone"
+            );
+        }
     }
 
     /// Online 会话还没有（登录没走完）时到达的设备状态上报。返回是否生效。
@@ -645,6 +678,14 @@ mod disconnect_tests {
         async fn build_ctx(&self, _connection_id: &str) -> Result<Ctx> {
             unreachable!("disconnect works from the online session cache")
         }
+
+        async fn set_idle_timeout(
+            &self,
+            _connection_id: &str,
+            _timeout: Option<Duration>,
+        ) -> Result<()> {
+            unreachable!("disconnect never sets idle deadlines")
+        }
     }
 
     fn handler(port: Arc<dyn IConnectionPort>) -> ConnectionHandler {
@@ -737,6 +778,8 @@ mod disconnect_tests {
         hold_device_states: AtomicBool,
         device_state_entered: tokio::sync::Notify,
         release_device_state: tokio::sync::Notify,
+        /// 设到连接上的空闲期限，按调用顺序。
+        idle_timeouts: std::sync::Mutex<Vec<Option<Duration>>>,
     }
 
     impl GatedLoginPort {
@@ -751,6 +794,7 @@ mod disconnect_tests {
                 hold_device_states: AtomicBool::new(false),
                 device_state_entered: tokio::sync::Notify::new(),
                 release_device_state: tokio::sync::Notify::new(),
+                idle_timeouts: std::sync::Mutex::new(Vec::new()),
             }
         }
 
@@ -825,6 +869,16 @@ mod disconnect_tests {
             _connection_id: &str,
         ) -> Result<HashMap<String, String>> {
             Ok(HashMap::new())
+        }
+
+        async fn set_idle_timeout(
+            &self,
+            connection_id: &str,
+            timeout: Option<Duration>,
+        ) -> Result<()> {
+            self.connection_info(connection_id)?;
+            self.idle_timeouts.lock().unwrap().push(timeout);
+            Ok(())
         }
 
         async fn build_ctx(&self, connection_id: &str) -> Result<Ctx> {
@@ -1030,7 +1084,36 @@ mod disconnect_tests {
                 attention: crate::domain::aggregate::Attention::Unspecified,
             },
             badge,
+            heartbeat_interval: None,
         }
+    }
+
+    /// 生效的上报按声明的心跳间隔设这条连接的空闲期限，不声明就回到默认期限；不生效的上报
+    /// 不动期限。
+    #[tokio::test]
+    async fn an_applied_report_sets_the_idle_deadline_from_the_declared_heartbeat() {
+        let port = Arc::new(GatedLoginPort::new());
+        let handler = handler(port.clone()).with_idle_deadline(IdleDeadlinePolicy {
+            connection_timeout: Duration::from_secs(300),
+            max_heartbeat_interval: Duration::from_secs(600),
+        });
+        let declared = |secs: Option<u64>| DeviceStateUpdate {
+            heartbeat_interval: secs.map(Duration::from_secs),
+            ..device_state_report(AppState::Standby, 0)
+        };
+
+        let applied = handler.apply_device_state("conn-1", declared(Some(540)));
+        assert_eq!(applied.await, Some(AppState::Standby));
+        let applied = handler.apply_device_state("conn-1", declared(None));
+        assert_eq!(applied.await, Some(AppState::Standby));
+        port.connected.store(false, Ordering::SeqCst);
+        let gone = handler.apply_device_state("conn-1", declared(Some(540)));
+        assert_eq!(gone.await, None);
+
+        assert_eq!(
+            *port.idle_timeouts.lock().unwrap(),
+            [Some(Duration::from_secs(1350)), None]
+        );
     }
 
     /// 设备状态上报立即改这条连接的内存状态并给出要应答的状态；转给 Online 在后台进行，

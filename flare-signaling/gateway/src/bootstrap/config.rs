@@ -9,6 +9,7 @@ use std::net::{IpAddr, SocketAddr};
 use crate::application::handlers::{
     DeliveryWatchConfig, PushCacheSettings, SyncPullRateLimitConfig, UplinkDataSettings,
 };
+use crate::domain::aggregate::IdleDeadlinePolicy;
 use crate::infrastructure::adapters::build_floor_evictor::BuildFloorSettings;
 use flare_im_core_service_kit::app_runtime::AppAccessPolicy;
 use flare_im_core_service_kit::config::ServiceMetrics;
@@ -93,6 +94,10 @@ pub struct SignalingGatewaySection {
     /// 连接空闲超时（秒），flare-im-transport 清理长时间无活动的连接。
     #[serde(default = "default_connection_timeout_secs")]
     pub connection_timeout_secs: u64,
+    /// 接受的最长心跳间隔（秒），在 CONNECT_ACK 里报给客户端。连接在 DEVICE_STATE 里声明了心跳
+    /// 间隔 I 时，空闲期限放宽到 5/2 × min(I, 它)，但不短于 `connection_timeout_secs`。
+    #[serde(default = "default_max_heartbeat_interval_secs")]
+    pub max_heartbeat_interval_secs: u64,
     #[serde(default = "default_heartbeat_interval_secs")]
     pub heartbeat_interval_secs: u64,
     /// 超过未收到 PING/PONG 或业务消息则断开。
@@ -163,6 +168,9 @@ fn default_max_connections() -> usize {
 fn default_connection_timeout_secs() -> u64 {
     300
 }
+fn default_max_heartbeat_interval_secs() -> u64 {
+    600
+}
 fn default_heartbeat_interval_secs() -> u64 {
     30
 }
@@ -216,6 +224,10 @@ impl Validate for SignalingGatewaySection {
                 self.delivery_ack_standby_deadline_ms,
             ),
             ("delivery_probe_timeout_ms", self.delivery_probe_timeout_ms),
+            (
+                "max_heartbeat_interval_secs",
+                self.max_heartbeat_interval_secs,
+            ),
         ] {
             if value == 0 {
                 out.push(key, "must be positive");
@@ -307,6 +319,14 @@ impl SignalingGatewayConfig {
 
     pub fn sync_pull_rate_limit_config(&self) -> SyncPullRateLimitConfig {
         self.service.sync_pull.clone()
+    }
+
+    pub fn idle_deadline_policy(&self) -> IdleDeadlinePolicy {
+        use std::time::Duration;
+        IdleDeadlinePolicy {
+            connection_timeout: Duration::from_secs(self.service.connection_timeout_secs),
+            max_heartbeat_interval: Duration::from_secs(self.service.max_heartbeat_interval_secs),
+        }
     }
 
     pub fn delivery_watch_config(&self) -> DeliveryWatchConfig {

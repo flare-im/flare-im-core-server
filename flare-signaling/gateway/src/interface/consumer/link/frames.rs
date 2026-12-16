@@ -260,6 +260,7 @@ mod tests {
             attention: DeviceAttention::Idle as i32,
             badge: 12,
             reported_at: 1_794_000_000_000,
+            heartbeat_interval_sec: 540,
         };
         let frame = frame_with_system_command(
             device_state(report.encode_to_vec()),
