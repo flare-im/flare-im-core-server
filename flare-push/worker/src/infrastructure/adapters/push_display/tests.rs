@@ -437,6 +437,46 @@ fn ping_without_message_uses_generic_display() {
     assert_eq!(shown.chat, ChatKind::Notice);
 }
 
+/// I5：业务给的点击目标原样下发（键 `route`），撤回替换沿用；摘要没有单一目标；坏值丢掉不报错。
+#[test]
+fn the_tap_route_rides_along_untouched() {
+    let routed = |route: &str| {
+        let mut message = message_with_push_info("", "");
+        if let Some(info) = message.offline_push_info.as_mut() {
+            info.payload = route.into();
+        }
+        event_task(message)
+    };
+    let payload_of = |task: &PushTask| {
+        client_payload(
+            task,
+            &push_plan(task).unwrap(),
+            ValueShape::Strings,
+            ClientText::Omitted,
+        )
+    };
+    let route = "acme:approvals?groupId=g%201";
+    let task = routed(route);
+    assert_eq!(payload_of(&task)["route"], route);
+    let recall = with_disposition(task.clone(), PushDisposition::RecallReplace);
+    assert_eq!(payload_of(&recall)["route"], route);
+    let mut digest = with_disposition(task, PushDisposition::Digest);
+    digest.collapse_key = "d:device-digest".into();
+    assert_eq!(payload_of(&digest)["route"], "");
+    for bad in ["  ", "im:x\u{0}", &"a".repeat(513)] {
+        assert_eq!(payload_of(&routed(bad))["route"], "", "{bad:?}");
+    }
+    assert_eq!(
+        payload_of(&routed(&"a".repeat(512)))["route"],
+        "a".repeat(512)
+    );
+    // 没给 route 的任务也带这个键（空串），端上不用区分有没有。
+    assert_eq!(
+        payload_of(&bare_event_task(PushDisposition::Loud))["route"],
+        ""
+    );
+}
+
 /// 响铃与摘要走高优先级并响铃；静默覆盖与撤回替换是对已有通知的修正，永远不再打扰一次。
 #[test]
 fn disposition_decides_sound_priority_and_interruption() {

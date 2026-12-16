@@ -4,6 +4,7 @@ use flare_im_core_protocol::common::{
 };
 
 use super::push_task::AlertClass;
+use crate::constants::user_inbox::is_user_inbox_conversation_id;
 
 pub fn message_has_mobile_alert(message: &Message) -> bool {
     match message.content.as_ref().and_then(|c| c.content.as_ref()) {
@@ -61,6 +62,18 @@ pub fn event_alert_class(event: &Event) -> AlertClass {
 /// 需要网关跟踪送达确认、确认超时要转推送的等级。`None` 不跟踪。
 pub fn alert_class_needs_delivery_watch(class: AlertClass) -> bool {
     !matches!(class, AlertClass::Unspecified | AlertClass::None)
+}
+
+/// 通知在设备上的覆盖范围：槽位与合并键都按它取。普通会话按会话；用户收件箱里的通知互不相干，
+/// 每条按消息各占一个（`inbox:<用户>#<消息>`），否则后一条会替换掉前一条。客户端核心用同一规则，
+/// 链路与推送两条路径的通知才能落在同一条上。
+pub fn alert_scope<'a>(conversation_id: &'a str, message_id: &str) -> std::borrow::Cow<'a, str> {
+    let message_id = message_id.trim();
+    if is_user_inbox_conversation_id(conversation_id) && !message_id.is_empty() {
+        std::borrow::Cow::Owned(format!("{conversation_id}#{message_id}"))
+    } else {
+        std::borrow::Cow::Borrowed(conversation_id)
+    }
 }
 
 /// 同一会话的通知在设备上互相覆盖所用的合并键，也用作分组键。
@@ -248,6 +261,22 @@ mod tests {
         assert_ne!(
             conversation_collapse_key("a", "bc"),
             conversation_collapse_key("ab", "c")
+        );
+    }
+
+    #[test]
+    fn inbox_notices_each_get_their_own_scope() {
+        assert_eq!(alert_scope("conv-1", "m1"), "conv-1");
+        assert_eq!(alert_scope("inbox:u1", "m1"), "inbox:u1#m1");
+        assert_eq!(alert_scope("inbox:u1", " "), "inbox:u1");
+        assert_ne!(
+            conversation_collapse_key("0", &alert_scope("inbox:u1", "m1")),
+            conversation_collapse_key("0", &alert_scope("inbox:u1", "m2"))
+        );
+        // 引擎按同一规则算合并键；这条向量两边都锁住。
+        assert_eq!(
+            conversation_collapse_key("0", &alert_scope("inbox:u1", "m1")),
+            "c:40f63b98a6d190f01d6136d93dceb762"
         );
     }
 

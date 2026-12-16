@@ -293,20 +293,23 @@ pub(super) fn offline_task_shaped(
     now_ms: i64,
     shape: TaskShape,
 ) -> PushTask {
-    use flare_im_core_contracts::domain::push_policy::conversation_collapse_key;
+    use flare_im_core_contracts::domain::push_policy::{alert_scope, conversation_collapse_key};
 
-    // 合并键按会话取。不属于任何会话的推送（系统通知、自定义推送）不合并：
-    // 它们共用一个键的话，互不相干的通知会在设备上互相覆盖。
-    let collapse_key = if spec.conversation_id.trim().is_empty() {
-        String::new()
-    } else {
-        conversation_collapse_key(spec.app_id, spec.conversation_id)
-    };
     let disposition = shape.disposition;
     let alert_message_id = if spec.alert_message_id.is_empty() {
         spec.message_id
     } else {
         spec.alert_message_id
+    };
+    // 合并键按覆盖范围取（会话；收件箱按消息）。不属于任何会话的推送（自定义推送）不合并：
+    // 它们共用一个键的话，互不相干的通知会在设备上互相覆盖。
+    let collapse_key = if spec.conversation_id.trim().is_empty() {
+        String::new()
+    } else {
+        conversation_collapse_key(
+            spec.app_id,
+            &alert_scope(spec.conversation_id, alert_message_id),
+        )
     };
     PushTask {
         user_id: spec.user_id.to_string(),

@@ -781,6 +781,7 @@ mod tests {
                         "sender_id": "",
                         "sender_name": "",
                         "kind": "group",
+                        "route": "",
                     },
                     // 不带 collapse_key：可折叠消息每台设备突发 20 条、每 3 分钟补 1 条
                     "android": { "priority": "high" },

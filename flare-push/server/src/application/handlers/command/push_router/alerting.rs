@@ -16,7 +16,7 @@ use flare_im_core_contracts::domain::push_task::{
 use std::collections::BTreeSet;
 
 use flare_im_core_contracts::domain::push_policy::{
-    conversation_collapse_key, device_digest_collapse_key,
+    alert_scope, conversation_collapse_key, device_digest_collapse_key,
 };
 use flare_im_core_protocol::common::{Message, event};
 use flare_im_notify_rules::{
@@ -135,7 +135,10 @@ struct BareTask<'a> {
 
 fn bare_task(codec: &dyn PushPayloadCodec, task: BareTask<'_>, now_ms: i64) -> PendingPushTask {
     let collapse_key = if task.collapse {
-        conversation_collapse_key(task.app_id, task.conversation_id)
+        conversation_collapse_key(
+            task.app_id,
+            &alert_scope(task.conversation_id, &task.message_id),
+        )
     } else {
         String::new()
     };
@@ -589,10 +592,6 @@ impl PushRouterHandler {
             );
         }
 
-        let key = GateSlotKey::new(
-            GateDevice::new(app_id, recipient.user_id.as_str(), device_id),
-            template.conversation_id,
-        );
         let message = SlotMessage {
             message_id: if facts.message_id.is_empty() {
                 template.message_id.to_string()
@@ -602,6 +601,11 @@ impl PushRouterHandler {
             seq: facts.conversation_seq,
             alert_class: recipient.alert_class as i32,
         };
+        // 收件箱的每条通知各占一个槽位：共用会话槽位的话，后一条会按阶梯压成前一条的静默更新。
+        let key = GateSlotKey::new(
+            GateDevice::new(app_id, recipient.user_id.as_str(), device_id),
+            alert_scope(template.conversation_id, &message.message_id),
+        );
         let times = recipient.times.max(1);
         // 角标表只为 iOS 设备维护：只有它的推送带角标绝对值。一批进来的按条数加。
         let badge_change = (profile.ios && counts_toward_badge(recipient.alert_class))

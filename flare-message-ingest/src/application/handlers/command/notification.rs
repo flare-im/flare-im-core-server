@@ -36,6 +36,7 @@ impl MessageIngestHandler {
             content: Some(MessageContent {
                 content: Some(Content::Notification(notice)),
             }),
+            offline_push_info: cmd.offline_push_info.clone(),
             ..Default::default()
         }
     }
@@ -85,7 +86,7 @@ fn inbox_messages(cmd: &SendNotificationCommand) -> Vec<Message> {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use flare_im_core_protocol::common::NotificationContent;
+    use flare_im_core_protocol::common::{NotificationContent, OfflinePushInfo};
 
     #[test]
     fn each_recipient_gets_one_inbox_notice() {
@@ -104,6 +105,10 @@ mod tests {
                 target_role_id: "r".into(),
                 ..Default::default()
             },
+            offline_push_info: Some(OfflinePushInfo {
+                payload: "acme:requests".into(),
+                ..Default::default()
+            }),
         };
         let messages = inbox_messages(&cmd);
         assert_eq!(
@@ -119,6 +124,13 @@ mod tests {
             assert_eq!(message.source, MessageSource::System as i32);
             assert_eq!(message.message_type, MessageType::Notification as i32);
             assert!(!message.server_id.is_empty());
+            assert_eq!(
+                message
+                    .offline_push_info
+                    .as_ref()
+                    .map(|info| info.payload.as_str()),
+                Some("acme:requests")
+            );
             let Some(Content::Notification(notice)) =
                 message.content.as_ref().and_then(|c| c.content.as_ref())
             else {

@@ -61,4 +61,6 @@ pub struct SendNotificationCommand {
     /// 空表示每条消息各取一个随机 `client_msg_id`。
     pub idempotency_key: String,
     pub notification: flare_im_core_protocol::common::NotificationContent,
+    /// 推送文案与点击目标（`payload` 是不透明的 route），原样写进每条收件箱消息。
+    pub offline_push_info: Option<flare_im_core_protocol::common::OfflinePushInfo>,
 }

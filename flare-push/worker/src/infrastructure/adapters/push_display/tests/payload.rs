@@ -43,6 +43,7 @@ fn client_payload_carries_the_shared_keys_in_either_shape() {
             "sender_id": "",
             "sender_name": "",
             "kind": "group",
+            "route": "",
         }),
         "没有展示内容的计划不带标题正文"
     );

@@ -337,6 +337,57 @@ async fn a_burst_rings_once_then_ends_with_a_quiet_tail() {
     assert_eq!(tail.collapse_key, tasks[0].collapse_key);
 }
 
+/// 收件箱的通知互不相干：每条各占一个槽位和合并键，谁也不替换谁。接连两条时第二条按设备间隔
+/// 静默出现（与两个不同会话一样），但仍是单独的一条，条数各为 1。
+#[tokio::test]
+async fn inbox_notices_each_ring_under_their_own_collapse_key() {
+    use flare_im_core_contracts::constants::user_inbox::user_inbox_conversation_id;
+    use flare_im_core_protocol::common::{
+        MessageContent, NotificationContent, message_content::Content,
+    };
+
+    let rig = rig(false, UserPrefs::default(), AppNotifyPolicy::default());
+    let inbox = user_inbox_conversation_id("alice");
+    for id in ["n-1", "n-2"] {
+        let message = flare_im_core_protocol::common::Message {
+            conversation_id: inbox.clone(),
+            server_id: id.to_string(),
+            sender_id: "integration".to_string(),
+            content: Some(MessageContent {
+                content: Some(Content::Notification(NotificationContent {
+                    title: "新申请".into(),
+                    play_sound: true,
+                    show_badge: true,
+                    ..Default::default()
+                })),
+            }),
+            ..Default::default()
+        };
+        rig.router
+            .handle_message(&app_ctx(), message_request(&["alice"], message))
+            .await
+            .expect("handle_message");
+    }
+    let tasks = rig.tasks();
+    assert_eq!(tasks.len(), 2, "{tasks:?}");
+    let shapes: Vec<_> = tasks
+        .iter()
+        .map(|task| (task.disposition, task.count))
+        .collect();
+    assert_eq!(
+        shapes,
+        [(PushDisposition::Loud, 1), (PushDisposition::Quiet, 1)]
+    );
+    for (task, id) in tasks.iter().zip(["n-1", "n-2"]) {
+        assert_eq!(task.message_id, id);
+        assert_eq!(
+            task.collapse_key,
+            conversation_collapse_key(APP, &format!("{inbox}#{id}"))
+        );
+    }
+    assert_eq!(rig.run_due().await, 0, "各占一个槽位，没有尾部刷新");
+}
+
 /// 群里的普通提示与尾部刷新走群通道，已读之后的清除走单聊通道。
 #[tokio::test]
 async fn group_alerts_tails_and_corrections_take_their_lanes() {

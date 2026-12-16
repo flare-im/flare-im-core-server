@@ -62,6 +62,7 @@ fn notification_command(
         user_ids,
         idempotency_key,
         notification,
+        offline_push_info: request.offline_push_info,
     })
 }
 
@@ -136,6 +137,7 @@ mod tests {
                 ..Default::default()
             }),
             idempotency_key: "event-1".into(),
+            offline_push_info: None,
         }
     }
 

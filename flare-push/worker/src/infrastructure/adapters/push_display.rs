@@ -48,6 +48,9 @@ use content::{content_body, message_requires_generic_push_display};
 /// 合并键要进 HTTP 头部（`apns-collapse-id`），APNs 的上限是 64 字节。
 const COLLAPSE_KEY_MAX_BYTES: usize = 64;
 
+/// route 原样下发，只挡住会撑爆载荷或带控制字符的：APNs 整个载荷上限 4 KiB。
+const ROUTE_MAX_BYTES: usize = 512;
+
 /// 通知打断用户的程度，取值与 APNs 的 `interruption-level` 一一对应。
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum Interruption {
@@ -83,6 +86,8 @@ pub struct PushAlert {
     pub interruption: Interruption,
     /// 这条通知代表谁发的、哪一类会话：端上键 `sender_id`、`sender_name`、`kind`。
     pub origin: Origin,
+    /// 点击目标：业务经 `offline_push_info.payload` 给的不透明 route，端上键 `route`。
+    pub route: Option<String>,
 }
 
 /// 通知所属会话的类别，端上键 `kind` 的取值。
@@ -311,6 +316,7 @@ pub enum ClientText {
 /// - `sound` 和 `vibrate`：分别表示声音与振动，`1` 开启、`0` 关闭。
 /// - `sender_id`、`sender_name`、`kind`：见 [`Origin`]；值总是字符串，不知道时为空串
 ///   （`kind` 总有取值）。
+/// - `route`：业务给的点击目标（不透明，Core 不解析），没有时为空串。
 pub fn client_payload(
     envelope: &PushTask,
     plan: &PushPlan,
@@ -365,6 +371,10 @@ pub fn client_payload(
     payload.insert("sender_id".into(), Value::from(origin.sender_id));
     payload.insert("sender_name".into(), Value::from(origin.sender_name));
     payload.insert("kind".into(), Value::from(origin.kind.as_str()));
+    let route = alert
+        .and_then(|alert| alert.route.as_deref())
+        .unwrap_or_default();
+    payload.insert("route".into(), Value::from(route));
     payload
 }
 
@@ -489,6 +499,10 @@ fn alert(
             _ => Interruption::Passive,
         },
         origin,
+        // 摘要跨会话，没有单一的点击目标。
+        route: (disposition != PushDisposition::Digest)
+            .then(|| shown.route.clone())
+            .flatten(),
     }
 }
 
@@ -608,6 +622,8 @@ struct Shown {
     /// 完整预览时正文前带的发送者：多人会话里业务没给正文、正文由内容渲染时才有。
     said_by: Option<String>,
     chat: ChatKind,
+    /// 业务给的点击目标，见 [`clean_route`]。
+    route: Option<String>,
 }
 
 impl Shown {
@@ -626,6 +642,7 @@ impl Shown {
                 CopyKind::Message => ChatKind::Group,
                 CopyKind::Notice => ChatKind::Notice,
             },
+            route: None,
         }
     }
 
@@ -755,7 +772,15 @@ fn message_shown(message: &flare_im_core_protocol::common::Message, envelope: &P
         sender_name,
         said_by,
         chat,
+        route: info.and_then(|info| clean_route(&info.payload)),
     }
+}
+
+/// route 原样下发；空白、超长或带控制字符的丢掉（不报错，点开就回到应用首页）。
+fn clean_route(raw: &str) -> Option<String> {
+    let route = raw.trim();
+    (!route.is_empty() && route.len() <= ROUTE_MAX_BYTES && !route.chars().any(char::is_control))
+        .then(|| route.to_owned())
 }
 
 mod content;

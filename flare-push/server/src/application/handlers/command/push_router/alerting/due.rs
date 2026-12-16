@@ -63,7 +63,8 @@ impl PushRouterHandler {
                 return Ok(());
             }
         };
-        let conversation_id = entry.key.conversation_id.as_str();
+        let conversation = slot_conversation(&entry.key);
+        let conversation_id = conversation.as_ref();
         let latest = &verdict.side.latest;
         // 读不回来（还没落库、已被撤回）也照样发：通知的条数要对，文案用通用的。
         let message = self
@@ -174,7 +175,8 @@ impl PushRouterHandler {
                 },
             )
             .await;
-        let conversation_id = entry.key.conversation_id.as_str();
+        let conversation = slot_conversation(&entry.key);
+        let conversation_id = conversation.as_ref();
         let message = self
             .gate_message(ctx, conversation_id, alert.latest.seq, &device.user_id)
             .await
@@ -232,5 +234,18 @@ impl PushRouterHandler {
         }
         gate.record_due(DueKind::Delay, "emitted");
         Ok(())
+    }
+}
+
+/// 槽位所属的会话。收件箱按消息分槽位（见 `push_policy::alert_scope`），会话就是该用户的收件箱。
+// shortcut: 收件箱不落库，推迟到期时读不回通知，只能发通用文案、不带 route；要保留就得把展示内容存进槽位。
+fn slot_conversation(key: &GateSlotKey) -> std::borrow::Cow<'_, str> {
+    use flare_im_core_contracts::constants::user_inbox::{
+        is_user_inbox_conversation_id, user_inbox_conversation_id,
+    };
+    if is_user_inbox_conversation_id(&key.conversation_id) {
+        std::borrow::Cow::Owned(user_inbox_conversation_id(&key.device.user_id))
+    } else {
+        std::borrow::Cow::Borrowed(&key.conversation_id)
     }
 }

@@ -350,6 +350,7 @@ fn loud_request_carries_the_client_keys_and_the_override_identifiers() {
             "sender_id": "",
             "sender_name": "",
             "kind": "group",
+            "route": "",
         })
     );
     assert!(request.vendor_notification);

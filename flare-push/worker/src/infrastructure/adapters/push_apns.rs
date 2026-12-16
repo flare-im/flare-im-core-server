@@ -596,6 +596,7 @@ mod tests {
             "sender_id": "",
             "sender_name": "",
             "kind": "group",
+            "route": "",
         });
         expected["aps"] = p["aps"].clone();
         assert_eq!(p, expected);
