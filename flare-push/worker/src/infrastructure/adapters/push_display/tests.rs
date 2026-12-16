@@ -3,8 +3,9 @@ use flare_im_core_contracts::domain::push_task::{
     AlertClass, NotificationPreview, PushDisposition, PushTask, PushTaskPayloadKind,
 };
 use flare_im_core_protocol::common::{
-    Event, ImageContent, Message, MessageContent, MessageRetentionState, NotificationContent,
-    OfflinePushInfo, PlaceholderContent, QuoteContent, RichTextContent, TextContent,
+    ContentVisibility, Event, ImageContent, Message, MessageContent, MessageRetentionState,
+    NotificationContent, OfflinePushInfo, PlaceholderContent, QuoteContent, RichTextContent,
+    TextContent,
 };
 
 fn event_task(message: Message) -> PushTask {
@@ -99,7 +100,8 @@ fn inline_event_renders_the_message_push_info() {
     assert_eq!(zh(&task), pair("项目群", "小明: 今天几点开会"));
     // 用户给的文字不翻译，只有模板随语言变。
     assert_eq!(en(&task), pair("项目群", "小明: 今天几点开会"));
-    assert!(!alert_of(&task).play_sound, "消息自己没要求响铃");
+    // I4：推送文案只管文字；`sound` 空着表示按用户设置，照样响铃。
+    assert!(alert_of(&task).play_sound);
 }
 
 /// 发送端的文字进通知之前要清理：控制字符与双向覆盖字符去掉、空白收拢、超长截断。
@@ -488,14 +490,29 @@ fn disposition_decides_sound_priority_and_interruption() {
     }
 }
 
-/// 处置只能收紧响铃，不能放宽：消息自己声明不响的，响铃处置也不硬塞铃声。
+/// 处置只能收紧响铃，不能放宽：消息自己声明不响的，响铃处置也不硬塞铃声；推送文案也不能把它变响。
 #[test]
 fn a_loud_task_still_honours_the_message_sound_setting() {
-    let task = event_task(message_with_push_info("项目群", "小明: 今天几点开会"));
+    let mut message = message_with_content(Content::Notification(NotificationContent {
+        title: "审批".into(),
+        body: "你有一条待审批".into(),
+        show_badge: true,
+        play_sound: false,
+        ..Default::default()
+    }));
+    message.offline_push_info = Some(OfflinePushInfo {
+        title: "审批中心".into(),
+        sound: "default".into(),
+        ..Default::default()
+    });
+    let task = event_task(message);
     let alert = alert_of(&task);
     assert!(!alert.play_sound);
+    assert!(!alert.vibrate);
     assert!(alert.high_priority);
     assert_eq!(alert.interruption, Interruption::Active);
+    // 业务给了标题、没给正文：标题用它的，正文按内容补。
+    assert_eq!(zh(&task), pair("审批中心", "你有一条待审批"));
 }
 
 #[test]
@@ -626,7 +643,13 @@ fn digest_is_rendered_from_counts_alone() {
 
     // 载荷里的消息自己不响铃时摘要也不响。
     let mut quiet = with_disposition(
-        event_task(message_with_push_info("项目群", "正文")),
+        event_task(message_with_content(Content::Notification(
+            NotificationContent {
+                body: "正文".into(),
+                show_badge: true,
+                ..Default::default()
+            },
+        ))),
         PushDisposition::Digest,
     );
     quiet.count = 3;
@@ -687,11 +710,9 @@ fn a_missing_disposition_or_unusable_collapse_key_is_terminal() {
 
 mod payload;
 
-/// r18（X1）：普通聊天推送的标题是发送者或会话，不是通用的「新消息」。B2 里 IM 发送前钩子把标题填进
-/// `offline_push_info`、`sound` 留空；按 I4，空 `sound` 表示「按用户设置」，消息照样响铃。现在 `sound`
-/// 为空就静音：谁填了标题，谁的消息就不再响，所以没人敢填，标题只能是「新消息」。
+/// r18（X1）：普通聊天推送的标题是发送者或会话，不是通用的「新消息」。业务把标题填进
+/// `offline_push_info`、`sound` 留空；按 I4，空 `sound` 表示「按用户设置」，消息照样响铃。
 #[test]
-#[ignore = "B0 red test (X1): enable in B2"]
 fn a_chat_push_titled_by_its_sender_still_rings() {
     let mut message = message_with_content(Content::Text(TextContent {
         text: "明天见".into(),
@@ -714,4 +735,64 @@ fn a_chat_push_titled_by_its_sender_still_rings() {
         alert_of(&task).play_sound,
         "X1: a push title supplied by the business muted the alert; an empty sound must mean the user's setting"
     );
+}
+
+/// 群聊里业务只给标题（群名）：正文由 Core 按内容与绑定语言渲染，前面带发送者；名字原样在正文里，
+/// 端上可以换成本地显示名。业务自己给了正文就不再加；预览设置照样盖过业务文案。
+#[test]
+fn a_group_push_titled_by_its_conversation_names_the_sender_in_the_body() {
+    let group = |content: Content, info: OfflinePushInfo| Message {
+        sender_id: "u-2".into(),
+        sender_name: "小明".into(),
+        conversation_type: flare_im_core_protocol::common::ConversationType::Group as i32,
+        offline_push_info: Some(info),
+        ..message_with_content(content)
+    };
+    let titled = |title: &str| OfflinePushInfo {
+        title: title.into(),
+        ..Default::default()
+    };
+    let text = Content::Text(TextContent {
+        text: "明天见".into(),
+        ..Default::default()
+    });
+
+    let task = event_task(group(text.clone(), titled("项目群")));
+    assert_eq!(zh(&task), pair("项目群", "小明: 明天见"));
+    assert!(alert_of(&task).play_sound);
+    assert_eq!(alert_of(&task).origin.sender_name, "小明");
+    let image = event_task(group(
+        Content::Image(ImageContent::default()),
+        titled("项目群"),
+    ));
+    assert_eq!(zh(&image), pair("项目群", "小明: [图片]"));
+    assert_eq!(en(&image), pair("项目群", "小明: [Image]"));
+    let mut mention = task.clone();
+    mention.alert_class = AlertClass::Mention;
+    assert_eq!(zh(&mention), pair("项目群", "[有人@你] 小明: 明天见"));
+
+    // 业务给了正文：原样用，不再加发送者。
+    let supplied = event_task(group(
+        text.clone(),
+        OfflinePushInfo {
+            body: "有新消息".into(),
+            ..titled("项目群")
+        },
+    ));
+    assert_eq!(zh(&supplied), pair("项目群", "有新消息"));
+    assert_eq!(alert_of(&supplied).origin.sender_name, "");
+
+    // 预览设置盖过业务文案。
+    let sender_only = with_preview(task.clone(), NotificationPreview::SenderOnly);
+    assert_eq!(zh(&sender_only), pair("项目群", "发来一条消息"));
+    assert_eq!(alert_of(&sender_only).origin.sender_name, "");
+    let hidden = with_preview(task, NotificationPreview::Hidden);
+    assert_eq!(zh(&hidden), pair("新消息", "你收到一条新消息"));
+
+    // 单聊的标题已经是发送者，正文不再重复。
+    let direct = event_task(Message {
+        conversation_type: flare_im_core_protocol::common::ConversationType::Single as i32,
+        ..group(text, titled("小明"))
+    });
+    assert_eq!(zh(&direct), pair("小明", "明天见"));
 }

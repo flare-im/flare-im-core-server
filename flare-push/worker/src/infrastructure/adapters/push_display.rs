@@ -12,7 +12,10 @@
 //! - 发送端的 `offline_push_info` 与从消息里取的文字（文本、富文本的纯文本、系统消息的展示文案、
 //!   通知的标题正文）都先经 [`push_text`](crate::infrastructure::adapters::push_text) 清理与截断，
 //!   清理后为空当作没有；
-//! - 没有可用的正文时按内容类型用占位（`[图片]`），没有标题时用通用标题；
+//! - `offline_push_info` 只定文案，对所有内容类型同一规则：给了的字段优先，没给的按内容补。
+//!   它的 `sound` 空着表示按用户设置，不表示静音；响不响只看处置、内容自己的声明与用户设置；
+//! - 没有可用的正文时按内容类型用占位（`[图片]`），没有标题时用通用标题；多人会话里按内容渲染的
+//!   正文前带发送者（`小明: [图片]`），标题留给业务给的会话名；
 //! - 点名到接收者时正文前加点名标记，文案自己已经写了就不重复；
 //! - 预览设置：完整（缺省）照常；只显示发送者时保留标题，正文换成「发来一条消息」，点名标记保留；
 //!   隐藏时标题正文都换成通用文案。内容不可见、已清除或是 E2EE 占位时不论预览设置一律用通用文案；
@@ -30,18 +33,17 @@ use flare_im_core_protocol_grpc::access_gateway::{
 // 文案模板与引擎共用一份，见 flare-im-notify-rules 的 text 模块。
 use flare_im_core_protocol::common::event::Payload as EventPayload;
 use flare_im_core_protocol::common::message_content::Content;
-use flare_im_core_protocol::common::{ContentVisibility, ConversationType, MessageSource};
+use flare_im_core_protocol::common::{ConversationType, MessageSource};
 use flare_im_notify_rules::text::{
-    Lang, Phrase, count_prefix, digest_text, mentions_already, phrase,
+    Lang, Phrase, count_prefix, digest_text, mentions_already, phrase, sender_line,
 };
 use flare_im_server_runtime::error::{ErrorCode, FlareError};
 use prost::Message as _;
 use serde_json::{Map, Value};
 
 use crate::domain::aggregate::offline_delivery::task_disposition;
-// E2EE 占位符判定与个推实现共用：内容加密时不能把密文当正文推出去。
-use crate::infrastructure::adapters::push_getui::message_has_e2ee_placeholder;
 use crate::infrastructure::adapters::push_text::{clean_body, clean_title, fit_body, fit_title};
+use content::{content_body, message_requires_generic_push_display};
 
 /// 合并键要进 HTTP 头部（`apns-collapse-id`），APNs 的上限是 64 字节。
 const COLLAPSE_KEY_MAX_BYTES: usize = 64;
@@ -171,6 +173,8 @@ pub struct AlertCopy {
     body: BodyCopy,
     /// 正文前加点名标记。
     mention: bool,
+    /// 正文前带的发送者（多人会话里由内容渲染的正文）。
+    sender: Option<String>,
     /// 标题前带的条数；0 与 1 不带。
     count: u32,
 }
@@ -212,9 +216,11 @@ impl AlertCopy {
         matches!(self.title, TitleCopy::Generic) && matches!(self.body, BodyCopy::Generic(_))
     }
 
-    /// 正文是否原样带着这个名字。只有来自发送端的文字可能带：模板文案里没有名字。
+    /// 正文是否原样带着这个名字：来自发送端的文字，或者正文前带的发送者。
     fn body_names(&self, name: &str) -> bool {
-        !name.is_empty() && matches!(&self.body, BodyCopy::Text(text) if text.contains(name))
+        !name.is_empty()
+            && (self.sender.as_deref() == Some(name)
+                || matches!(&self.body, BodyCopy::Text(text) if text.contains(name)))
     }
 
     /// 不露出任何内容的文案：通用标题与通用正文。
@@ -223,6 +229,7 @@ impl AlertCopy {
             title: TitleCopy::Generic,
             body: BodyCopy::Generic(kind),
             mention: false,
+            sender: None,
             count,
         }
     }
@@ -243,6 +250,10 @@ impl AlertCopy {
                 messages,
                 conversations,
             } => digest_text(lang, *conversations, *messages),
+        };
+        let body = match &self.sender {
+            Some(sender) => sender_line(sender, &body),
+            None => body,
         };
         let body = if self.mention {
             format!("{} {body}", phrase(lang, Phrase::MentionMarker))
@@ -521,12 +532,14 @@ fn content_copy(envelope: &PushTask, shown: &Shown) -> AlertCopy {
             },
             title,
             mention,
+            sender: None,
             count,
         },
         Preview::Full => AlertCopy {
             title,
             body: shown.body.clone(),
             mention,
+            sender: shown.said_by.clone(),
             count,
         },
     }
@@ -542,6 +555,7 @@ fn recall_copy(envelope: &PushTask, shown: &Shown) -> AlertCopy {
         title,
         body: BodyCopy::Recalled,
         mention: false,
+        sender: None,
         count: envelope.count,
     }
 }
@@ -555,6 +569,7 @@ fn digest_copy(envelope: &PushTask) -> AlertCopy {
             conversations: envelope.digest_conversations,
         },
         mention: false,
+        sender: None,
         count: 0,
     }
 }
@@ -590,6 +605,8 @@ struct Shown {
     sender_id: String,
     /// 消息带的发送者昵称（已清理），用来认出正文里的发送者名字。
     sender_name: Option<String>,
+    /// 完整预览时正文前带的发送者：多人会话里业务没给正文、正文由内容渲染时才有。
+    said_by: Option<String>,
     chat: ChatKind,
 }
 
@@ -604,6 +621,7 @@ impl Shown {
             withheld: false,
             sender_id: String::new(),
             sender_name: None,
+            said_by: None,
             chat: match kind {
                 CopyKind::Message => ChatKind::Group,
                 CopyKind::Notice => ChatKind::Notice,
@@ -699,90 +717,43 @@ fn message_shown(message: &flare_im_core_protocol::common::Message, envelope: &P
     } else {
         (String::new(), None)
     };
-    // 发送端给了推送文案就用它（IM Server 可以在发送前钩子里盖写）；正文空着时退回消息自己的内容。
-    let (title, body, play_sound, show_badge) = if let Some(info) = &message.offline_push_info {
-        (
-            clean_title(&info.title),
-            clean_body(&info.body).map(BodyCopy::Text),
-            !info.sound.trim().is_empty(),
-            info.badge,
-        )
-    } else if let Some(Content::Notification(notice)) = content {
-        (
+    // I4：业务经 offline_push_info 给的文案优先，没给的字段按内容补。它不决定响不响：`sound` 空着
+    // 表示按用户设置，各通道一律用系统默认音；响铃只看内容自己的声明（通知类内容的 play_sound），
+    // 其余内容类型（含系统消息）同一规则。
+    let info = message.offline_push_info.as_ref();
+    let (content_title, play_sound, content_badge) = match content {
+        Some(Content::Notification(notice)) => (
             clean_title(&notice.title),
-            None,
             notice.play_sound,
             notice.show_badge,
-        )
-    } else {
-        (None, None, true, false)
+        ),
+        _ => (None, true, false),
     };
+    let supplied_body = info.and_then(|info| clean_body(&info.body));
+    let rendered = supplied_body.is_none();
+    let body = supplied_body.map_or_else(|| content_body(content), BodyCopy::Text);
+    let said_by = sender_name.clone().filter(|_| {
+        rendered
+            && chat == ChatKind::Group
+            && matches!(body, BodyCopy::Text(_) | BodyCopy::Placeholder(_))
+    });
     Shown {
         kind,
-        title,
-        body: body.unwrap_or_else(|| content_body(content)),
+        title: info
+            .and_then(|info| clean_title(&info.title))
+            .or(content_title),
+        body,
         play_sound,
-        show_badge,
+        show_badge: content_badge || info.is_some_and(|info| info.badge),
         withheld: message_requires_generic_push_display(message),
         sender_id,
         sender_name,
+        said_by,
         chat,
     }
 }
 
-/// 消息内容本身能给出的正文：带文字的类型取文字，其余按类型用占位。
-fn content_body(content: Option<&Content>) -> BodyCopy {
-    let text_or = |raw: &str, placeholder| {
-        clean_body(raw).map_or(BodyCopy::Placeholder(placeholder), BodyCopy::Text)
-    };
-    match content {
-        None => BodyCopy::Generic(CopyKind::Message),
-        Some(Content::Text(text)) => text_or(&text.text, Phrase::Message),
-        Some(Content::RichText(rich)) => text_or(&rich.plain_text, Phrase::RichText),
-        // 系统消息的展示文案由服务端渲染。
-        Some(Content::System(system)) => text_or(&system.body, Phrase::Message),
-        Some(Content::Notification(notice)) => {
-            clean_body(&notice.body).map_or(BodyCopy::Generic(CopyKind::Notice), BodyCopy::Text)
-        }
-        Some(Content::Image(_) | Content::ImageGroup(_)) => BodyCopy::Placeholder(Phrase::Image),
-        Some(Content::Video(_)) => BodyCopy::Placeholder(Phrase::Video),
-        Some(Content::Audio(_)) => BodyCopy::Placeholder(Phrase::Voice),
-        Some(Content::File(_)) => BodyCopy::Placeholder(Phrase::File),
-        Some(Content::Location(_)) => BodyCopy::Placeholder(Phrase::Location),
-        Some(Content::Card(_)) => BodyCopy::Placeholder(Phrase::Contact),
-        Some(Content::LinkCard(_)) => BodyCopy::Placeholder(Phrase::Link),
-        Some(Content::Sticker(_)) => BodyCopy::Placeholder(Phrase::Sticker),
-        Some(Content::Emoji(_)) => BodyCopy::Placeholder(Phrase::Emoji),
-        // 引用回复说的是回复本身；协议禁止引用里再套引用，这里也只看一层。
-        Some(Content::Quote(quote)) => {
-            match quote
-                .current_content
-                .as_ref()
-                .and_then(|c| c.content.as_ref())
-            {
-                None | Some(Content::Quote(_)) => BodyCopy::Placeholder(Phrase::Message),
-                current => content_body(current),
-            }
-        }
-        Some(_) => BodyCopy::Placeholder(Phrase::Message),
-    }
-}
-
-fn message_requires_generic_push_display(
-    message: &flare_im_core_protocol::common::Message,
-) -> bool {
-    let content_hidden = message
-        .retention_state
-        .as_ref()
-        .and_then(|state| ContentVisibility::try_from(state.content_visibility).ok())
-        .is_some_and(|visibility| {
-            matches!(
-                visibility,
-                ContentVisibility::Hidden | ContentVisibility::Redacted | ContentVisibility::Purged
-            )
-        });
-    content_hidden || message_has_e2ee_placeholder(message)
-}
+mod content;
 
 #[cfg(test)]
 mod tests;

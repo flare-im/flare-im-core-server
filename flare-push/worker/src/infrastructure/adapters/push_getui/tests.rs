@@ -754,6 +754,59 @@ fn chat_pushes_use_the_private_message_channels_and_templates_of_their_kind() {
     );
 }
 
+/// X3: with sound turned off the vendor notification is filed as silent where the maker takes
+/// it per push (Huawei and Honor importance LOW, OPPO notify_level 1); with sound on the
+/// configured values go out unchanged. vivo's category stays as configured either way.
+#[test]
+fn a_sound_off_push_files_the_vendor_notification_as_silent() {
+    let vendor = GetuiAndroidVendor {
+        huawei_category: Some("IM".into()),
+        honor_importance: Some("NORMAL".into()),
+        oppo_private_template_id: Some("op-im".into()),
+        oppo_notify_level: Some(16),
+        vivo_category: Some("IM".into()),
+        ..Default::default()
+    };
+    let options = |sound: bool| {
+        let mut envelope = task(
+            crate::infrastructure::adapters::push_test_support::push_info_payload("小明", "明天见"),
+        );
+        envelope.device_id = "android-1".to_string();
+        envelope.conversation_id = "1-conv".to_string();
+        envelope.sound = Some(sound);
+        let plan = push_plan(&envelope).expect("plan");
+        let request =
+            build_getui_push_request(&envelope, &plan, &android_token(), &vendor, 7_200_000)
+                .expect("request");
+        assert_eq!(request.play_sound, sound);
+        build_getui_single_cid_body(&request)["push_channel"]["android"]["ups"]["options"].clone()
+    };
+
+    let loud = options(true);
+    assert_eq!(loud["HW"], json!({ "/message/android/category": "IM" }));
+    assert_eq!(
+        loud["HO"],
+        json!({ "/android/notification/importance": "NORMAL" })
+    );
+    assert_eq!(loud["OP"]["/notify_level"], 16);
+
+    let silent = options(false);
+    assert_eq!(
+        silent["HW"],
+        json!({
+            "/message/android/category": "IM",
+            "/message/android/notification/importance": "LOW",
+        })
+    );
+    assert_eq!(
+        silent["HO"],
+        json!({ "/android/notification/importance": "LOW" })
+    );
+    assert_eq!(silent["OP"]["/notify_level"], 1);
+    assert_eq!(silent["OP"]["/category"], "IM");
+    assert_eq!(silent["VV"], loud["VV"]);
+}
+
 /// Xiaomi refuses emoji and other `\p{So}` symbols in template variables: they are dropped
 /// whole (with the joiners, selectors and modifiers of their sequences), whitespace is
 /// collapsed, and a value left empty takes the fallback. Other text is kept.
@@ -1392,7 +1445,15 @@ async fn getui_sandbox_push() {
     };
     let request = GetuiPushRequest {
         cid,
-        vendor_options: vendor_options(&vendor, ChatKind::Direct, &text, &text, &text, &request_id),
+        vendor_options: vendor_options(
+            &vendor,
+            ChatKind::Direct,
+            true,
+            &text,
+            &text,
+            &text,
+            &request_id,
+        ),
         request_id,
         title: text.title.clone(),
         body: text.body.clone(),

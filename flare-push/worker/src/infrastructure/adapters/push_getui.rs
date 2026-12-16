@@ -21,7 +21,8 @@
 //! and vivo by category, Honor by importance, Xiaomi and OPPO as private messages through a
 //! channel and a template registered with the maker. Notices (`kind` `notice`: system and
 //! business notifications) are not chat and do not use the Xiaomi and OPPO private-message
-//! channels and templates.
+//! channels and templates. A push that must not ring (the recipient turned sound off) is filed
+//! as silent with the makers that take it per push (see [`vendor_options`]).
 //!
 //! An HTTP 429, a call-frequency business code or the daily push quota is reported as
 //! throttling of the application (the caller switches to the device's next binding or holds
@@ -107,8 +108,12 @@ const SHARED_BODY_MAX: usize = smallest(&[
 /// separate approval ("强提醒").
 const OPPO_NOTIFY_LEVELS: [u32; 3] = [1, 2, 16];
 const OPPO_DEFAULT_NOTIFY_LEVEL: u32 = 2;
+/// The level of a push that must not ring.
+const OPPO_SILENT_NOTIFY_LEVEL: u32 = 1;
 /// OPPO's message category for instant messages under the new message classification.
 const OPPO_IM_CATEGORY: &str = "IM";
+/// Huawei and Honor `importance` of a notification that shows without ringing.
+const SILENT_IMPORTANCE: &str = "LOW";
 
 /// Characters Xiaomi refuses in a template variable value (Getui "多厂商参数", XM
 /// `/extra.template_param`: no emoji or other special symbols, i.e. Unicode Other Symbol
@@ -753,6 +758,7 @@ pub fn build_getui_push_request(
         vendor_options(
             android_vendor,
             alert.origin.kind,
+            alert.play_sound,
             &text,
             &xiaomi_text,
             &concealed,
@@ -930,9 +936,16 @@ fn android_vendor_channel(request: &GetuiPushRequest) -> Value {
 /// any `XM` options is not stated and was not verified. The credentials have no notice
 /// channel (a Xiaomi public-message channel) to send instead. Huawei,
 /// Honor and vivo options are sent for every push as configured.
+///
+/// A push that must not ring (`play_sound` false: the recipient turned sound off) is filed as
+/// silent with the makers that take it per push: Huawei and Honor `importance` `LOW`, OPPO's
+/// new classification `notify_level` 1 (notification bar only). The Xiaomi private-message
+/// channel and vivo's category have no per-push silent switch; there the maker's channel
+/// decides.
 fn vendor_options(
     vendor: &GetuiAndroidVendor,
     kind: ChatKind,
+    play_sound: bool,
     text: &AlertText,
     xiaomi_text: &AlertText,
     xiaomi_fallback: &AlertText,
@@ -946,8 +959,21 @@ fn vendor_options(
             "/message/android/category",
             json!(category),
         );
+        if !play_sound {
+            set_option(
+                &mut options,
+                "HW",
+                "/message/android/notification/importance",
+                json!(SILENT_IMPORTANCE),
+            );
+        }
     }
     if let Some(importance) = &vendor.honor_importance {
+        let importance = if play_sound {
+            importance.as_str()
+        } else {
+            SILENT_IMPORTANCE
+        };
         set_option(
             &mut options,
             "HO",
@@ -994,9 +1020,13 @@ fn vendor_options(
             set_option(&mut options, "OP", "/channel_id", json!(channel));
         }
         if let Some(template) = &vendor.oppo_private_template_id {
-            let level = vendor
-                .oppo_notify_level
-                .unwrap_or(OPPO_DEFAULT_NOTIFY_LEVEL);
+            let level = if play_sound {
+                vendor
+                    .oppo_notify_level
+                    .unwrap_or(OPPO_DEFAULT_NOTIFY_LEVEL)
+            } else {
+                OPPO_SILENT_NOTIFY_LEVEL
+            };
             set_option(&mut options, "OP", "/category", json!(OPPO_IM_CATEGORY));
             set_option(&mut options, "OP", "/notify_level", json!(level));
             set_option(

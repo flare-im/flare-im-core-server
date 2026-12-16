@@ -66,23 +66,21 @@ fn client_payload_carries_the_shared_keys_in_either_shape() {
 #[test]
 fn alert_payload_carries_effects_and_text() {
     // 要展示的通知：端上渲染的通道带文案，响铃与否写成 1 / 0。
-    let loud = event_task(message_with_push_info("项目群", "小明: 今天几点开会"));
-    let plan = push_plan(&loud).unwrap();
+    let mut muted = event_task(message_with_push_info("项目群", "小明: 今天几点开会"));
+    muted.sound = Some(false);
+    let plan = push_plan(&muted).unwrap();
     let rendered = client_payload(
-        &loud,
+        &muted,
         &plan,
         ValueShape::Strings,
         ClientText::Included(Lang::Zh),
     );
     assert_eq!(rendered["title"], "项目群");
     assert_eq!(rendered["body"], "小明: 今天几点开会");
-    assert_eq!(rendered["sound"], "0", "消息自己没要求响铃");
+    assert_eq!(rendered["sound"], "0", "接收者关了声音");
     assert!(!rendered.contains_key("badge"));
-    let mut sounding = message_with_push_info("项目群", "小明: 今天几点开会");
-    if let Some(info) = sounding.offline_push_info.as_mut() {
-        info.sound = "default".into();
-    }
-    let loud = event_task(sounding);
+    // 推送文案的 `sound` 空着表示按用户设置（I4）。
+    let loud = event_task(message_with_push_info("项目群", "小明: 今天几点开会"));
     let plan = push_plan(&loud).unwrap();
     let rendered = client_payload(
         &loud,
