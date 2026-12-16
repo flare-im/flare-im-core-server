@@ -198,7 +198,7 @@ async fn private_user_image_requires_the_signed_resolver_app_and_owner() {
         client
             .get_file_url(raw(
                 GetFileUrlRequest {
-                    file_id: file_id,
+                    file_id,
                     ..Default::default()
                 },
                 Some(&stranger),

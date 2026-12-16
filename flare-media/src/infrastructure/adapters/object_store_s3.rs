@@ -457,6 +457,39 @@ fn extract_extension(file_name: &str) -> Option<String> {
     Some(trimmed[dot_index..].to_ascii_lowercase())
 }
 
+impl S3ObjectStore {
+    /// Signs a download as of `now`; the signing start is `now`'s bucket ([`signing_start`]).
+    async fn presign_get_at(
+        &self,
+        object_path: &str,
+        expires_in: i64,
+        headers: &flare_im_core_contracts::media_response::MediaResponseHeaders,
+        now: chrono::DateTime<Utc>,
+    ) -> Result<String> {
+        let ttl = expires_in.clamp(1, 7 * 24 * 3600);
+        let presigned = self
+            .presign_client
+            .get_object()
+            .bucket(&self.bucket)
+            .key(object_path)
+            .set_response_content_disposition(headers.content_disposition.clone())
+            .set_response_content_type(headers.content_type.clone())
+            .set_response_cache_control(headers.cache_control.clone())
+            .presigned(
+                aws_sdk_s3::presigning::PresigningConfig::builder()
+                    .start_time(signing_start(now, ttl).into())
+                    .expires_in(Duration::from_secs(ttl.unsigned_abs()))
+                    .build()
+                    .map_err(|e| {
+                        map_infra_error(e, ErrorCode::ConfigurationError, "invalid presign config")
+                    })?,
+            )
+            .await
+            .map_err(|e| map_infra_error(e, ErrorCode::NetworkError, "failed to presign s3 URL"))?;
+        Ok(presigned.uri().to_string())
+    }
+}
+
 #[async_trait::async_trait]
 impl MediaObjectRepository for S3ObjectStore {
     async fn put_validated_object(
@@ -601,27 +634,8 @@ impl MediaObjectRepository for S3ObjectStore {
         expires_in: i64,
         headers: &flare_im_core_contracts::media_response::MediaResponseHeaders,
     ) -> Result<String> {
-        let ttl = expires_in.clamp(1, 7 * 24 * 3600);
-        let presigned = self
-            .presign_client
-            .get_object()
-            .bucket(&self.bucket)
-            .key(object_path)
-            .set_response_content_disposition(headers.content_disposition.clone())
-            .set_response_content_type(headers.content_type.clone())
-            .set_response_cache_control(headers.cache_control.clone())
-            .presigned(
-                aws_sdk_s3::presigning::PresigningConfig::builder()
-                    .start_time(signing_start(Utc::now(), ttl).into())
-                    .expires_in(Duration::from_secs(ttl.unsigned_abs()))
-                    .build()
-                    .map_err(|e| {
-                        map_infra_error(e, ErrorCode::ConfigurationError, "invalid presign config")
-                    })?,
-            )
+        self.presign_get_at(object_path, expires_in, headers, Utc::now())
             .await
-            .map_err(|e| map_infra_error(e, ErrorCode::NetworkError, "failed to presign s3 URL"))?;
-        Ok(presigned.uri().to_string())
     }
 
     async fn presign_put_object(
@@ -1356,16 +1370,20 @@ mod app_key_tests {
         );
     }
 
-    /// Loop L4 of the image-loading plan at the adapter: signing the same object again a moment
-    /// later yields the same URL, so URL-keyed caches (browser, Coil, Flutter) still hit. SigV4
-    /// dates have one-second resolution, hence the pause.
+    /// Loop L4 of the image-loading plan at the adapter: signing the same object again later in
+    /// the same 30-minute bucket yields the same URL, so URL-keyed caches (browser, Coil, Flutter)
+    /// still hit; the next bucket signs a new one. Instants are fixed, so no bucket edge can fall
+    /// between the two signatures.
     #[tokio::test]
     async fn signing_the_same_object_again_soon_yields_the_same_url() {
         let store = store();
-        let first = store.presign_object("app-a/photo.png", 3600).await.unwrap();
-        tokio::time::sleep(Duration::from_millis(1_100)).await;
-        let second = store.presign_object("app-a/photo.png", 3600).await.unwrap();
-        assert_eq!(first, second);
+        let headers = flare_im_core_contracts::media_response::MediaResponseHeaders::default();
+        let at = |secs| chrono::DateTime::from_timestamp(secs, 0).unwrap();
+        let bucket = 1_800 * 1_000_000;
+        let sign = |secs| store.presign_get_at("app-a/photo.png", 3600, &headers, at(secs));
+        let first = sign(bucket + 1).await.unwrap();
+        assert_eq!(first, sign(bucket + 1_799).await.unwrap());
+        assert_ne!(first, sign(bucket + 1_800).await.unwrap());
     }
 }
 
