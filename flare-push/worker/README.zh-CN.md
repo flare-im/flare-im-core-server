@@ -81,6 +81,7 @@ device token 只在沙箱有效，发到生产会一律返回 `BadDeviceToken`�
   "android_vendor": {
     "huawei_category": "IM",
     "honor_importance": "NORMAL",
+    "badge_class": "com.example.chat.MainActivity",
     "xiaomi_channel_id": "100001",
     "xiaomi_template_id": "xm-direct",
     "xiaomi_group_channel_id": "100002",
@@ -95,7 +96,7 @@ device token 只在沙箱有效，发到生产会一律返回 `BadDeviceToken`�
 `FLARE_CORE_PUSH_WORKER_GETUI_DEFAULT_TTL_MS`（缺省 7200000，不超过个推的 3 天）与 `FLARE_CORE_PUSH_WORKER_GETUI_REQUEST_TIMEOUT_MS`
 （缺省 5000）调个推调用。
 
-`android_vendor` 可省略；每一项都是厂商为本应用批准的取值，未填的不发，单项最多 64 个可见 ASCII 字符。
+`android_vendor` 可省略；每一项都是厂商为本应用批准的取值，未填的不发，除 `badge_class` 外单项最多 64 个可见 ASCII 字符。
 华为（`huawei_category`）、荣耀（`honor_importance`）、vivo（`vivo_category`）每条推送都带。小米与 OPPO 把聊天当私信，
 经在厂商登记的私信通道与模板下发，只用于单聊与群聊（`kind` 为 `direct` 或 `group`）；通知类推送不带小米与 OPPO 参数：
 
@@ -106,6 +107,10 @@ device token 只在沙箱有效，发到生产会一律返回 `BadDeviceToken`�
 - 模板有两个变量 `title` 与 `content`，用渲染好的标题与正文填，小米截到 50 与 128 个字符，OPPO 截到 50 与 200 个字符；
   小米的取值去掉 emoji 与其他 `\p{So}` 符号。各厂商共用的通知（`ups.notification`）截到 40 与 100 个字符，即个推列出的
   最小上限。按 UTF-16 码元计数，截在字素簇之间，截断时末尾是「…」，算在上限里。
+- 华为、荣耀桌面角标：`badge_class` 是应用入口 Activity 的 Java 完整类名（最多 255 字节）。填了，任务带角标绝对值（至少 1）的
+  厂商通知（`loud`、`digest`）把角标设成这个数，最多 99：华为 `/message/android/notification/badge/class` 与 `set_num`
+  （EMUI 10 起），荣耀 `/android/notification/badge/badgeClass` 与 `setNum`（Magic UI 4.0 起）。类名从不单独发，单独发会加一；
+  推送清不了角标，由应用运行时清。Push Server 为此替个推的安卓设备记角标数。
 - 通知既不露发送者也不露内容时（预览设为隐藏、内容不可见），小米拿到会话类别与条数，而不是小米列为违规的通用文案：
   「私聊消息」/「群聊消息」与「N 条新消息，打开应用查看」（英文 `Direct message` / `Group message`、
   `N new messages, open the app to read them`）。

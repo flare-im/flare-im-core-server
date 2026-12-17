@@ -94,8 +94,8 @@ struct BindingProfile {
 }
 
 /// 一张绑定表按设备归并出提示用的登记信息。同一台设备的几条绑定（例如 APNs 加个推的 iOS 通道）
-/// 合成一项：有一条是 APNs 或登记为 iOS 就算 iOS 设备，时区取第一条非空的。读不懂的记录照样是
-/// 一台设备，只是时区未知、不按 iOS 处理。
+/// 合成一项：有一条是 APNs 或登记为 iOS 就算 iOS 设备，其他经个推登记的由服务端记角标数，时区取
+/// 第一条非空的。读不懂的记录照样是一台设备，只是时区未知、不按 iOS 处理。
 fn device_profiles_from_rows(
     rows: &HashMap<String, String>,
     now_ms: i64,
@@ -114,8 +114,11 @@ fn device_profiles_from_rows(
         let entry = profiles
             .entry(device_id)
             .or_insert_with(|| DeviceProfile::unknown(device_id));
-        if provider == Some("apns") || profile.platform.trim().eq_ignore_ascii_case("ios") {
+        let ios = provider == Some("apns") || profile.platform.trim().eq_ignore_ascii_case("ios");
+        if ios {
             entry.ios = true;
+        } else if provider == Some("getui") {
+            entry.vendor_badge = true;
         }
         if entry.time_zone.is_empty() && !profile.time_zone.trim().is_empty() {
             entry.time_zone = profile.time_zone.trim().to_string();
@@ -472,7 +475,8 @@ mod tests {
         assert!(!binding_expired(&record(NOW - 60 * DAY, 0), NOW, DAYS));
     }
 
-    /// 提示用的登记信息按设备归并：APNs 或登记为 iOS 的是 iOS 设备，时区取第一条非空的。
+    /// 提示用的登记信息按设备归并：APNs 或登记为 iOS 的是 iOS 设备，个推登记的其他设备由服务端
+    /// 记角标数，时区取第一条非空的。
     #[test]
     fn device_profiles_merge_the_bindings_of_one_device() {
         let with = |platform: &str, time_zone: &str| {
@@ -491,23 +495,32 @@ mod tests {
                 ("getui:iphone", with("ios", "Asia/Shanghai")),
                 ("fcm:pixel", with("android", "Europe/Berlin")),
                 ("getui:pad", with("iOS", "")),
+                ("getui:honor", with("android", "")),
                 ("fcm:stale", record(NOW - 61 * DAY, 0)),
                 ("fcm:opaque", "not json".into()),
             ]),
             NOW,
             DAYS,
         );
-        let summary: Vec<(&str, &str, bool)> = profiles
+        let summary: Vec<(&str, &str, bool, bool)> = profiles
             .iter()
-            .map(|p| (p.device_id.as_str(), p.time_zone.as_str(), p.ios))
+            .map(|p| {
+                (
+                    p.device_id.as_str(),
+                    p.time_zone.as_str(),
+                    p.ios,
+                    p.vendor_badge,
+                )
+            })
             .collect();
         assert_eq!(
             summary,
             vec![
-                ("iphone", "Asia/Shanghai", true),
-                ("opaque", "", false),
-                ("pad", "", true),
-                ("pixel", "Europe/Berlin", false),
+                ("honor", "", false, true),
+                ("iphone", "Asia/Shanghai", true, false),
+                ("opaque", "", false, false),
+                ("pad", "", true, false),
+                ("pixel", "Europe/Berlin", false, false),
             ]
         );
     }

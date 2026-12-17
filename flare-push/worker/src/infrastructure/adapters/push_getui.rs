@@ -77,6 +77,8 @@ const GETUI_DAILY_QUOTA_RETRY: Duration = Duration::from_secs(300);
 /// https://docs.getui.com/getui/server/rest_v2/common_args/).
 const GETUI_MAX_TTL_MS: u64 = 259_200_000;
 const E2EE_PLACEHOLDER_REASON: &str = "e2e_ciphertext";
+/// The largest badge number Huawei (`set_num`) and Honor (`setNum`) take.
+const VENDOR_BADGE_MAX: u32 = 99;
 
 /// Per-maker text limits of the vendor notification, in characters (Chinese and Latin
 /// characters count one each), from the `push_channel.android.ups.notification` table of
@@ -273,6 +275,11 @@ pub struct GetuiAndroidVendor {
     /// vivo message category, e.g. `IM`.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub vivo_category: Option<String>,
+    /// The app's entry Activity as a full Java class name, e.g. `com.example.app.MainActivity`:
+    /// Huawei and Honor show a badge number only on the activity named. With it, a vendor
+    /// notification that carries the absolute badge sets that number (see [`vendor_options`]).
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub badge_class: Option<String>,
 }
 
 impl GetuiAndroidVendor {
@@ -301,6 +308,13 @@ impl GetuiAndroidVendor {
         if !identifiers_valid {
             return rejected("getui android vendor options rejected");
         }
+        if self
+            .badge_class
+            .as_deref()
+            .is_some_and(|class| !java_class_name(class))
+        {
+            return rejected("getui android_vendor: badge_class must be a full Java class name");
+        }
         if self.xiaomi_channel_id.is_some() != self.xiaomi_template_id.is_some() {
             return rejected(
                 "getui android_vendor: xiaomi_channel_id and xiaomi_template_id go together",
@@ -325,6 +339,20 @@ impl GetuiAndroidVendor {
         }
         Ok(())
     }
+}
+
+/// A full Java class name of at most 255 bytes: two or more dot-separated identifiers, each
+/// starting with a letter, `_` or `$` and going on with letters, digits, `_` or `$`.
+fn java_class_name(value: &str) -> bool {
+    value.len() <= 255
+        && value.split('.').count() >= 2
+        && value.split('.').all(|part| {
+            let mut bytes = part.bytes();
+            bytes
+                .next()
+                .is_some_and(|b| b.is_ascii_alphabetic() || b == b'_' || b == b'$')
+                && bytes.all(|b| b.is_ascii_alphanumeric() || b == b'_' || b == b'$')
+        })
 }
 
 #[derive(Debug, Clone)]
@@ -755,7 +783,7 @@ pub fn build_getui_push_request(
         } else {
             text.clone()
         };
-        vendor_options(
+        let mut options = vendor_options(
             android_vendor,
             alert.origin.kind,
             alert.play_sound,
@@ -763,7 +791,13 @@ pub fn build_getui_push_request(
             &xiaomi_text,
             &concealed,
             &request_id,
-        )
+        );
+        set_badge_options(
+            &mut options,
+            android_vendor.badge_class.as_deref(),
+            envelope.badge,
+        );
+        options
     } else {
         Map::new()
     };
@@ -1056,6 +1090,31 @@ fn vendor_options(
         set_option(&mut options, "VV", "/category", json!(category));
     }
     options
+}
+
+/// The Huawei and Honor launcher badge, set to `badge` capped at 99. Both makers add one when a
+/// push names the class without a number, so the class goes only with one. A push cannot clear
+/// the badge (the numbers run 1 to 99): the app does when it runs.
+fn set_badge_options(options: &mut Map<String, Value>, class: Option<&str>, badge: Option<u32>) {
+    let (Some(class), Some(count)) = (class, badge.filter(|count| *count > 0)) else {
+        return;
+    };
+    let count = count.min(VENDOR_BADGE_MAX);
+    for (maker, class_path, count_path) in [
+        (
+            "HW",
+            "/message/android/notification/badge/class",
+            "/message/android/notification/badge/set_num",
+        ),
+        (
+            "HO",
+            "/android/notification/badge/badgeClass",
+            "/android/notification/badge/setNum",
+        ),
+    ] {
+        set_option(options, maker, class_path, json!(class));
+        set_option(options, maker, count_path, json!(count));
+    }
 }
 
 /// A Xiaomi template variable value: `text` without the graphemes Xiaomi refuses

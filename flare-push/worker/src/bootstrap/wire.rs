@@ -712,8 +712,8 @@ mod mobile_credentials {
     const MAX_BYTES: u64 = 4 * 1024 * 1024;
     /// 现行的凭据文件格式。v2 起 APNs 凭据列出允许的包名（`topics`），topic 与沙盒按绑定定；
     /// 个推可带 Android 厂商通道参数（`android_vendor`：华为分类、荣耀重要级、小米单聊与群聊的
-    /// 私信通道和模板、OPPO 旧私信通道与新分类的私信模板和提醒级别、vivo 分类），取值与搭配规则见
-    /// `GetuiAndroidVendor::validate`。
+    /// 私信通道和模板、OPPO 旧私信通道与新分类的私信模板和提醒级别、vivo 分类、华为与荣耀角标
+    /// 用的入口 Activity），取值与搭配规则见 `GetuiAndroidVendor::validate`。
     const SCHEMA: &str = "flare.mobile-push-applications/v2";
     /// 不再接受的旧格式：它的 APNs 凭据只有一个 topic 和一个全局的沙盒开关。
     const SCHEMA_V1: &str = "flare.mobile-push-applications/v1";

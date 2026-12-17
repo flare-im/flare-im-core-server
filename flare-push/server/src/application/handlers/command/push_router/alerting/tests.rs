@@ -25,11 +25,13 @@ use async_trait::async_trait;
 
 const APP: &str = "app-a";
 
-/// alice 只有一台 iPhone（`alice-phone`）有推送绑定。
-struct IosBindings;
+/// alice 只有一台手机（`alice-phone`）有推送绑定：iPhone，或者经个推登记的安卓机。
+struct PhoneBindings {
+    ios: bool,
+}
 
 #[async_trait]
-impl DeviceBindingRepository for IosBindings {
+impl DeviceBindingRepository for PhoneBindings {
     async fn bound_devices(
         &self,
         _ctx: &flare_im_server_runtime::context::Ctx,
@@ -71,7 +73,8 @@ impl DeviceBindingRepository for IosBindings {
                     vec![DeviceProfile {
                         device_id: "alice-phone".into(),
                         time_zone: "Asia/Shanghai".into(),
-                        ios: true,
+                        ios: self.ios,
+                        vendor_badge: !self.ios,
                     }],
                 )
             })
@@ -178,6 +181,10 @@ struct Rig {
 }
 
 fn rig(desktop: bool, prefs: UserPrefs, app: AppNotifyPolicy) -> Rig {
+    rig_on(PhoneBindings { ios: true }, desktop, prefs, app)
+}
+
+fn rig_on(phone: PhoneBindings, desktop: bool, prefs: UserPrefs, app: AppNotifyPolicy) -> Rig {
     let publisher = Arc::new(MockPushTaskPublisher::default());
     let gate = Arc::new(NotifyGate::new(
         Arc::new(MemoryGateStore::primary()),
@@ -190,7 +197,7 @@ fn rig(desktop: bool, prefs: UserPrefs, app: AppNotifyPolicy) -> Rig {
             user_ids: Vec::new(),
             calls: Arc::new(AtomicUsize::new(0)),
         }),
-        Arc::new(IosBindings),
+        Arc::new(phone),
         publisher.clone(),
         Arc::new(GatewayPushPayloadCodec),
     )
@@ -497,6 +504,40 @@ async fn a_read_elsewhere_clears_the_notification_and_the_badge() {
     // 别人读了不关 alice 的通知。
     rig.event(read_receipt("bob", 1)).await;
     assert_eq!(rig.tasks().len(), 2);
+}
+
+/// 经个推登记的安卓机：提醒带角标绝对值（个推据此设华为、荣耀的桌面角标），已读时角标表照样减；
+/// 安卓没有只改角标的推送，清除不带数。
+#[tokio::test]
+async fn a_getui_android_phone_gets_the_badge_on_alerts_only() {
+    let rig = rig_on(
+        PhoneBindings { ios: false },
+        false,
+        UserPrefs::default(),
+        AppNotifyPolicy::default(),
+    );
+    rig.send("m-1", 1).await;
+    assert_eq!(rig.tasks()[0].badge, Some(1));
+
+    rig.event(read_receipt("alice", 1)).await;
+    let tasks = rig.tasks();
+    let clear = tasks
+        .iter()
+        .find(|task| disposition(task) == PushDisposition::Clear)
+        .expect("clear correction");
+    assert_eq!(clear.badge, None);
+    assert!(
+        tasks
+            .iter()
+            .all(|task| disposition(task) != PushDisposition::BadgeOnly)
+    );
+
+    // 读掉的那条不再算：下一条的数从 1 开始。
+    rig.send("m-2", 2).await;
+    let tasks = rig.tasks();
+    let next = tasks.last().expect("next alert");
+    assert_ne!(disposition(next), PushDisposition::Clear);
+    assert_eq!(next.badge, Some(1));
 }
 
 /// 撤回的正是设备上展示的那条：用撤回文案替换，条数减一；不是展示的那条不修正。

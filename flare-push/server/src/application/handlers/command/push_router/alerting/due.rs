@@ -48,7 +48,10 @@ impl PushRouterHandler {
         let device = &entry.key.device;
         let profile = self.gate_device_profile(ctx, device).await;
         let signals = self.gate_device_signals(ctx, gate, device).await;
-        let Some(verdict) = gate.tail_due(now_ms, entry, signals, profile.ios).await else {
+        let Some(verdict) = gate
+            .tail_due(now_ms, entry, signals, profile.tracks_badge())
+            .await
+        else {
             gate.record_due(DueKind::Tail, "nothing");
             return Ok(());
         };
@@ -120,7 +123,7 @@ impl PushRouterHandler {
                 disposition: PushDisposition::Quiet,
                 count,
                 preview,
-                badge: verdict.badge.filter(|_| profile.ios),
+                badge: verdict.badge.filter(|_| profile.tracks_badge()),
             },
             OfflineLane::Group,
             &tail_key,
@@ -171,7 +174,7 @@ impl PushRouterHandler {
                     times: alert.count,
                     message: alert.latest.clone(),
                     signals,
-                    badge: profile.ios.then_some(BadgeChange::Get),
+                    badge: profile.tracks_badge().then_some(BadgeChange::Get),
                 },
             )
             .await;
@@ -225,7 +228,7 @@ impl PushRouterHandler {
             now_ms,
             admission,
             preview,
-            profile.ios,
+            profile.tracks_badge(),
             OfflineLane::of_delayed(alert.kind, alert.tier),
             &delayed_key,
         ) {

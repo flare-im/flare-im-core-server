@@ -292,11 +292,11 @@ fn admitted_tasks(
     now_ms: i64,
     admission: Admission,
     preview: NotificationPreview,
-    ios: bool,
+    with_badge: bool,
     lane: OfflineLane,
     trace_key: &str,
 ) -> Vec<PendingPushTask> {
-    let badge = admission.badge.filter(|_| ios);
+    let badge = admission.badge.filter(|_| with_badge);
     let mut tasks = Vec::new();
     let disposition = match admission.slot {
         SlotAction::Loud { .. } => Some(PushDisposition::Loud),
@@ -615,9 +615,9 @@ impl PushRouterHandler {
             alert_scope(template.conversation_id, &message.message_id),
         );
         let times = recipient.times.max(1);
-        // 角标表只为 iOS 设备维护：只有它的推送带角标绝对值。一批进来的按条数加。
-        let badge_change =
-            (profile.ios && recipient.counts_toward_badge()).then_some(BadgeChange::Add(times));
+        // 角标表只为推送带角标绝对值的设备维护。一批进来的按条数加。
+        let badge_change = (profile.tracks_badge() && recipient.counts_toward_badge())
+            .then_some(BadgeChange::Add(times));
 
         let tier = match decision {
             Decision::Drop => return Vec::new(),
@@ -674,7 +674,7 @@ impl PushRouterHandler {
             device_id,
             &request,
             preview,
-            profile.ios,
+            profile.tracks_badge(),
             recipient.lane,
             &trace_key,
             now_ms,
@@ -691,7 +691,7 @@ impl PushRouterHandler {
         device_id: &str,
         request: &AdmitRequest,
         preview: NotificationPreview,
-        ios: bool,
+        with_badge: bool,
         lane: OfflineLane,
         trace_key: &str,
         now_ms: i64,
@@ -706,7 +706,7 @@ impl PushRouterHandler {
             &admission,
         );
         admitted_tasks(
-            spec, device_id, now_ms, admission, preview, ios, lane, trace_key,
+            spec, device_id, now_ms, admission, preview, with_badge, lane, trace_key,
         )
     }
 
@@ -749,7 +749,7 @@ impl PushRouterHandler {
         (decision, trace_key)
     }
 
-    /// 只更新角标：角标表只为 iOS 设备维护。
+    /// 只更新角标：记进角标表；只改角标的推送只有 iOS 有。
     #[allow(clippy::too_many_arguments)]
     async fn badge_only_task(
         &self,
@@ -764,7 +764,7 @@ impl PushRouterHandler {
         trace_key: &str,
         now_ms: i64,
     ) -> Vec<PendingPushTask> {
-        if !profile.ios {
+        if !profile.tracks_badge() {
             return Vec::new();
         }
         let write = BadgeWrite {
@@ -774,6 +774,9 @@ impl PushRouterHandler {
         let Some(badge) = gate.badge(&key.device, &key.conversation_id, write).await else {
             return Vec::new();
         };
+        if !profile.ios {
+            return Vec::new();
+        }
         vec![bare_task(
             self.codec.as_ref(),
             BareTask {
@@ -875,7 +878,13 @@ impl PushRouterHandler {
                 .copied()
                 .unwrap_or_default();
             let verdict = gate
-                .read(now_ms, &key, read_seq, device_signals, profile.ios)
+                .read(
+                    now_ms,
+                    &key,
+                    read_seq,
+                    device_signals,
+                    profile.tracks_badge(),
+                )
                 .await;
             if verdict.delay_cancelled {
                 gate.record_due(DueKind::Delay, "cancelled");
@@ -971,9 +980,10 @@ impl PushRouterHandler {
         let headers = HashMap::new();
         let mut tasks = Vec::new();
         for device in devices {
-            let ios = profile_of(&profiles, &device.user_id, &device.device_id).ios;
+            let with_badge =
+                profile_of(&profiles, &device.user_id, &device.device_id).tracks_badge();
             let key = GateSlotKey::new(device.clone(), conversation_id);
-            let Some(verdict) = gate.recall(now_ms, &key, message_id, ios).await else {
+            let Some(verdict) = gate.recall(now_ms, &key, message_id, with_badge).await else {
                 continue;
             };
             let message = self
@@ -1010,7 +1020,7 @@ impl PushRouterHandler {
                     disposition: PushDisposition::RecallReplace,
                     count: verdict.count,
                     preview,
-                    badge: verdict.badge.filter(|_| ios),
+                    badge: verdict.badge.filter(|_| with_badge),
                 },
                 OfflineLane::Direct,
                 &recalled_key,

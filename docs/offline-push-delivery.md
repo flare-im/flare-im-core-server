@@ -69,8 +69,9 @@ Each `fcm` record is the service account object; its OAuth destination is fixed 
 most 64). `getui` has vendor `app_id`, `app_key`, `master_secret` and an optional
 `android_vendor` object with the optional `huawei_category`, `honor_importance`,
 `xiaomi_channel_id`, `xiaomi_template_id`, `xiaomi_group_channel_id`,
-`xiaomi_group_template_id`, `oppo_channel_id`, `oppo_private_template_id`, `oppo_notify_level`
-and `vivo_category` (short visible-ASCII identifiers; `oppo_notify_level` is 1, 2 or 16). A
+`xiaomi_group_template_id`, `oppo_channel_id`, `oppo_private_template_id`, `oppo_notify_level`,
+`vivo_category` (short visible-ASCII identifiers; `oppo_notify_level` is 1, 2 or 16) and
+`badge_class` (the app's entry activity, a full Java class name of at most 255 bytes). A
 Xiaomi channel and its template come together, the group pair needs the direct pair, and an
 OPPO notify level needs the OPPO template; anything else rejects startup (a snapshot record
 that breaks a rule is left out by the publisher). Its credential destination is fixed to the official
@@ -307,8 +308,9 @@ The outcome: `drop` emits nothing; `badge_only` updates the badge and, for an iO
 delayed alert (below); `quiet` and `candidate` go into the gate. A push that belongs to no
 conversation (system notice, custom push) has no slot: it is decided but never coalesced, delayed
 or counted in the badge. Bindings carry `time_zone` and `platform`: a device is iOS when one of
-its bindings is `apns` or registered as `ios`; the profiles are read from the same registry as
-the bound devices, through their own 30-second cache.
+its bindings is `apns` or registered as `ios`, and any other device with a `getui` binding has its
+badge kept too (Huawei and Honor launchers, see Badge); the profiles are read from the same
+registry as the bound devices, through their own 30-second cache.
 
 ### Gate store
 
@@ -348,7 +350,7 @@ absent.
 
 - `loud` and `quiet` emit one task for the device with that disposition and the slot's count
   (`[N条]` on the title). The task's `preview` is the user's preview made stricter by the
-  app's forced hidden preview; tasks to an iOS device carry the absolute `badge`.
+  app's forced hidden preview; tasks to a device whose badge is kept carry the absolute `badge`.
 - A batch (a delayed alert that is due, a wave) enters the gate as its number of messages at once,
   capped at 1 000: one task at most, showing the newest message with the full count, and the badge
   grows by the batch's count.
@@ -375,7 +377,8 @@ re-attest.
 - **Tail refresh** (`t:`). The router reads the device's signals, loads the slot and the device,
   runs `on_due` and writes back. `Tail` loads the newest message recorded in the slot through the
   same Storage Reader lookup handoff uses (a placeholder when it cannot be read, so the worker uses
-  generic text), and emits a `quiet` task with the slot's count and, for iOS, the current badge.
+  generic text), and emits a `quiet` task with the slot's count and, for a device whose badge is
+  kept, the current badge.
   `Defer` re-registers the entry (vendor cap); `Nothing` (read, expired, or already shown) emits
   nothing.
 - **Delayed delivery** (`d:`). A `delay` decision (another device attentive, policy delay, 15 s)
@@ -413,7 +416,9 @@ Only devices that were actually pushed are corrected, so the cost is bounded.
 
 ### Badge
 
-The badge is an absolute value per device, kept only for iOS devices: base plus the
+The badge is an absolute value per device, kept for iOS devices and for Android devices bound
+through Getui (only iOS gets corrections: `badge_only` tasks and the badge on `clear`, since
+Android has no badge-only push). It is base plus the
 contributions of at most 500 conversations (contributions of further conversations go into the
 base and cannot be removed by a read). When a device reports a non-active state Online writes
 `push:dev:badge:{app}:{user}:{device}` = `{unread total}:{Redis time in ms}` (kept 2 days); the
@@ -674,7 +679,11 @@ carries `mutable-content: 1`; every alert carries `thread-id` when `thread_key` 
 `aps.badge` is present whenever the task carries a badge. A `badge_only` task without a badge
 has no effect and is acknowledged on every channel. An already displayed APNs banner is not
 removed remotely. Without an absolute badge Getui keeps `auto_badge: "+1"` for content that
-counts toward the badge; with one it sends the absolute value. The recalled-message text and
+counts toward the badge; with one it sends the absolute value. With `android_vendor.badge_class`
+set, a Getui vendor notification (`loud`, `digest`) whose task carries a badge of at least 1 also
+sets the Huawei (`badge/class`, `badge/set_num`) and Honor (`badge/badgeClass`, `badge/setNum`)
+launcher badge to it, capped at 99; the class never goes without a number, since alone it adds
+one, and a push cannot clear these badges (the app does when it runs). The recalled-message text and
 the count prefix are fixed Chinese strings like the other fallback texts, not localized.
 
 ## Delivery and failure semantics
@@ -865,7 +874,8 @@ Before enabling a vendor backend, operators also need:
   IM category in each maker's developer console (approval times are outside our control), then
   put the granted values in the application's `getui.android_vendor` object
   (`huawei_category`, `honor_importance`, `xiaomi_channel_id`, `oppo_channel_id`,
-  `vivo_category`).
+  `vivo_category`). For Huawei and Honor launcher badges also set `badge_class`, the app's entry
+  activity.
 
 ## Related local verification, not final R6
 

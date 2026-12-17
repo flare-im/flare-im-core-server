@@ -643,6 +643,26 @@ fn android_vendor_options_are_validated() {
         serde_json::from_value::<GetuiAndroidVendor>(json!({ "oppo_notify_level": "2" })).is_err(),
         "the level is an integer"
     );
+    let entry = GetuiAndroidVendor {
+        badge_class: Some("com.flare.flare_im_flutter_app.MainActivity".into()),
+        ..Default::default()
+    };
+    assert!(entry.validate().is_ok());
+    let long = format!("com.example.{}", "a".repeat(244));
+    for bad in [
+        "MainActivity",
+        "com.example.1Main",
+        "com..Main",
+        "com.example.Main Activity",
+        "com.example.Main-Activity",
+        long.as_str(),
+    ] {
+        let vendor = GetuiAndroidVendor {
+            badge_class: Some(bad.to_string()),
+            ..Default::default()
+        };
+        assert!(vendor.validate().is_err(), "{bad:?}");
+    }
 }
 
 /// A chat with a sender and content: the conversation kind picks Xiaomi's channel and
@@ -806,6 +826,60 @@ fn a_sound_off_push_files_the_vendor_notification_as_silent() {
     assert_eq!(silent["OP"]["/notify_level"], 1);
     assert_eq!(silent["OP"]["/category"], "IM");
     assert_eq!(silent["VV"], loud["VV"]);
+}
+
+/// Huawei and Honor get the router's absolute badge on the entry Activity (`set_num`, `setNum`),
+/// capped at 99. Without a number, with 0, or without the class neither goes out: the class
+/// alone would add one.
+#[test]
+fn huawei_and_honor_set_the_badge_number_on_the_entry_activity() {
+    let class = "com.flare.flare_im_flutter_app.MainActivity";
+    let options = |badge_class: Option<&str>, badge: Option<u32>| {
+        let vendor = GetuiAndroidVendor {
+            badge_class: badge_class.map(str::to_string),
+            ..Default::default()
+        };
+        let mut envelope = task(
+            crate::infrastructure::adapters::push_test_support::push_info_payload("小明", "明天见"),
+        );
+        envelope.device_id = "android-1".to_string();
+        envelope.conversation_id = "1-conv".to_string();
+        envelope.badge = badge;
+        let plan = push_plan(&envelope).expect("plan");
+        let request =
+            build_getui_push_request(&envelope, &plan, &android_token(), &vendor, 7_200_000)
+                .expect("request");
+        build_getui_single_cid_body(&request)["push_channel"]["android"]["ups"]["options"].clone()
+    };
+
+    let five = options(Some(class), Some(5));
+    assert_eq!(
+        five["HW"],
+        json!({
+            "/message/android/notification/badge/class": class,
+            "/message/android/notification/badge/set_num": 5,
+        })
+    );
+    assert_eq!(
+        five["HO"],
+        json!({
+            "/android/notification/badge/badgeClass": class,
+            "/android/notification/badge/setNum": 5,
+        })
+    );
+    let many = options(Some(class), Some(150));
+    assert_eq!(
+        many["HW"]["/message/android/notification/badge/set_num"],
+        99
+    );
+    assert_eq!(many["HO"]["/android/notification/badge/setNum"], 99);
+    for (badge_class, badge) in [(Some(class), None), (Some(class), Some(0)), (None, Some(5))] {
+        let options = options(badge_class, badge);
+        assert!(
+            options.get("HW").is_none() && options.get("HO").is_none(),
+            "{badge_class:?} {badge:?}: {options}"
+        );
+    }
 }
 
 /// Xiaomi refuses emoji and other `\p{So}` symbols in template variables: they are dropped

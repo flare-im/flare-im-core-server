@@ -360,8 +360,11 @@ pub struct DeviceProfile {
     pub device_id: String,
     /// 绑定登记的 IANA 时区，可能为空。
     pub time_zone: String,
-    /// 是不是 iOS 设备：只有它的推送带角标绝对值（`aps.badge`），角标表也只为它维护。
+    /// 是不是 iOS 设备：推送带角标绝对值（`aps.badge`），只改角标的校正也只发给它。
     pub ios: bool,
+    /// 经个推登记的安卓设备：提醒推送带上角标绝对值，个推按它设华为、荣耀的桌面角标（应用配了
+    /// 入口 Activity 时），应用在跑时端上也按它校准。安卓没有只改角标的推送，所以不发校正。
+    pub vendor_badge: bool,
 }
 
 impl DeviceProfile {
@@ -371,7 +374,13 @@ impl DeviceProfile {
             device_id: device_id.into(),
             time_zone: String::new(),
             ios: false,
+            vendor_badge: false,
         }
+    }
+
+    /// 角标表要不要为这台设备维护：它的推送带角标绝对值。
+    pub fn tracks_badge(&self) -> bool {
+        self.ios || self.vendor_badge
     }
 }
 

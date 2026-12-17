@@ -78,6 +78,7 @@ The `apns-topic` is the app bundle the device binding registered (`appBundle`), 
   "android_vendor": {
     "huawei_category": "IM",
     "honor_importance": "NORMAL",
+    "badge_class": "com.example.chat.MainActivity",
     "xiaomi_channel_id": "100001",
     "xiaomi_template_id": "xm-direct",
     "xiaomi_group_channel_id": "100002",
@@ -91,11 +92,12 @@ The `apns-topic` is the app bundle the device binding registered (`appBundle`), 
 
 `FLARE_CORE_PUSH_WORKER_GETUI_DEFAULT_TTL_MS` (default 7200000, never above Getui's three days) and `FLARE_CORE_PUSH_WORKER_GETUI_REQUEST_TIMEOUT_MS` (default 5000) tune the Getui calls.
 
-`android_vendor` is optional; every value is what the phone maker approved for the app, and an unset value is not sent. A value is at most 64 visible ASCII characters. Huawei (`huawei_category`), Honor (`honor_importance`) and vivo (`vivo_category`) go with every push. Xiaomi and OPPO file chats as private messages through a channel and a template registered with them, used for direct and group chats only (`kind` `direct` or `group`); notices carry no Xiaomi or OPPO options:
+`android_vendor` is optional; every value is what the phone maker approved for the app, and an unset value is not sent. A value is at most 64 visible ASCII characters, except `badge_class`. Huawei (`huawei_category`), Honor (`honor_importance`) and vivo (`vivo_category`) go with every push. Xiaomi and OPPO file chats as private messages through a channel and a template registered with them, used for direct and group chats only (`kind` `direct` or `group`); notices carry no Xiaomi or OPPO options:
 
 - Xiaomi: `xiaomi_channel_id` and `xiaomi_template_id` (both or neither) for direct chats; `xiaomi_group_channel_id` and `xiaomi_group_template_id` for group chats, each falling back to the direct one (they need the direct pair).
 - OPPO: `oppo_private_template_id` sends chats under the new message classification as category `IM` with `oppo_notify_level` (1, 2 or 16, default 2; only with the template); `oppo_channel_id` is the old private channel.
 - The templates have two variables, `title` and `content`, filled from the rendered title and body, cut to Xiaomi 50 and 128 and OPPO 50 and 200 characters. Xiaomi's values lose emoji and other `\p{So}` symbols. The shared vendor notification (`ups.notification`) is cut to 40 and 100 characters, the smallest limits Getui lists. Counting is in UTF-16 units, cuts fall between grapheme clusters, and a cut ends with `…` inside the limit.
+- Huawei and Honor launcher badges: `badge_class` is the app's entry activity as a full Java class name (at most 255 bytes). With it, a vendor notification (`loud`, `digest`) whose task carries an absolute badge of at least 1 sets the badge to that number, capped at 99: Huawei `/message/android/notification/badge/class` and `set_num` (EMUI 10 and later), Honor `/android/notification/badge/badgeClass` and `setNum` (Magic UI 4.0 and later). The class never goes alone, since alone it adds one; a push cannot clear the badge, so the app does when it runs. Push Server keeps the badge of Getui Android devices for this.
 - When the notification shows neither sender nor content (preview hidden, content withheld), Xiaomi gets the chat kind and the count instead of the generic text, which Xiaomi lists as a violation: `私聊消息` / `群聊消息` and `N 条新消息，打开应用查看` (`Direct message` / `Group message`, `N new messages, open the app to read them`).
 
 > **Private keys and secrets must always be injected via a secret-management service into the credentials source; do not commit them to version control.**
