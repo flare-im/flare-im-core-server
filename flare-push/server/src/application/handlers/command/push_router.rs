@@ -488,8 +488,10 @@ impl PushRouterHandler {
         let mut gated: Vec<alerting::GatedRecipient> = Vec::new();
         for (user_id, devices) in offline_candidates {
             let preference = preferences.preference_of(user_id);
-            if let Some(reason) =
-                push_suppressed_by_preference(preference, facts.mentions.mentions(user_id))
+            // 闸门接线时偏好交给提示规则：免打扰里点到名的静默送达、照样计角标。
+            if self.notify_gate.is_none()
+                && let Some(reason) =
+                    push_suppressed_by_preference(preference, facts.mentions.mentions(user_id))
             {
                 tracing::debug!(
                     user_id = %user_id,

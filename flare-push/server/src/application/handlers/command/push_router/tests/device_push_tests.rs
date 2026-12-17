@@ -874,10 +874,12 @@ fn preferences_suppress_only_when_known() {
     let muted = NotifyPreference {
         muted: true,
         mention_only: false,
+        archived: false,
     };
     let mention_only = NotifyPreference {
         muted: false,
         mention_only: true,
+        archived: false,
     };
     assert!(push_suppressed_by_preference(muted, true).is_some());
     assert!(push_suppressed_by_preference(mention_only, false).is_some());

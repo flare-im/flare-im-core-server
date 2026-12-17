@@ -126,7 +126,7 @@ impl UserNotifySettingsRepository for Settings {
     }
 }
 
-/// alice 对 `g-1` 的会话偏好（免打扰、仅 @我）；群的波次没接线，只读这一项。
+/// alice 对 `g-1` 的会话偏好（免打扰、仅 @我、归档）；群的波次没接线，只读这一项。
 struct Prefs(NotifyPreference);
 
 #[async_trait]
@@ -658,9 +658,11 @@ async fn a_system_message_that_declines_sound_and_badge_neither_rings_nor_counts
 
 /// r20（X7）：角标单一公式（I6）。闸门给 iPhone 推的角标回放规则 crate 的角标向量
 /// （`flare-im-notify-rules/tests/vectors/badge.json`），与引擎未读总数回放同一份、得到同样的值。
-/// 服务端读不到归档状态，所以向量里的 `archived` 在这里没有对应的输入。
+/// 归档、免打扰、仅 @我 经会话偏好替身给进来。
+///
+/// 带 `group_members` 的超大群用例不在这里回放：闸门不知道成员数与「全部消息通知」，超大群的
+/// 口径由群波次只枚举订阅者、点名的人另行直接推来落实（见 `waves`），这里走的是按收件人推送。
 #[tokio::test]
-#[ignore = "B0 red test (X7): enable in B4"]
 async fn the_server_badge_follows_the_shared_badge_vectors() {
     use flare_im_core_protocol::common::{
         Mention, MentionType, MessageContent, TextContent, message_content::Content,
@@ -673,8 +675,17 @@ async fn the_server_badge_follows_the_shared_badge_vectors() {
     let vectors: serde_json::Value = serde_json::from_str(&text).expect("badge vectors");
     assert_eq!(vectors["format"], 1);
     let mut mismatches = Vec::new();
+    let mut replayed = 0;
     for case in vectors["cases"].as_array().expect("cases") {
         let input = &case["input"];
+        if input.get("group_members").is_some() {
+            eprintln!(
+                "skipped {}: the gate has no member count or notify-all; large groups are settled by the group wave audience",
+                case["name"]
+            );
+            continue;
+        }
+        replayed += 1;
         let flag = |key: &str| input[key].as_bool().expect(key);
         let count = |key: &str| input[key].as_u64().expect(key);
         let Rig {
@@ -686,6 +697,7 @@ async fn the_server_badge_follows_the_shared_badge_vectors() {
             router: router.with_notify_policy(Arc::new(Prefs(NotifyPreference {
                 muted: flag("muted"),
                 mention_only: flag("mention_only"),
+                archived: flag("archived"),
             }))),
             gate,
             publisher,
@@ -729,6 +741,7 @@ async fn the_server_badge_follows_the_shared_badge_vectors() {
             ));
         }
     }
+    assert!(replayed >= 8, "only {replayed} badge vectors replayed");
     assert!(
         mismatches.is_empty(),
         "X7: the server gate badge disagrees with the shared badge vectors: {mismatches:?}"

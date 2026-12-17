@@ -97,7 +97,7 @@ pub(super) fn devices_to_push(
         .collect()
 }
 
-/// 通知偏好是否压掉这个人的离线推送，返回压掉的原因。
+/// 没接闸门时，通知偏好是否压掉这个人的离线推送，返回压掉的原因。闸门接线时偏好交给提示规则。
 ///
 /// 只回答推不推送，不回答投不投递：调用方只有离线任务这一路。
 pub(super) fn push_suppressed_by_preference(

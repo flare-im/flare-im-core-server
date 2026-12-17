@@ -397,8 +397,10 @@ impl PushRouterHandler {
             return Ok(false);
         }
         let preference = preferences.preference_of(user_id);
-        // 免打扰不看消息内容，先判掉，省一次读消息。
-        if preference.muted {
+        // 没有闸门时免打扰不看消息内容，先判掉，省一次读消息；有闸门时由提示规则判（点到名的
+        // 静默送达、计角标）。
+        let gated = self.notify_gate.is_some();
+        if !gated && preference.muted {
             self.trace_muted_catch_up(app_id, user_id, device_id, target, handoff, preference);
             return Ok(false);
         }
@@ -436,8 +438,8 @@ impl PushRouterHandler {
         }
         let message = loaded.unwrap_or_else(|| placeholder_message(target));
         let mentions = mentions_of_message(&message);
-        if let Some(reason) = push_suppressed_by_preference(preference, mentions.mentions(user_id))
-        {
+        let suppressed = push_suppressed_by_preference(preference, mentions.mentions(user_id));
+        if !gated && let Some(reason) = suppressed {
             tracing::debug!(
                 user_id = %user_id,
                 conversation_id = %target.conversation_id,
@@ -456,19 +458,21 @@ impl PushRouterHandler {
             return Ok(false);
         }
 
-        self.publish_catch_up(
-            ctx,
-            app_id,
-            user_id,
-            device_id,
-            target,
-            &message_id,
-            message,
-            &mentions,
-            preference,
-        )
-        .await?;
-        Ok(true)
+        let published = self
+            .publish_catch_up(
+                ctx,
+                app_id,
+                user_id,
+                device_id,
+                target,
+                &message_id,
+                message,
+                &mentions,
+                preference,
+            )
+            .await?;
+        // 偏好挡下、提示规则也没放行（没点名、不紧急）的会话不占补提示名额。
+        Ok(published || suppressed.is_none())
     }
 
     /// 免打扰挡掉的补提示也记进决策链。
@@ -540,7 +544,7 @@ impl PushRouterHandler {
         !class_alerts(message_alert_class(message))
     }
 
-    /// 补提示任务成形，按批量通道发出并计数。
+    /// 补提示任务成形，按批量通道发出并计数；返回是否发出了任务。
     #[allow(clippy::too_many_arguments)]
     async fn publish_catch_up(
         &self,
@@ -553,7 +557,7 @@ impl PushRouterHandler {
         message: Message,
         mentions: &MentionTargets,
         preference: NotifyPreference,
-    ) -> Result<()> {
+    ) -> Result<bool> {
         let alert_class =
             recipient_alert_class(message_alert_class(&message), mentions.names(user_id));
         let conversation_seq = if message.conversation_seq == 0 {
@@ -606,6 +610,7 @@ impl PushRouterHandler {
             )
             .await;
         self.apply_ungated_switches(ctx, &mut tasks).await?;
+        let published = !tasks.is_empty();
         for task in tasks {
             let (disposition, lane, trace) = (task.disposition, task.lane, task.trace);
             self.publisher
@@ -627,7 +632,7 @@ impl PushRouterHandler {
                 self.trace_task(user_id, trace, disposition, lane);
             }
         }
-        Ok(())
+        Ok(published)
     }
 
     /// 补提示的任务。闸门接线时与正常提示一样先决策、再进闸门：设备刚失去链路，一连串补提示

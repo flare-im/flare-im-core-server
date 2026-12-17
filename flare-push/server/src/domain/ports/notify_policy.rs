@@ -14,11 +14,13 @@ use flare_im_server_runtime::error::FlareError;
 
 /// 一个成员在某会话下的通知偏好。
 ///
-/// 两个布尔正交：`muted` 是「一条都别响」，`mention_only` 是「只有点名才响」。
+/// 两个布尔正交：`muted` 是「一条都别响」，`mention_only` 是「只有点名才响」。`archived` 不管响不响，
+/// 只让这个会话的消息不计角标。
 #[derive(Debug, Clone, Copy, Default, PartialEq, Eq)]
 pub struct NotifyPreference {
     pub muted: bool,
     pub mention_only: bool,
+    pub archived: bool,
 }
 
 #[async_trait::async_trait]

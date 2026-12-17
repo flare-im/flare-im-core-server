@@ -427,6 +427,7 @@ impl NotifyPolicyRepository for MockNotifyPolicy {
                     NotifyPreference {
                         muted: self.muted.contains(user_id),
                         mention_only: self.mention_only.contains(user_id),
+                        archived: false,
                     },
                 )
             })

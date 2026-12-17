@@ -1,8 +1,9 @@
 //! 防打扰：把提示规则的结论落成离线任务。
 //!
-//! - 路由：已过发送者、免打扰、「只接收@我」与可达性过滤的每台候选设备，先按决策（勿扰时段、
+//! - 路由：已过发送者与可达性过滤的每台候选设备，先按决策（免打扰、「只接收@我」、勿扰时段、
 //!   多端、通知类等级）决定不提示、静默、候选、推迟还是只更新角标，再交给闸门按会话槽位与设备
-//!   预算决定响铃、静默更新、合并还是只计数。
+//!   预算决定响铃、静默更新、合并还是只计数。角标加不加按规则 crate 的角标口径（归档不计，
+//!   免打扰与仅 @我 只计点名）。
 //! - 修正：会话在别处被读，给这台设备发清除并更新角标；撤回的正是设备上展示的那条，用撤回文案
 //!   替换。只对确实推过、槽位仍有效的设备发，成本有界。
 //! - 到期：吞并的消息在间隔结束补发一次尾部刷新；推迟的提示到期后进闸门；群会话的波次到期后
@@ -20,15 +21,15 @@ use flare_im_core_contracts::domain::push_policy::{
 };
 use flare_im_core_protocol::common::{Message, event};
 use flare_im_notify_rules::{
-    ConversationPrefs, DecideInput, Decision, DigestAlert, DueAction, SlotAction, Tier, UserPrefs,
-    decide,
+    DecideInput, Decision, DigestAlert, DueAction, SlotAction, Tier, UserPrefs, decide,
 };
 
 use super::trace::{TaskTrace, alert_trace_key};
 use super::*;
 use crate::application::handlers::command::notify_gate::{Admission, AdmitRequest};
 use crate::domain::aggregate::notify_inputs::{
-    counts_toward_badge, local_minute_of_week, preview_to_proto, rules_alert_class,
+    conversation_prefs, counts_toward_badge, local_minute_of_week, preview_to_proto,
+    rules_alert_class,
 };
 use crate::domain::aggregate::{
     BadgeBase, BadgeChange, DelayedAlert, DeviceProfile, DeviceSignals, DueClaim, DueEntry,
@@ -40,7 +41,7 @@ use flare_im_core_contracts::push_trace::{TraceStage, trace_key};
 /// 尾部刷新、推迟提示与修正任务的优先级，与单聊消息的离线任务相同。
 const GATED_TASK_PRIORITY: i32 = 5;
 
-/// 一位已过发送者、免打扰与「只接收@我」过滤的接收者，接下来由提示规则逐设备处理。
+/// 一位已过发送者过滤的接收者，接下来由提示规则按会话偏好逐设备处理。
 pub(super) struct GatedRecipient {
     pub(super) user_id: String,
     pub(super) devices: Vec<String>,
@@ -53,6 +54,13 @@ pub(super) struct GatedRecipient {
     pub(super) times: u32,
     /// 这位接收者的任务走哪条优先级通道（摘要另走批量通道）。
     pub(super) lane: OfflineLane,
+}
+
+impl GatedRecipient {
+    /// 这条消息计不计他的角标（规则 crate 的角标口径）。
+    fn counts_toward_badge(&self) -> bool {
+        counts_toward_badge(self.alert_class, self.mentioned, self.preference)
+    }
 }
 
 /// 一批事件里要修正的已发通知。
@@ -608,8 +616,8 @@ impl PushRouterHandler {
         );
         let times = recipient.times.max(1);
         // 角标表只为 iOS 设备维护：只有它的推送带角标绝对值。一批进来的按条数加。
-        let badge_change = (profile.ios && counts_toward_badge(recipient.alert_class))
-            .then_some(BadgeChange::Add(times));
+        let badge_change =
+            (profile.ios && recipient.counts_toward_badge()).then_some(BadgeChange::Add(times));
 
         let tier = match decision {
             Decision::Drop => return Vec::new(),
@@ -720,10 +728,7 @@ impl PushRouterHandler {
             class: rules_alert_class(recipient.alert_class),
             mentioned: recipient.mentioned,
             from_self: facts.sender_id == recipient.user_id,
-            conversation: ConversationPrefs {
-                muted: recipient.preference.muted,
-                mention_only: recipient.preference.mention_only,
-            },
+            conversation: conversation_prefs(recipient.preference),
             user,
             local_time: Some(local_minute_of_week(&profile.time_zone, now_ms)),
             other_device_attentive,

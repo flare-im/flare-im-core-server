@@ -104,6 +104,8 @@ fn decision_reason(decision: Decision, input: &DecideInput) -> &'static str {
         Decision::Drop if input.from_self => "self",
         Decision::Drop if input.conversation.muted => "muted",
         Decision::Drop if input.conversation.mention_only => "mention_only",
+        // 免打扰会话里点到名：静默送达（规则先看免打扰，再看勿扰时段）。
+        Decision::Quiet if input.conversation.muted => "muted",
         Decision::Quiet if input.user.active_quiet_hours(input.local_time).is_some() => {
             "quiet_hours"
         }
@@ -280,7 +282,7 @@ impl PushRouterHandler {
         );
     }
 
-    /// 决策之前就被会话偏好挡掉（没接闸门时，或大群波次里）：记成不提示，原因是免打扰或只接收@我。
+    /// 没接闸门时，决策之前就被会话偏好挡掉：记成不提示，原因是免打扰或只接收@我。
     #[allow(clippy::too_many_arguments)]
     pub(super) fn trace_suppressed(
         &self,
@@ -417,6 +419,7 @@ mod tests {
             ..input()
         };
         assert_eq!(decision_reason(Decision::Drop, &muted), "muted");
+        assert_eq!(decision_reason(Decision::Quiet, &muted), "muted");
         let mention_only = DecideInput {
             conversation: ConversationPrefs {
                 muted: false,

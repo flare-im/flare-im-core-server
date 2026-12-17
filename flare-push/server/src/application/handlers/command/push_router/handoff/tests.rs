@@ -503,6 +503,7 @@ async fn muted_and_left_conversations_are_skipped() {
                 NotifyPreference {
                     muted: true,
                     mention_only: false,
+                    archived: false,
                 },
             ),
             member("conv-ok"),
@@ -568,6 +569,7 @@ async fn mention_only_follows_the_loaded_message() {
     let mention_only = NotifyPreference {
         muted: false,
         mention_only: true,
+        archived: false,
     };
     let mut naming = text_message("conv-named", "m-2", 2, "bob");
     naming.content = Some(MessageContent {
@@ -784,6 +786,7 @@ async fn a_gateway_loss_alerts_at_most_five_conversations() {
     let muted = NotifyPreference {
         muted: true,
         mention_only: false,
+        archived: false,
     };
     // 八个候选，从新到旧 conv-0 到 conv-7；最新的两个免打扰。
     let ids: Vec<String> = (0..8).map(|index| format!("conv-{index}")).collect();
@@ -1061,4 +1064,124 @@ async fn catch_up_alerts_go_through_the_gate_on_the_bulk_lane() {
         "第一次响铃，重复的那次静默更新，下一条被合并"
     );
     assert!(sent.iter().all(|(task, _)| task.device_id == "alice-phone"));
+}
+
+/// 闸门接线时会话偏好交给提示规则：免打扰会话里点到名的那条补提示静默送达（照样计角标），
+/// 没点名的照样不补。
+#[tokio::test]
+async fn a_muted_mention_catches_up_quietly_through_the_gate() {
+    use crate::application::handlers::command::notify_gate::NotifyGate;
+    use crate::domain::aggregate::NotifyPolicy;
+    use crate::infrastructure::adapters::MemoryGateStore;
+    use flare_im_core_protocol::common::{MessageContent, TextContent, message_content::Content};
+
+    let muted = NotifyPreference {
+        muted: true,
+        ..NotifyPreference::default()
+    };
+    let mut naming = text_message("conv-named", "m-2", 2, "bob");
+    naming.content = Some(MessageContent {
+        content: Some(Content::Text(TextContent {
+            text: "@alice".to_string(),
+            mentions: vec![flare_im_core_protocol::common::Mention {
+                r#type: flare_im_core_protocol::common::MentionType::User as i32,
+                user_id: "alice".to_string(),
+                ..Default::default()
+            }],
+        })),
+    });
+    let publisher = Arc::new(MockPushTaskPublisher::default());
+    let gate = Arc::new(NotifyGate::new(
+        Arc::new(MemoryGateStore::primary()),
+        Arc::new(MemoryGateStore::fallback()),
+        Arc::new(NotifyPolicy::default()),
+    ));
+    let handler = router(publisher.clone(), alice_devices())
+        .with_notify_policy(Arc::new(Membership::of(&[
+            ("conv-plain", "alice", muted),
+            ("conv-named", "alice", muted),
+        ])))
+        .with_message_lookup(Arc::new(Messages {
+            stored: vec![text_message("conv-plain", "m-1", 1, "bob"), naming],
+            ..Default::default()
+        }))
+        .with_notify_gate(gate);
+
+    handler
+        .handle_device_handoff(
+            &app_ctx(),
+            handoff(
+                DeviceHandoffCause::AckTimeout,
+                vec![item("conv-plain", 1, "m-1"), item("conv-named", 2, "m-2")],
+            ),
+        )
+        .await
+        .expect("handoff");
+
+    let sent: Vec<(String, PushDisposition)> = publisher
+        .offline_with_lanes()
+        .into_iter()
+        .map(|(task, _)| (task.conversation_id.clone(), task.disposition))
+        .collect();
+    assert_eq!(
+        sent,
+        vec![("conv-named".to_string(), PushDisposition::Quiet)]
+    );
+}
+
+/// 闸门接线时同样：免打扰、没点名的候选被提示规则挡下，不占网关失联的五条名额。
+#[tokio::test]
+async fn gated_muted_candidates_take_no_gateway_loss_slot() {
+    use crate::application::handlers::command::notify_gate::NotifyGate;
+    use crate::domain::aggregate::NotifyPolicy;
+    use crate::infrastructure::adapters::MemoryGateStore;
+
+    let muted = NotifyPreference {
+        muted: true,
+        ..NotifyPreference::default()
+    };
+    let ids: Vec<String> = (0..8).map(|index| format!("conv-{index}")).collect();
+    let members: Vec<(&str, &str, NotifyPreference)> = ids
+        .iter()
+        .enumerate()
+        .map(|(index, id)| {
+            let preference = if index < 2 {
+                muted
+            } else {
+                NotifyPreference::default()
+            };
+            (id.as_str(), "alice", preference)
+        })
+        .collect();
+    let recent = Arc::new(Recent::of(
+        ids.iter()
+            .enumerate()
+            .map(|(index, id)| unread(id, 9_000 - index as i64))
+            .collect(),
+    ));
+    let gate = Arc::new(NotifyGate::new(
+        Arc::new(MemoryGateStore::primary()),
+        Arc::new(MemoryGateStore::fallback()),
+        Arc::new(NotifyPolicy::default()),
+    ));
+    let publisher = Arc::new(MockPushTaskPublisher::default());
+    let handler = router(publisher.clone(), alice_devices())
+        .with_notify_policy(Arc::new(Membership::of(&members)))
+        .with_recent_conversations(recent)
+        .with_notify_gate(gate);
+
+    handler
+        .handle_device_handoff(&app_ctx(), gateway_loss(1_000))
+        .await
+        .expect("handoff");
+
+    let alerted: Vec<String> = publisher
+        .offline_with_lanes()
+        .into_iter()
+        .map(|(task, _)| task.conversation_id.clone())
+        .collect();
+    assert_eq!(
+        alerted,
+        vec!["conv-2", "conv-3", "conv-4", "conv-5", "conv-6"]
+    );
 }

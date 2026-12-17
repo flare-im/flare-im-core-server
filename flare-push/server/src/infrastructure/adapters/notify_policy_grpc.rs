@@ -1,4 +1,4 @@
-//! 通知偏好读取：经会话服务的参与者读接口取 `muted` 与 `mention_only`。
+//! 通知偏好读取：经会话服务的参与者读接口取 `muted`、`mention_only` 与 `archived`。
 //!
 //! 不直连会话服务的库：`conversation_participants` 归会话服务所有，推送侧绕过它
 //! 直读会把两个服务焊死在同一份表结构上。多一次 RPC 换清晰的所有权边界，
@@ -184,6 +184,7 @@ fn preference_of(p: &flare_im_core_protocol::common::ConversationParticipant) ->
     NotifyPreference {
         muted: p.muted,
         mention_only: p.mention_only,
+        archived: p.archived,
     }
 }
 

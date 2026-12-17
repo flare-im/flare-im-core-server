@@ -5,9 +5,12 @@
 use flare_im_core_contracts::domain::push_task::{AlertClass, NotificationPreview};
 use flare_im_core_protocol::common::ConversationType;
 use flare_im_notify_rules::{
-    AlertClass as RulesAlertClass, ConversationKind, Decision, MinuteOfWeek, PreviewMode,
+    AlertClass as RulesAlertClass, ConversationKind, ConversationPrefs, Decision, Mentioned,
+    MinuteOfWeek, PreviewMode,
 };
 use jiff::{Timestamp, tz::TimeZoneDatabase};
+
+use crate::domain::ports::NotifyPreference;
 
 /// 协议的提示等级换成规则的等级。未指定按不提示处理：路由在这之前已经挡掉了不提示的载荷。
 pub fn rules_alert_class(class: AlertClass) -> RulesAlertClass {
@@ -20,9 +23,28 @@ pub fn rules_alert_class(class: AlertClass) -> RulesAlertClass {
     }
 }
 
-/// 这条消息计不计入角标：口径与客户端的未读数一致，不提示的不算。
-pub fn counts_toward_badge(class: AlertClass) -> bool {
+/// 会话偏好换成规则的输入；归档不影响提示，只在 [`counts_toward_badge`] 里用。
+pub fn conversation_prefs(preference: NotifyPreference) -> ConversationPrefs {
+    ConversationPrefs {
+        muted: preference.muted,
+        mention_only: preference.mention_only,
+    }
+}
+
+/// 这条消息计不计入角标：不提示的等级不算，其余按规则 crate 的角标口径（与客户端未读总数同一张
+/// 表）：归档不计，免打扰与仅 @我 只计点名。点名是等级为点名，或确实点到了这个人。
+pub fn counts_toward_badge(
+    class: AlertClass,
+    mentioned: Mentioned,
+    preference: NotifyPreference,
+) -> bool {
+    let mention = class == AlertClass::Mention || mentioned == Mentioned::Yes;
     !matches!(class, AlertClass::Unspecified | AlertClass::None)
+        && flare_im_notify_rules::counts_toward_badge(
+            preference.archived,
+            conversation_prefs(preference),
+            mention,
+        )
 }
 
 /// 会话类型决定响铃阶梯。消息没带类型时按会话标识的首位数字（协议约定的前缀）判断；
@@ -128,10 +150,23 @@ mod tests {
 
     #[test]
     fn only_alerting_classes_count_toward_the_badge() {
-        assert!(!counts_toward_badge(AlertClass::None));
-        assert!(!counts_toward_badge(AlertClass::Unspecified));
-        assert!(counts_toward_badge(AlertClass::Silent));
-        assert!(counts_toward_badge(AlertClass::Mention));
+        let plain = NotifyPreference::default();
+        assert!(!counts_toward_badge(AlertClass::None, Mentioned::No, plain));
+        assert!(!counts_toward_badge(
+            AlertClass::Unspecified,
+            Mentioned::No,
+            plain
+        ));
+        assert!(counts_toward_badge(
+            AlertClass::Silent,
+            Mentioned::No,
+            plain
+        ));
+        assert!(counts_toward_badge(
+            AlertClass::Mention,
+            Mentioned::No,
+            plain
+        ));
         assert_eq!(
             rules_alert_class(AlertClass::Urgent),
             RulesAlertClass::Urgent
@@ -140,5 +175,50 @@ mod tests {
             preview_to_proto(PreviewMode::Hidden),
             NotificationPreview::Hidden
         );
+    }
+
+    /// 归档的一条都不计；免打扰与仅 @我 只计点到本人的（等级为点名，或普通消息确实点到）。
+    #[test]
+    fn conversation_preferences_shape_what_counts_toward_the_badge() {
+        let archived = NotifyPreference {
+            archived: true,
+            ..NotifyPreference::default()
+        };
+        assert!(!counts_toward_badge(
+            AlertClass::Mention,
+            Mentioned::Yes,
+            archived
+        ));
+        for quiet in [
+            NotifyPreference {
+                muted: true,
+                ..NotifyPreference::default()
+            },
+            NotifyPreference {
+                mention_only: true,
+                ..NotifyPreference::default()
+            },
+        ] {
+            assert!(!counts_toward_badge(
+                AlertClass::Normal,
+                Mentioned::No,
+                quiet
+            ));
+            assert!(!counts_toward_badge(
+                AlertClass::Normal,
+                Mentioned::Unknown,
+                quiet
+            ));
+            assert!(counts_toward_badge(
+                AlertClass::Normal,
+                Mentioned::Yes,
+                quiet
+            ));
+            assert!(counts_toward_badge(
+                AlertClass::Mention,
+                Mentioned::No,
+                quiet
+            ));
+        }
     }
 }
