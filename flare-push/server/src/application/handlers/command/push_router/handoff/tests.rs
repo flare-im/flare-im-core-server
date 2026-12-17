@@ -248,6 +248,32 @@ fn member(conversation_id: &str) -> (&str, &str, NotifyPreference) {
     (conversation_id, "alice", NotifyPreference::default())
 }
 
+/// `sender` 在 `conversation_id` 里点名 `named` 的一条文本消息。
+fn naming_message(
+    conversation_id: &str,
+    message_id: &str,
+    seq: u64,
+    sender: &str,
+    named: &str,
+) -> Message {
+    use flare_im_core_protocol::common::{
+        Mention, MentionType, MessageContent, TextContent, message_content::Content,
+    };
+
+    let mut message = text_message(conversation_id, message_id, seq, sender);
+    message.content = Some(MessageContent {
+        content: Some(Content::Text(TextContent {
+            text: format!("@{named}"),
+            mentions: vec![Mention {
+                r#type: MentionType::User as i32,
+                user_id: named.to_string(),
+                ..Default::default()
+            }],
+        })),
+    });
+    message
+}
+
 fn task_message(task: &PushTask) -> Message {
     let mut request = GatewayPushPayloadCodec
         .decode_message(task.push_payload.as_slice())
@@ -564,24 +590,12 @@ async fn a_failed_preference_lookup_still_alerts() {
 /// 「只接收@我」看的是读回来的那条消息：没点名不提示，点了名按「点名」提示。
 #[tokio::test]
 async fn mention_only_follows_the_loaded_message() {
-    use flare_im_core_protocol::common::{MessageContent, TextContent, message_content::Content};
-
     let mention_only = NotifyPreference {
         muted: false,
         mention_only: true,
         archived: false,
     };
-    let mut naming = text_message("conv-named", "m-2", 2, "bob");
-    naming.content = Some(MessageContent {
-        content: Some(Content::Text(TextContent {
-            text: "@alice".to_string(),
-            mentions: vec![flare_im_core_protocol::common::Mention {
-                r#type: flare_im_core_protocol::common::MentionType::User as i32,
-                user_id: "alice".to_string(),
-                ..Default::default()
-            }],
-        })),
-    });
+    let naming = naming_message("conv-named", "m-2", 2, "bob", "alice");
     let publisher = Arc::new(MockPushTaskPublisher::default());
     let handler = router(publisher.clone(), alice_devices())
         .with_notify_policy(Arc::new(Membership::of(&[
@@ -1073,23 +1087,11 @@ async fn a_muted_mention_catches_up_quietly_through_the_gate() {
     use crate::application::handlers::command::notify_gate::NotifyGate;
     use crate::domain::aggregate::NotifyPolicy;
     use crate::infrastructure::adapters::MemoryGateStore;
-    use flare_im_core_protocol::common::{MessageContent, TextContent, message_content::Content};
-
     let muted = NotifyPreference {
         muted: true,
         ..NotifyPreference::default()
     };
-    let mut naming = text_message("conv-named", "m-2", 2, "bob");
-    naming.content = Some(MessageContent {
-        content: Some(Content::Text(TextContent {
-            text: "@alice".to_string(),
-            mentions: vec![flare_im_core_protocol::common::Mention {
-                r#type: flare_im_core_protocol::common::MentionType::User as i32,
-                user_id: "alice".to_string(),
-                ..Default::default()
-            }],
-        })),
-    });
+    let naming = naming_message("conv-named", "m-2", 2, "bob", "alice");
     let publisher = Arc::new(MockPushTaskPublisher::default());
     let gate = Arc::new(NotifyGate::new(
         Arc::new(MemoryGateStore::primary()),
