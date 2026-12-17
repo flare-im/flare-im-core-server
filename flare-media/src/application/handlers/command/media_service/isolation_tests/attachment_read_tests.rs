@@ -268,3 +268,78 @@ async fn an_unavailable_or_missing_reader_fails_closed_without_signing() {
     );
     assert_eq!(objects.signed.load(Ordering::SeqCst), 0);
 }
+
+#[tokio::test]
+async fn batch_resolves_each_message_reference_independently() {
+    use crate::application::handlers::{FileUrlQuery, MediaQueryHandler};
+
+    let (f, objects, reader) =
+        signing(Some(carrying("alice", file("attachment-file"))), false).await;
+    let reference = |seq| FileUrlQuery {
+        file_id: "attachment-file".into(),
+        conversation_id: CHAT.into(),
+        message_seq: seq,
+        expires_in: 600,
+        ..Default::default()
+    };
+    let service = MediaService::new(
+        Some(objects.clone()),
+        Some(f.metadata.clone()),
+        None,
+        None,
+        Some(f.sessions.clone()),
+        Some(f.files.clone()),
+        f.service.config.clone(),
+    )
+    .with_message_reader(reader.clone());
+    let handler = MediaQueryHandler::new(Arc::new(service));
+    let bob = ctx("app-a", "bob");
+    let result = handler
+        .handle_resolve_sdk_media_attachments(
+            &bob,
+            vec![reference(SEQ), reference(SEQ + 1), reference(0)],
+        )
+        .await
+        .unwrap();
+    assert_eq!(result.len(), 3);
+    assert!(
+        result[0]
+            .as_ref()
+            .unwrap()
+            .url
+            .starts_with("https://objects.test/")
+    );
+    assert_eq!(
+        result[1].as_ref().unwrap_err().code(),
+        Some(ErrorCode::PermissionDenied)
+    );
+    assert_eq!(
+        result[2].as_ref().unwrap_err().code(),
+        Some(ErrorCode::InvalidParameter)
+    );
+    assert_eq!(objects.signed.load(Ordering::SeqCst), 1);
+    assert_eq!(reader.calls.load(Ordering::SeqCst), 2);
+
+    let other_app = handler
+        .handle_resolve_sdk_media_attachments(&ctx("app-b", "bob"), vec![reference(SEQ)])
+        .await
+        .unwrap();
+    assert_eq!(
+        other_app[0].as_ref().unwrap_err().code(),
+        Some(ErrorCode::MessageNotFound)
+    );
+    assert_eq!(objects.signed.load(Ordering::SeqCst), 1);
+    assert_eq!(reader.calls.load(Ordering::SeqCst), 2);
+
+    for invalid in [vec![], vec![reference(SEQ); 51]] {
+        assert_eq!(
+            handler
+                .handle_resolve_sdk_media_attachments(&bob, invalid)
+                .await
+                .unwrap_err()
+                .code(),
+            Some(ErrorCode::InvalidParameter),
+        );
+    }
+    assert_eq!(objects.signed.load(Ordering::SeqCst), 1);
+}

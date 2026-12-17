@@ -4,7 +4,9 @@ use flare_im_core_contracts::media_response::MediaResponseHeaders;
 use flare_im_core_protocol_grpc::flare::gateway::v1::HttpRedirect;
 use flare_im_core_protocol_grpc::google::api::HttpBody;
 use flare_im_core_protocol_grpc::media::{
-    ServeUserFileRequest, media_user_service_server::MediaUserService,
+    ResolveSdkMediaAttachmentResult, ResolveSdkMediaAttachmentsRequest,
+    ResolveSdkMediaAttachmentsResponse, ServeUserFileRequest,
+    media_user_service_server::MediaUserService, resolve_sdk_media_attachment_result::Outcome,
 };
 use prost::Message;
 
@@ -76,6 +78,41 @@ impl MediaUserService for MediaGrpcHandler {
         request: Request<GetFileUrlRequest>,
     ) -> Result<Response<GetFileUrlResponse>, Status> {
         MediaService::get_file_url(self, request).await
+    }
+
+    async fn resolve_sdk_media_attachments(
+        &self,
+        request: Request<ResolveSdkMediaAttachmentsRequest>,
+    ) -> Result<Response<ResolveSdkMediaAttachmentsResponse>, Status> {
+        let ctx = verified_ctx(&request)?;
+        let queries = request
+            .into_inner()
+            .requests
+            .into_iter()
+            .map(Into::into)
+            .collect();
+        let results = self
+            .query_handler
+            .handle_resolve_sdk_media_attachments(&ctx, queries)
+            .await
+            .into_grpc()?
+            .into_iter()
+            .map(|result| ResolveSdkMediaAttachmentResult {
+                outcome: Some(match result.into_grpc() {
+                    Ok(access) => Outcome::Access(access.into()),
+                    Err(status) => {
+                        Outcome::Error(flare_im_core_protocol_grpc::google::rpc::Status {
+                            code: status.code().into(),
+                            message: "attachment resolution failed".into(),
+                            details: Vec::new(),
+                        })
+                    }
+                }),
+            })
+            .collect();
+        Ok(Response::new(ResolveSdkMediaAttachmentsResponse {
+            results,
+        }))
     }
 
     async fn get_file_info(

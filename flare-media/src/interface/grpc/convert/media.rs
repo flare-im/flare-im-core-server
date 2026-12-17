@@ -1,18 +1,18 @@
 //! 媒体 gRPC 入站请求到应用命令、查询与领域类型的转换。
 
 use flare_im_core_protocol_grpc::media::{
-    AccessControlEntry, CreateReferenceRequest, GetFileUrlRequest, InitiateDirectUploadRequest,
-    ProcessImageRequest, ProcessVideoRequest, UploadFileMetadata, UploadFileResponse,
-    UploadedPartInfo,
+    AccessControlEntry, CreateReferenceRequest, GetFileUrlRequest, GetFileUrlResponse,
+    InitiateDirectUploadRequest, ProcessImageRequest, ProcessVideoRequest, UploadFileMetadata,
+    UploadFileResponse, UploadedPartInfo,
 };
 use flare_im_server_runtime::error::{ErrorCode, Result};
 
-use super::file_info::to_proto_file_info;
+use super::file_info::{to_proto_file_info, to_proto_timestamp};
 use crate::application::handlers::{
     AttachReferenceCommand, FileUrlQuery, InitiateDirectUploadCommand, ProcessMediaCommand,
     UploadedFile,
 };
-use crate::domain::{MediaOperation, UploadFileSpec, UploadedPartRecord};
+use crate::domain::{MediaOperation, PresignedUrl, UploadFileSpec, UploadedPartRecord};
 
 fn non_empty(value: String) -> Option<String> {
     (!value.is_empty()).then_some(value)
@@ -48,6 +48,18 @@ impl From<GetFileUrlRequest> for FileUrlQuery {
             retention_protected: request.retention_protected,
             conversation_id: request.conversation_id,
             message_seq: request.message_seq,
+        }
+    }
+}
+
+impl From<PresignedUrl> for GetFileUrlResponse {
+    fn from(url: PresignedUrl) -> Self {
+        Self {
+            url: url.url,
+            cdn_url: url.cdn_url,
+            expires_at: Some(to_proto_timestamp(url.expires_at)),
+            success: true,
+            error_message: String::new(),
         }
     }
 }

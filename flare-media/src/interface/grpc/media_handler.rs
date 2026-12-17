@@ -473,13 +473,7 @@ impl MediaService for MediaGrpcHandler {
             .handle_get_file_url(&ctx, req.into())
             .await
             .into_grpc()?;
-        Ok(Response::new(GetFileUrlResponse {
-            url: presigned.url,
-            cdn_url: presigned.cdn_url,
-            expires_at: Some(to_proto_timestamp(presigned.expires_at)),
-            success: true,
-            error_message: String::new(),
-        }))
+        Ok(Response::new(presigned.into()))
     }
 
     #[instrument(skip(self, request))]

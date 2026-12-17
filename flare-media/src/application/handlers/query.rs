@@ -168,6 +168,43 @@ impl MediaQueryHandler {
             .await
     }
 
+    /// Resolve message-bound reads with the same authorization and signer as a single read.
+    pub async fn handle_resolve_sdk_media_attachments(
+        &self,
+        ctx: &Context,
+        requests: Vec<FileUrlQuery>,
+    ) -> Result<Vec<Result<PresignedUrl>>> {
+        crate::domain::aggregate::require_app(ctx)?;
+        crate::domain::aggregate::require_owner(ctx)?;
+        if !(1..=50).contains(&requests.len()) {
+            return Err(flare_im_server_runtime::flare_err!(
+                ErrorCode::InvalidParameter,
+                "attachment batch must contain 1 to 50 requests"
+            ));
+        }
+        // Bounded concurrency keeps a window from multiplying load on the reader.
+        // buffered preserves the input order while independently resolving each item.
+        use futures_util::{StreamExt, stream};
+        Ok(stream::iter(requests)
+            .map(|request| async move {
+                if request.file_id.is_empty()
+                    || request.file_id.len() > 128
+                    || request.file_id.trim() != request.file_id
+                    || request.conversation_id.is_empty()
+                    || request.message_seq <= 0
+                {
+                    return Err(flare_im_server_runtime::flare_err!(
+                        ErrorCode::InvalidParameter,
+                        "invalid message attachment reference"
+                    ));
+                }
+                self.handle_get_file_url(ctx, request).await
+            })
+            .buffered(8)
+            .collect()
+            .await)
+    }
+
     pub async fn handle_download_file(
         &self,
         ctx: &Context,

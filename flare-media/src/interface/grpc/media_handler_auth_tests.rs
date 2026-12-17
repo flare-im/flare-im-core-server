@@ -100,8 +100,19 @@ async fn serve_with_resolvers(
     let inventory =
         crate::interface::grpc::authenticated_inventory_service(handler.clone(), verifier.clone())
             .unwrap();
+    let user_routes = tower::Layer::layer(
+        &flare_im_core_service_kit::staff_context::management_rpc_layer(
+            "flare.media.v1.MediaUserService",
+            verifier.clone(),
+        )
+        .unwrap(),
+        flare_im_core_protocol_grpc::media::media_user_service_server::MediaUserServiceServer::new(
+            handler.clone(),
+        ),
+    );
     tokio::spawn(
         tonic::transport::Server::builder()
+            .add_service(user_routes)
             .add_service(inventory)
             .add_service(authenticated_media_service(handler, verifier))
             .serve_with_incoming(tonic::transport::server::TcpIncoming::from(listener)),
@@ -557,6 +568,83 @@ async fn app_user_file_urls_require_signed_login_and_app_and_check_a_named_messa
                 .unwrap_err()
                 .code(),
             Code::PermissionDenied
+        );
+    }
+}
+
+#[tokio::test]
+async fn attachment_batch_checks_signed_user_audience_and_app() {
+    use flare_im_core_protocol_grpc::media::{
+        GetFileUrlRequest, ResolveSdkMediaAttachmentsRequest,
+        media_user_service_client::MediaUserServiceClient,
+        resolve_sdk_media_attachment_result::Outcome,
+    };
+    let h = serve().await;
+    let owned = upload(&h, "app-a", "owner").await;
+    let request = || ResolveSdkMediaAttachmentsRequest {
+        requests: vec![GetFileUrlRequest {
+            file_id: owned.clone(),
+            conversation_id: "chat".into(),
+            message_seq: 7,
+            expires_in: 60,
+            ..Default::default()
+        }],
+    };
+    let mut client = MediaUserServiceClient::new(h.channel.clone());
+    assert_eq!(
+        client
+            .resolve_sdk_media_attachments(raw(request(), None, "app-a", "owner"))
+            .await
+            .unwrap_err()
+            .code(),
+        Code::Unauthenticated
+    );
+    for actor in [SignedActorType::Service, SignedActorType::Staff] {
+        let signed = token(&h.signer, actor, "app-a", "owner");
+        assert_eq!(
+            client
+                .resolve_sdk_media_attachments(raw(request(), Some(&signed), "app-a", "owner"))
+                .await
+                .unwrap_err()
+                .code(),
+            Code::PermissionDenied
+        );
+    }
+    let signed = token(&h.signer, SignedActorType::User, "app-b", "owner");
+    let reply = client
+        .resolve_sdk_media_attachments(raw(request(), Some(&signed), "app-a", "owner"))
+        .await
+        .unwrap()
+        .into_inner();
+    let Some(Outcome::Error(error)) = &reply.results[0].outcome else {
+        panic!("foreign attachment disclosed")
+    };
+    assert_eq!(error.code, i32::from(Code::NotFound));
+    assert!(error.details.is_empty());
+    assert_eq!(error.message, "attachment resolution failed");
+
+    let signed = token(&h.signer, SignedActorType::User, "app-a", "owner");
+    let reply = client
+        .resolve_sdk_media_attachments(raw(request(), Some(&signed), "app-b", "impostor"))
+        .await
+        .unwrap()
+        .into_inner();
+    assert!(
+        matches!(&reply.results[0].outcome, Some(Outcome::Access(access)) if access.success && !access.url.is_empty())
+    );
+    for invalid in [vec![], vec![request().requests[0].clone(); 51]] {
+        assert_eq!(
+            client
+                .resolve_sdk_media_attachments(raw(
+                    ResolveSdkMediaAttachmentsRequest { requests: invalid },
+                    Some(&signed),
+                    "app-b",
+                    "impostor"
+                ))
+                .await
+                .unwrap_err()
+                .code(),
+            Code::InvalidArgument
         );
     }
 }

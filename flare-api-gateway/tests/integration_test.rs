@@ -87,6 +87,11 @@ fn public_descriptor_mounts_each_route_on_its_service_owner() {
             "MediaUserService/CompleteDirectUpload",
         ),
         (
+            Method::POST,
+            "/api/v1/medias/attachments/resolve",
+            "MediaUserService/ResolveSdkMediaAttachments",
+        ),
+        (
             Method::GET,
             "/api/v1/medias/files/file-a",
             "MediaUserService/ServeFile",
@@ -165,4 +170,27 @@ fn api_key_routes_bind_the_app_and_scope_to_the_rpc() {
         );
         assert!(routes.find(&[Audience::User], &method, &path).is_none());
     }
+}
+
+#[test]
+fn attachment_batch_transcodes_exact_message_sequences() {
+    use flare_im_core_protocol_grpc::media::ResolveSdkMediaAttachmentsRequest;
+    use flare_im_server_runtime::gateway::transcode::{decode_request, encode_json};
+    let routes = public_routes(true).expect("Core public descriptor");
+    let (binding, params) = routes
+        .find(
+            &[Audience::User],
+            &Method::POST,
+            "/api/v1/medias/attachments/resolve",
+        )
+        .expect("attachment query route");
+    let request = decode_request(binding, &params, None,
+        br#"{"requests":[{"file_id":"file-a","conversation_id":"chat","message_seq":"9223372036854775806"},{"file_id":"file-b","conversation_id":"chat","message_seq":"7"}]}"#
+    ).unwrap();
+    let typed: ResolveSdkMediaAttachmentsRequest = request.transcode_to().unwrap();
+    assert_eq!(typed.requests[0].message_seq, i64::MAX - 1);
+    assert_eq!(typed.requests[1].message_seq, 7);
+    let json = encode_json(&request).unwrap();
+    assert_eq!(json["requests"][0]["message_seq"], "9223372036854775806");
+    assert_eq!(json["requests"][1]["file_id"], "file-b");
 }
