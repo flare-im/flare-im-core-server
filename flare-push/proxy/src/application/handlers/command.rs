@@ -185,5 +185,8 @@ impl PushProxyCommandHandler {
     }
 }
 
+mod test_push;
+pub use test_push::TestPushHandler;
+
 #[cfg(test)]
 mod tests;

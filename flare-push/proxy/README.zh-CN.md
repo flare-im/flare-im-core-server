@@ -16,6 +16,8 @@
 - **ReportPushReceipts**：设备收到推送后（iOS 通知扩展或应用进程）上报的到达回执，一次至多 100 条。只接受 API 网关代签的用户身份，应用与用户必须等于签名。通道（`apns`、`fcm`、`getui`）与来路（`extension`、`app`）都认得的回执写成推送决策链里的一条 `receipt`，并计入 `flare_push_receipts_total{vendor, app_version, path}`（应用版本超出 32 个 `[0-9A-Za-z._+-]` 字符的记为 `other`）；认不出的跳过。回执不影响投递。
 - **PushUserService.RegisterDeviceToken / InspectDeviceBinding**：用户登记、查看推送绑定，响应带 `deliverable`：签名里的应用在 `services.push_proxy.mobile_push_status_file`（控制台发布的 `flare.mobile-push-status/v1`，不含秘密，每次现读）里列出了请求的通道。不配置、读不出、schema 不对或过期都是 `false`。内部 `PushService` 的同名 RPC 不带这个字段。
 - **PushAdminService.AdminQueryPushTrace**：管理员查一个用户的推送决策链（在推送 Redis 里留 24 小时，由 Push Server、Push Worker 与本服务写），按一条消息查，或列最近 `limit` 条（缺省 20，至多 50）。只认 Admin Gateway 转发的 Staff 上下文，校验方式与 Online 的 `AdminListUserDevices` 相同（`core:users:read`，应用取自上下文）。写入端的配置在 `[services.push_proxy.trace]`。
+- **PushAdminService.AdminQueryPushHealth**（`core:push:read`）：本应用每个厂商（`apns`、`fcm`、`getui`、`jpush`）当前小时与最近 24 小时的成功、失败、死令牌数，以及最近一次失败的厂商原因码。Push Worker 在记决策链 `vendor` 那一环的同一处按小时累加在推送 Redis 里，格式见 `flare_im_core_contracts::push_health`。
+- **PushAdminService.AdminSendTestPush**（`core:push:write`，要求审计原因与幂等键）：给本应用一个用户的每条推送绑定（或点名的一台设备）发一条固定文案的测试通知。每个应用每分钟至多 6 次（`RESOURCE_EXHAUSTED`，原因 `PUSH_TEST_RATE_LIMITED`）；用户在本应用里没有绑定时是 `NOT_FOUND`（`PUSH_TEST_NO_BINDING`）。Push Server 不看在线与否、不过防打扰闸门，给每条绑定规划一条任务；Push Worker 按绑定的语言用固定文案发，不记用量。答复是 8 秒内从决策链里读到的各设备厂商结果，`pending` 表示还有设备没等到。两个接口都不返回令牌和秘密，都记 `admin_audit`。
 - 模板、定时推送、查询状态等 RPC 当前返回 `Unimplemented`，可按需扩展。
 
 ## 配置

@@ -1,4 +1,4 @@
-//! 推送代理的命令：入队、设备绑定、到达回执。
+//! 推送代理的命令：入队、设备绑定、到达回执、员工测试推送。
 
 use crate::domain::PushSubmissionKind;
 use crate::domain::aggregate::device_binding::{DeviceRegistration, RevocationScope};
@@ -62,4 +62,17 @@ pub struct ReportPushReceipts {
     /// 已按指标标签规则清洗。
     pub app_version: String,
     pub receipts: Vec<AcceptedReceipt>,
+}
+
+/// 员工给本应用一个用户发测试推送（应用取自已验证的员工上下文）。
+#[derive(Debug, Clone)]
+pub struct SendTestPush {
+    pub app_id: String,
+    pub user_id: String,
+    /// 只发这一台；`None` 时发给这个用户的每条绑定。
+    pub device_id: Option<String>,
+    /// 网关传来的幂等键：同一个键算出同一个测试推送标识。
+    pub idempotency_key: String,
+    /// 规范化后的 `AdminSendTestPushRequest`，入队适配器据此建信封。
+    pub encoded: Vec<u8>,
 }

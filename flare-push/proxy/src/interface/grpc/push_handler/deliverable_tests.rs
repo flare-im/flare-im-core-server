@@ -71,6 +71,19 @@ impl PushTraceReader for Accepting {
 }
 
 #[async_trait::async_trait]
+impl crate::domain::ports::PushHealthReader for Accepting {
+    async fn buckets(
+        &self,
+        _: &str,
+        providers: &[&str],
+        _: &[String],
+    ) -> Result<Vec<Vec<flare_im_core_contracts::push_health::HealthBucket>>, TraceReadUnavailable>
+    {
+        Ok(vec![Vec::new(); providers.len()])
+    }
+}
+
+#[async_trait::async_trait]
 impl DeviceBindingRegistry for Accepting {
     async fn register(&self, _: &DevicePushToken, _: &str, _: i64) -> Result<(), BindingError> {
         Ok(())
@@ -110,7 +123,7 @@ fn handler(status_file: Option<PathBuf>) -> PushServiceHandler {
         fake.clone(),
         Arc::new(PushStatusFile::new(status_file)),
     );
-    let query = PushProxyQueryHandler::new(fake.clone(), fake);
+    let query = PushProxyQueryHandler::new(fake.clone(), fake.clone(), fake);
     PushServiceHandler::new(Arc::new(command), Arc::new(query), None)
 }
 

@@ -50,4 +50,13 @@ pub struct PushEnvelope {
     pub headers: HashMap<String, String>,
     /// 信封没带载荷时为 `None`，路由按参数错误拒绝。
     pub content: Option<PushEnvelopeContent>,
+    /// 员工测试推送（SYSTEM 信封，`system_type` 是测试推送）时的目标设备。
+    pub test: Option<TestPushTarget>,
+}
+
+/// 员工测试推送：给信封里唯一一个用户的这些设备（为空时是全部有绑定的设备）各规划一条任务，
+/// 不看在线与否，不过防打扰闸门。
+#[derive(Clone, Debug, Default, PartialEq)]
+pub struct TestPushTarget {
+    pub device_ids: Vec<String>,
 }

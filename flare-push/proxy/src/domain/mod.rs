@@ -10,6 +10,8 @@ pub enum PushSubmissionKind {
     Notification,
     Custom,
     Capability,
+    /// 员工测试推送：`encoded` 是 `AdminSendTestPushRequest`，`task_id` 是测试推送的标识。
+    Test,
 }
 
 /// 代理能说出的任务状态：已写进推送 Topic。下游（Push Server / Worker）不回写任务状态，

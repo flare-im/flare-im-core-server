@@ -30,7 +30,9 @@ use flare_im_core_protocol_grpc::push::push_admin_service_server::{
     PushAdminService, PushAdminServiceServer,
 };
 use flare_im_core_protocol_grpc::push::{
-    AdminQueryPushTraceRequest, AdminQueryPushTraceResponse, PushTraceEntryView, PushTraceView,
+    AdminQueryPushHealthRequest, AdminQueryPushHealthResponse, AdminQueryPushTraceRequest,
+    AdminQueryPushTraceResponse, AdminSendTestPushRequest, AdminSendTestPushResponse,
+    PushHealthCounts, PushProviderHealth, PushTraceEntryView, PushTraceView, TestPushResult,
 };
 use flare_im_core_protocol_grpc::signaling::online::online_admin_service_server::{
     OnlineAdminService, OnlineAdminServiceServer,
@@ -42,7 +44,7 @@ use flare_im_core_service_kit::staff_context::{
 use flare_im_server_runtime::auth::kid;
 use flare_im_server_runtime::auth::management::permission::{
     APP_KICK, APP_READ, CAPABILITIES_READ, CAPABILITIES_WRITE, CONVERSATIONS_READ, PLUGINS_READ,
-    PLUGINS_WRITE, USERS_KICK, USERS_READ,
+    PLUGINS_WRITE, PUSH_READ, PUSH_WRITE, USERS_KICK, USERS_READ,
 };
 use flare_im_server_runtime::{
     SignedActorType, SignedContextIdentity, SignedContextSigner, SignedContextVerifier,
@@ -376,6 +378,82 @@ impl PushAdminService for Fakes {
             user_id,
             traces,
         }))
+    }
+
+    /// 与真实服务一样只认 `core:push:read`：fcm 有一次失败，其余厂商全零。
+    async fn admin_query_push_health(
+        &self,
+        request: GrpcRequest<AdminQueryPushHealthRequest>,
+    ) -> Result<GrpcResponse<AdminQueryPushHealthResponse>, Status> {
+        self.recorder
+            .record("AdminQueryPushHealth", &request, String::new());
+        let staff = require_staff_any(&request, &self.rpc_verifier, &[PUSH_READ])?;
+        flare_im_core_service_kit::staff_context::audit_management_read(
+            &staff,
+            "push.health",
+            &staff.app_id,
+        );
+        let row = |provider: &str, failure: u32, code: &str| PushProviderHealth {
+            provider: provider.into(),
+            last_hour: Some(PushHealthCounts {
+                success: 2,
+                failure,
+                dead_tokens: 0,
+            }),
+            last_day: Some(PushHealthCounts {
+                success: 20,
+                failure,
+                dead_tokens: failure,
+            }),
+            last_error_code: code.into(),
+            last_error_at_ms: if code.is_empty() {
+                0
+            } else {
+                1_700_000_000_000
+            },
+        };
+        Ok(GrpcResponse::new(AdminQueryPushHealthResponse {
+            providers: vec![
+                row("apns", 0, ""),
+                row("fcm", 1, "UNREGISTERED"),
+                row("getui", 0, ""),
+                row("jpush", 0, ""),
+            ],
+        }))
+    }
+
+    /// 与真实服务一样只认 `core:push:write`：`u1` 有一台手机，`u-none` 没有绑定，`u-busy` 被限频。
+    async fn admin_send_test_push(
+        &self,
+        request: GrpcRequest<AdminSendTestPushRequest>,
+    ) -> Result<GrpcResponse<AdminSendTestPushResponse>, Status> {
+        let r = request.get_ref();
+        let summary = format!(
+            "user_id={} device_id={}",
+            r.user_id,
+            r.device_id.as_deref().unwrap_or("-")
+        );
+        self.recorder.record("AdminSendTestPush", &request, summary);
+        require_staff_any(&request, &self.rpc_verifier, &[PUSH_WRITE])?;
+        let refusal = |code, reason: &str| {
+            flare_im_server_runtime::gateway::errors::GatewayError::rpc_status(code, reason, "")
+        };
+        match r.user_id.as_str() {
+            "u-none" => Err(refusal(tonic::Code::NotFound, "PUSH_TEST_NO_BINDING")),
+            "u-busy" => Err(refusal(
+                tonic::Code::ResourceExhausted,
+                "PUSH_TEST_RATE_LIMITED",
+            )),
+            _ => Ok(GrpcResponse::new(AdminSendTestPushResponse {
+                results: vec![TestPushResult {
+                    device_id: "d1".into(),
+                    provider: "fcm".into(),
+                    outcome: "accepted".into(),
+                    code: String::new(),
+                }],
+                pending: false,
+            })),
+        }
     }
 }
 
@@ -867,6 +945,8 @@ pub const OPS_ROUTES: &[(&str, &str)] = &[
     ("GET", "/api/v1/admin/users/u1/devices"),
     ("GET", "/api/v1/admin/users/u1/presence"),
     ("GET", "/api/v1/admin/users/u1/push-traces"),
+    ("GET", "/api/v1/admin/push/health"),
+    ("POST", "/api/v1/admin/push/tests"),
     ("POST", "/api/v1/admin/users/u1/kick"),
     ("POST", "/api/v1/admin/users/u1/devices/d1/kick"),
     ("POST", "/api/v1/admin/app/kick-all"),

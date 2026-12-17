@@ -78,6 +78,30 @@ pub fn audit_management_read(staff: &VerifiedStaff, operation: &'static str, tar
     );
 }
 
+/// 员工写操作的审计：字段同 [`audit_management_read`]，`access = "write"`，另记幂等键与结果（只放计数与
+/// 状态，不放令牌、凭据或内容）。
+pub fn audit_management_write(
+    staff: &VerifiedStaff,
+    operation: &'static str,
+    target: &str,
+    idempotency_key: &str,
+    outcome: &str,
+) {
+    tracing::info!(
+        target: "admin_audit",
+        access = "write",
+        route = operation,
+        actor_id = %staff.actor_id,
+        app_id = %staff.app_id,
+        request_id = %staff.request_id,
+        target = %target.chars().take(128).collect::<String>().escape_debug(),
+        audit_reason = %staff.reason.as_deref().unwrap_or_default().escape_debug(),
+        idempotency_key = %idempotency_key.chars().take(128).collect::<String>().escape_debug(),
+        outcome = %outcome.chars().take(128).collect::<String>().escape_debug(),
+        "admin command completed"
+    );
+}
+
 pub fn management_staff<T>(
     request: &Request<T>,
     permission: &str,

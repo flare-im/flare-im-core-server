@@ -606,3 +606,138 @@ async fn server_revocation_by_identity_session_and_by_app() {
         Ok(0)
     );
 }
+
+/// Test pushes list a user's devices: only this app's and user's rows, one per device, never a token.
+#[test]
+fn bound_devices_are_this_users_unique_devices() {
+    let row = |app: &str, user: &str, provider: &str, device: &str| {
+        serde_json::to_string(&DevicePushToken {
+            app_id: app.into(),
+            user_id: user.into(),
+            device_id: device.into(),
+            provider: provider.into(),
+            token: format!("{provider}-secret-token"),
+            registration_id: "generation".into(),
+            ..Default::default()
+        })
+        .unwrap()
+    };
+    let rows = vec![
+        row("app-1", "u-1", "getui", "phone"),
+        row("app-1", "u-1", "fcm", "phone"),
+        row("app-1", "u-1", "apns", "ipad"),
+        row("app-2", "u-1", "apns", "other-app"),
+        row("app-1", "u-2", "apns", "other-user"),
+        "not json".to_string(),
+    ];
+    let devices = bound_devices_of("app-1", "u-1", &rows);
+    assert_eq!(
+        devices,
+        vec![
+            BoundDevice {
+                device_id: "ipad".into(),
+                provider: "apns".into()
+            },
+            BoundDevice {
+                device_id: "phone".into(),
+                provider: "getui".into()
+            },
+        ]
+    );
+    assert!(!format!("{devices:?}").contains("secret"));
+}
+
+/// Against a private Redis: a test push lists the user's devices through HVALS, the rate limit
+/// lets six tests a minute through and refuses the seventh per app, and health buckets written in
+/// the worker's layout read back per provider and hour.
+#[tokio::test]
+#[ignore = "explicit private Redis binary; never an installed registry"]
+async fn test_push_listing_rate_limit_and_health_read_a_real_redis() {
+    use crate::domain::aggregate::test_push::TestPushError;
+    use crate::domain::ports::{DeviceBindingDirectory, PushHealthReader, TestPushRateLimiter};
+    use crate::infrastructure::adapters::{PushHealthStore, TestPushRateRedis};
+    use flare_im_core_contracts::push_health::{HealthCounts, health_key};
+    use flare_im_core_service_kit::redis_connection::{
+        RedisConnectionLimits, SharedRedisConnection,
+    };
+
+    let (_guard, client, registry) = private_registry().await;
+    let mut conn = client.get_multiplexed_tokio_connection().await.unwrap();
+    let key = device_push_token_registry_key("binding-test", "app-1", "u-1");
+    let row = DevicePushToken {
+        app_id: "app-1".into(),
+        user_id: "u-1".into(),
+        device_id: "phone".into(),
+        provider: "apns".into(),
+        token: "secret-token".into(),
+        ..Default::default()
+    };
+    let _: () = conn
+        .hset(&key, "apns:phone", serde_json::to_string(&row).unwrap())
+        .await
+        .unwrap();
+    let devices = registry.bound_devices("app-1", "u-1").await.unwrap();
+    assert_eq!(devices.len(), 1);
+    assert_eq!(devices[0].device_id, "phone");
+    assert!(
+        registry
+            .bound_devices("app-2", "u-1")
+            .await
+            .unwrap()
+            .is_empty()
+    );
+
+    let shared = std::sync::Arc::new(SharedRedisConnection::new(
+        client.clone(),
+        RedisConnectionLimits::default(),
+    ));
+    let limiter = TestPushRateRedis::new(shared.clone());
+    for _ in 0..6 {
+        limiter.admit("app-1").await.unwrap();
+    }
+    assert_eq!(
+        limiter.admit("app-1").await,
+        Err(TestPushError::RateLimited)
+    );
+    limiter.admit("app-2").await.unwrap();
+
+    let _: () = redis::cmd("HSET")
+        .arg(health_key("app-1", "fcm", "2024111208"))
+        .arg(&[
+            "ok",
+            "4",
+            "fail",
+            "2",
+            "dead",
+            "1",
+            "last_code",
+            "UNREGISTERED",
+            "last_at",
+            "77",
+        ])
+        .query_async(&mut conn)
+        .await
+        .unwrap();
+    let store = PushHealthStore::new(shared);
+    let hours = vec!["2024111208".to_string(), "2024111207".to_string()];
+    let buckets = store
+        .buckets("app-1", &["apns", "fcm"], &hours)
+        .await
+        .unwrap();
+    assert_eq!(buckets.len(), 2);
+    assert!(
+        buckets[0]
+            .iter()
+            .all(|bucket| bucket.counts == HealthCounts::default())
+    );
+    assert_eq!(
+        buckets[1][0].counts,
+        HealthCounts {
+            success: 4,
+            failure: 2,
+            dead_tokens: 1
+        }
+    );
+    assert_eq!(buckets[1][0].last_code.as_deref(), Some("UNREGISTERED"));
+    assert_eq!(buckets[1][1].counts, HealthCounts::default());
+}

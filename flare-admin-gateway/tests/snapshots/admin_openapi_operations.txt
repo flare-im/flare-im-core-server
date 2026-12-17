@@ -36,6 +36,7 @@ GET /api/v1/admin/messages/{message_id}/events
 GET /api/v1/admin/plugin-registry/bindings/{binding_id}/config
 GET /api/v1/admin/plugin-registry/status
 GET /api/v1/admin/plugins
+GET /api/v1/admin/push/health
 GET /api/v1/admin/users/{user_id}/devices
 GET /api/v1/admin/users/{user_id}/presence
 GET /api/v1/admin/users/{user_id}/push-traces
@@ -59,6 +60,7 @@ POST /api/v1/admin/messages/write-ledger/query
 POST /api/v1/admin/plugin-admin/{plugin_id}/{permission}/dispatch
 POST /api/v1/admin/plugin-admin/{plugin_id}/{permission}/query
 POST /api/v1/admin/plugin-registry/dev
+POST /api/v1/admin/push/tests
 POST /api/v1/admin/users/{user_id}/devices/{device_id}/kick
 POST /api/v1/admin/users/{user_id}/kick
 PUT /api/v1/admin/capabilities/app/{capability_id}

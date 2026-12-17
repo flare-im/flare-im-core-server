@@ -145,7 +145,7 @@ deployment_scope = true
             .unwrap();
 
     let routes = management_routes().unwrap();
-    assert_eq!(routes.bindings().len(), 71);
+    assert_eq!(routes.bindings().len(), 73);
     let expected = admin_openapi().unwrap();
     let mut success_calls = 0;
     for binding in routes.bindings() {
@@ -291,6 +291,6 @@ deployment_scope = true
         .iter()
         .map(|(path, operations)| (path, operations.as_object().unwrap().len()))
         .collect();
-    assert_eq!(operation_counts.values().sum::<usize>(), 71);
+    assert_eq!(operation_counts.values().sum::<usize>(), 73);
     server.abort();
 }

@@ -1443,3 +1443,6 @@ fn online_recipients(publisher: &MockPushTaskPublisher) -> Vec<Vec<String>> {
 
 /// 按设备判定在线、按设备发离线任务，以及提示事实与偏好的单元判定。
 mod device_push_tests;
+
+/// 员工测试推送：每条绑定（或点名的那一台）各一条离线任务，不看在线与否。
+mod test_push_tests;

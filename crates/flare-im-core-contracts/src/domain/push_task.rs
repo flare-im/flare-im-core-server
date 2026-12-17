@@ -90,3 +90,17 @@ pub struct PushTask {
     /// 摘要通知代表的会话数（处置为 `Digest` 时）。
     pub digest_conversations: u32,
 }
+
+/// 员工测试推送在 Push Proxy 提交的 SYSTEM 信封上的 `system_type`。
+pub const TEST_PUSH_SYSTEM_TYPE: &str = "flare.push.test";
+
+/// push-server 给测试推送规划出的每条任务都带这个头：push-worker 据此用固定文案、不记用量、
+/// 不进摘要合并。
+pub const TEST_TASK_HEADER: &str = "x-flare-push-test";
+
+impl PushTask {
+    /// 这条任务是不是员工测试推送。
+    pub fn is_test(&self) -> bool {
+        self.headers.contains_key(TEST_TASK_HEADER)
+    }
+}

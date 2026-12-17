@@ -4,4 +4,4 @@ pub mod commands;
 pub mod handlers;
 pub mod queries;
 
-pub use handlers::{PushProxyCommandHandler, PushProxyQueryHandler};
+pub use handlers::{PushProxyCommandHandler, PushProxyQueryHandler, TestPushHandler};

@@ -813,6 +813,18 @@ never message content or tokens. All three processes write through one recorder
 configured in `[services.<service>.trace]`; a full queue or an unreachable Redis drops entries and
 counts them in `flare_push_trace_dropped_total{service}` instead of delaying a push.
 
+The same call that writes a `vendor` entry also counts the vendor's hourly delivery health in
+`push:health:{app}:{provider}:{yyyymmddhh}` (UTC hour, a hash of `ok`, `fail`, `dead`, `last_code`,
+`last_at`, kept 25 hours): `accepted` is a success, `invalid_token` a failure and a dead token,
+`terminal`, `retryable`, `expired` and `breaker_open` a failure with its code; `switched`,
+`coalesced` and `throttled` are not counted. Admin Gateway `GET /api/v1/admin/push/health`
+(`core:push:read`) sums the current hour and the last 24. `POST /api/v1/admin/push/tests`
+(`core:push:write`, 6 per app per minute) sends a staff test push: Push Proxy enqueues a SYSTEM
+envelope whose `system_type` is `flare.push.test` and whose id is the test id; Push Server plans
+one task per binding of that one user (or the named device) without the gate, marked with the
+`x-flare-push-test` header; Push Worker sends fixed copy in the binding's language, outside usage
+and the digest hold; Push Proxy reads each device's `vendor` result from the trace for up to 8 s.
+
 Devices report arrival receipts through API Gateway `POST /api/v1/push/receipts` (at most 100
 per call, same identity rules as the push-token routes); Push Proxy writes a `receipt` entry for
 each and counts `flare_push_receipts_total{vendor, app_version, path}`. Divided by the worker's

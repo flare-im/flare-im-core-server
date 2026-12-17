@@ -172,9 +172,12 @@ impl DevicePush {
         let latency = started.elapsed();
         drop(slot);
         ticket.finish(breaker_signal(&outcome));
-        runtime
-            .usage
-            .push_attempt(&task.app_id, vendor.as_str(), usage_outcome(&outcome));
+        // A staff test push is not the application's usage.
+        if !task.is_test() {
+            runtime
+                .usage
+                .push_attempt(&task.app_id, vendor.as_str(), usage_outcome(&outcome));
+        }
         if reached_vendor(&outcome) {
             vendor_metrics::record_latency(vendor, latency);
         }
@@ -406,8 +409,9 @@ impl DeviceBindingsDelivery for DevicePush {
             }
         }
         if let Some((vendor, until, binding)) = throttled {
-            if is_coalesced_task(task) {
-                // A held task the coalescer handed back: it keeps holding it.
+            if is_coalesced_task(task) || task.is_test() {
+                // A held task the coalescer handed back keeps being held; a staff test push is
+                // never merged into a digest, the broker redelivers it within its short expiry.
                 return Err(throttled_error());
             }
             return match self
@@ -872,5 +876,49 @@ mod tests {
             throttle_window(Some(Duration::from_secs(86_400))),
             MAX_THROTTLE
         );
+    }
+
+    /// A staff test push is not the application's usage, and a throttled one is never held for a
+    /// digest: it comes back to the broker instead.
+    #[tokio::test]
+    async fn a_test_push_is_not_usage_and_is_never_held() {
+        let base = runtime(VendorLimits::defaults);
+        let usage = UsageRecorder::unpublished("push-worker-test");
+        let shared = Arc::new(DeliveryRuntime {
+            binding_order: base.binding_order.clone(),
+            governance: base.governance.clone(),
+            coalescer: base.coalescer.clone(),
+            trace: VendorTrace::disabled(),
+            usage: usage.clone(),
+        });
+        let mut test = task();
+        test.headers.insert(
+            flare_im_core_contracts::domain::push_task::TEST_TASK_HEADER.into(),
+            "1".into(),
+        );
+        let fcm = Scripted::new(vec![]);
+        let push = device_push(shared.clone(), vec![(Vendor::Fcm, fcm.clone())]);
+        push.deliver_bindings(&Ctx::default(), &test, vec![binding("fcm")])
+            .await
+            .expect("accepted");
+        assert_eq!(fcm.calls(), 1);
+        assert!(usage.live().is_empty(), "a test push is not counted");
+        push.deliver_bindings(&Ctx::default(), &task(), vec![binding("fcm")])
+            .await
+            .expect("accepted");
+        assert!(!usage.live().is_empty(), "an ordinary push is counted");
+
+        let getui = Scripted::new(vec![BindingOutcome::Throttled {
+            retry_after: Some(Duration::from_secs(30)),
+            code: "10005".into(),
+            scope: ThrottleScope::Application,
+        }]);
+        let push = device_push(shared.clone(), vec![(Vendor::Getui, getui)]);
+        let error = push
+            .deliver_bindings(&Ctx::default(), &test, vec![binding("getui")])
+            .await
+            .expect_err("a throttled test push is redelivered, not held");
+        assert_eq!(error.code(), throttled_error().code());
+        assert_eq!(shared.coalescer.held_devices(), 0);
     }
 }

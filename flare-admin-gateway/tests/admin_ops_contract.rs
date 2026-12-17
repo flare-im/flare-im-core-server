@@ -92,7 +92,7 @@ async fn write_routes_require_audit_reason_and_idempotency() {
         .iter()
         .filter(|(method, path)| is_write(method, path))
         .collect();
-    assert_eq!(writes.len(), 3);
+    assert_eq!(writes.len(), 4);
     for (method, path) in &writes {
         let token = h.gateway.token_for(method, path);
         for (header, error) in [
@@ -438,6 +438,94 @@ async fn list_user_push_traces_shape() {
     assert_eq!(status, StatusCode::SERVICE_UNAVAILABLE, "{body}");
     assert_eq!(reason(&body), "UNAVAILABLE");
     assert!(!body.to_string().contains("id-secret-1"));
+}
+
+/// 投递健康：`core:push:read`，按厂商一行，计数为零照样有字段。
+#[tokio::test]
+async fn push_health_shape() {
+    let h = harness(true).await;
+    assert_eq!(
+        descriptor_permission("GET", "/api/v1/admin/push/health").as_deref(),
+        Some("core:push:read")
+    );
+    let (status, body) = send(
+        &h.router,
+        admin_request("GET", "/api/v1/admin/push/health", &h.gateway),
+    )
+    .await;
+    assert_eq!(status, StatusCode::OK, "{body}");
+    let providers = body["data"]["providers"].as_array().expect("providers");
+    assert_eq!(providers.len(), 4);
+    let fcm = &providers[1];
+    assert_eq!(
+        keys(fcm),
+        sorted(&[
+            "provider",
+            "last_hour",
+            "last_day",
+            "last_error_code",
+            "last_error_at_ms"
+        ])
+    );
+    assert_eq!(fcm["provider"], "fcm");
+    assert_eq!(fcm["last_hour"]["failure"], 1);
+    assert_eq!(fcm["last_day"]["dead_tokens"], 1);
+    assert_eq!(fcm["last_error_code"], "UNREGISTERED");
+    assert_eq!(h.recorder.calls()[0].method, "AdminQueryPushHealth");
+}
+
+/// 测试推送：`core:push:write`，命令要审计原因与幂等键；请求体原样到 Push Proxy，类型化的拒绝原因
+/// （没有绑定 404、限频 429）原样回给控制台。
+#[tokio::test]
+async fn send_test_push_shape_and_refusals() {
+    let h = harness(true).await;
+    let path = "/api/v1/admin/push/tests";
+    assert_eq!(
+        descriptor_permission("POST", path).as_deref(),
+        Some("core:push:write")
+    );
+    let token = h.gateway.token_for("POST", path);
+    let (status, body) = send(
+        &h.router,
+        request_with_body(
+            "POST",
+            path,
+            Some(&token),
+            WRITE_HEADERS,
+            Some(r#"{"user_id":"u1","device_id":"d1"}"#),
+        ),
+    )
+    .await;
+    assert_eq!(status, StatusCode::OK, "{body}");
+    let result = &body["data"]["results"][0];
+    assert_eq!(keys(result), sorted(&["device_id", "provider", "outcome"]));
+    assert_eq!(result["outcome"], "accepted");
+    let calls = h.recorder.calls();
+    assert_eq!(calls[0].method, "AdminSendTestPush");
+    assert_eq!(calls[0].request, "user_id=u1 device_id=d1");
+
+    for (user, http, expected) in [
+        ("u-none", StatusCode::NOT_FOUND, "PUSH_TEST_NO_BINDING"),
+        (
+            "u-busy",
+            StatusCode::TOO_MANY_REQUESTS,
+            "PUSH_TEST_RATE_LIMITED",
+        ),
+    ] {
+        let (status, body) = send(
+            &h.router,
+            request_with_body(
+                "POST",
+                path,
+                Some(&token),
+                WRITE_HEADERS,
+                Some(&format!(r#"{{"user_id":"{user}"}}"#)),
+            ),
+        )
+        .await;
+        assert_eq!(status, http, "{body}");
+        assert_eq!(reason(&body), expected);
+    }
 }
 
 #[tokio::test]

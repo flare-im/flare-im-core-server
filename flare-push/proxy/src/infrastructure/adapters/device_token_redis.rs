@@ -7,6 +7,7 @@ use sha2::{Digest, Sha256};
 use std::time::Duration;
 
 use crate::domain::aggregate::device_binding::{BindingError, BindingView, RevocationScope};
+use crate::domain::aggregate::test_push::BoundDevice;
 const BUDGET: Duration = Duration::from_secs(3);
 /// Registries one app-wide revocation step walks (SSCAN COUNT hint).
 const APP_REVOCATION_PAGE: usize = 256;
@@ -430,6 +431,58 @@ impl crate::domain::ports::DeviceBindingRegistry for RedisDeviceTokenRegistry {
         id: &str,
     ) -> Result<BindingView, BindingError> {
         RedisDeviceTokenRegistry::inspect(self, app, user, provider, device, id).await
+    }
+}
+
+/// 登记行里测试推送要的那几个字段：令牌等其余字段不解析、不留在内存里。
+#[derive(serde::Deserialize)]
+struct BoundRow {
+    app_id: String,
+    user_id: String,
+    device_id: String,
+    provider: String,
+}
+
+/// 一个用户登记行里的设备：只认本应用本用户的行，按设备去重（同一台设备的多个厂商取先出现的）。
+fn bound_devices_of(app: &str, user: &str, rows: &[String]) -> Vec<BoundDevice> {
+    let mut devices: Vec<BoundDevice> = Vec::new();
+    for row in rows {
+        let Ok(row) = serde_json::from_str::<BoundRow>(row) else {
+            continue;
+        };
+        if row.app_id != app
+            || row.user_id != user
+            || row.device_id.is_empty()
+            || devices
+                .iter()
+                .any(|device| device.device_id == row.device_id)
+        {
+            continue;
+        }
+        devices.push(BoundDevice {
+            device_id: row.device_id,
+            provider: row.provider,
+        });
+    }
+    devices.sort_by(|a, b| a.device_id.cmp(&b.device_id));
+    devices
+}
+
+#[async_trait::async_trait]
+impl crate::domain::ports::DeviceBindingDirectory for RedisDeviceTokenRegistry {
+    async fn bound_devices(&self, app: &str, user: &str) -> Result<Vec<BoundDevice>, BindingError> {
+        let key = device_push_token_registry_key(&self.key_prefix, app, user);
+        let rows: Vec<String> = tokio::time::timeout(BUDGET, async {
+            let mut conn = self.client.get_multiplexed_tokio_connection().await?;
+            redis::cmd("HVALS")
+                .arg(&key)
+                .query_async::<Vec<String>>(&mut conn)
+                .await
+        })
+        .await
+        .map_err(|_| BindingError::Unavailable)?
+        .map_err(|_| BindingError::Unavailable)?;
+        Ok(bound_devices_of(app, user, &rows))
     }
 }
 

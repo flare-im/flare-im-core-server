@@ -35,6 +35,7 @@ mod task_shape;
 use task_shape::*;
 mod events;
 mod publication;
+mod test_push;
 
 #[derive(Clone)]
 pub struct PushRouterHandler {
@@ -700,7 +701,7 @@ impl PushRouterHandler {
     pub async fn handle_push_envelope(
         &self,
         ctx: &flare_im_server_runtime::context::Ctx,
-        envelope: PushEnvelope,
+        mut envelope: PushEnvelope,
     ) -> Result<()> {
         let app_id = self.request_app_id(ctx)?;
         if envelope.app_id != app_id {
@@ -709,6 +710,9 @@ impl PushRouterHandler {
                 "push envelope app does not match routing context",
             )
             .build_error());
+        }
+        if let Some(target) = envelope.test.take() {
+            return self.plan_test_push(ctx, app_id, envelope, target).await;
         }
         let target_user_ids = match envelope.target_type {
             PushTargetType::All => return unsupported_push_target("all"),

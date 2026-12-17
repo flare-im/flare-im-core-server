@@ -4,6 +4,7 @@ use tonic::Status;
 
 pub(super) mod device_binding;
 pub(super) mod push;
+pub(super) mod push_admin;
 pub(super) mod push_trace;
 pub(super) mod receipt;
 

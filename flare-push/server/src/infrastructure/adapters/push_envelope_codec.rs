@@ -2,7 +2,7 @@
 
 use std::collections::HashMap;
 
-use flare_im_core_contracts::domain::push_task::PushTaskPayloadKind;
+use flare_im_core_contracts::domain::push_task::{PushTaskPayloadKind, TEST_PUSH_SYSTEM_TYPE};
 use flare_im_core_protocol::common::{
     Ack, AckPayload, CustomData, CustomPayload, NotificationKind, NotificationMessage,
     NotificationPayload, NotificationPriority, PushAck, PushOptions, SystemPayload, ack,
@@ -11,11 +11,18 @@ use flare_im_core_protocol::common::{
 use flare_im_core_protocol_grpc::access_gateway;
 use prost::Message as _;
 
-use crate::domain::aggregate::{PushEnvelope, PushEnvelopeContent, PushTargetType};
+use crate::domain::aggregate::{PushEnvelope, PushEnvelopeContent, PushTargetType, TestPushTarget};
 
 impl From<flare_im_core_protocol::PushEnvelope> for PushEnvelope {
     fn from(envelope: flare_im_core_protocol::PushEnvelope) -> Self {
         let options = gateway_options(&envelope.options, &envelope.target_device_ids);
+        let test = matches!(
+            &envelope.payload,
+            Some(push_envelope::Payload::System(system)) if system.system_type == TEST_PUSH_SYSTEM_TYPE
+        )
+        .then(|| TestPushTarget {
+            device_ids: envelope.target_device_ids.clone(),
+        });
         let content = envelope.payload.map(|payload| {
             gateway_request(
                 &envelope.envelope_id,
@@ -34,6 +41,7 @@ impl From<flare_im_core_protocol::PushEnvelope> for PushEnvelope {
             expire_at: envelope.options.as_ref().and_then(|o| o.expire_at),
             headers: envelope.headers,
             content,
+            test,
         }
     }
 }
@@ -273,5 +281,36 @@ mod tests {
         });
         assert_eq!(envelope.target_type, PushTargetType::Unspecified);
         assert!(envelope.content.is_none());
+        assert!(envelope.test.is_none());
+    }
+
+    /// 只有测试推送的 SYSTEM 信封带测试目标；它的消息 ID 是信封 ID（决策链的键）。
+    #[test]
+    fn a_test_push_system_envelope_carries_its_target_devices() {
+        let system = |system_type: &str| flare_im_core_protocol::PushEnvelope {
+            envelope_id: "push-test-1".into(),
+            app_id: "t1".into(),
+            target_type: flare_im_core_protocol::PushTargetType::Users as i32,
+            target_user_ids: vec!["u1".into()],
+            target_device_ids: vec!["d1".into()],
+            payload_kind: flare_im_core_protocol::PushPayloadKind::System as i32,
+            payload: Some(push_envelope::Payload::System(SystemPayload {
+                system_type: system_type.into(),
+                ..Default::default()
+            })),
+            ..Default::default()
+        };
+        let envelope = PushEnvelope::from(system(TEST_PUSH_SYSTEM_TYPE));
+        assert_eq!(
+            envelope.test,
+            Some(TestPushTarget {
+                device_ids: vec!["d1".into()]
+            })
+        );
+        let content = envelope.content.expect("content");
+        assert_eq!(content.kind, PushTaskPayloadKind::Notification);
+        assert_eq!(content.message_id, "push-test-1");
+
+        assert!(PushEnvelope::from(system("maintenance")).test.is_none());
     }
 }

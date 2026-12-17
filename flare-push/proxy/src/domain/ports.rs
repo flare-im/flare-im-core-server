@@ -8,6 +8,8 @@ use flare_im_server_runtime::error::Result;
 use super::PushSubmission;
 use super::aggregate::device_binding::{BindingError, BindingView, RevocationScope};
 use super::aggregate::push_trace::{PushTraceRead, TraceReadUnavailable};
+use super::aggregate::test_push::{BoundDevice, TestPushError};
+use flare_im_core_contracts::push_health::HealthBucket;
 
 /// 推送入队端口：把 Push gRPC 请求写入推送 Topic。
 #[async_trait::async_trait]
@@ -76,4 +78,32 @@ pub trait PushTraceReader: Send + Sync {
         user_id: &str,
         limit: usize,
     ) -> std::result::Result<Vec<PushTraceRead>, TraceReadUnavailable>;
+}
+
+/// 一个用户在本应用里有推送绑定的设备（只读，测试推送用；不读令牌）。
+#[async_trait::async_trait]
+pub trait DeviceBindingDirectory: Send + Sync {
+    async fn bound_devices(
+        &self,
+        app_id: &str,
+        user_id: &str,
+    ) -> std::result::Result<Vec<BoundDevice>, BindingError>;
+}
+
+/// 测试推送按应用限频：放行这一次，或者这一分钟的次数已经用完。
+#[async_trait::async_trait]
+pub trait TestPushRateLimiter: Send + Sync {
+    async fn admit(&self, app_id: &str) -> std::result::Result<(), TestPushError>;
+}
+
+/// 推送投递健康读取（只读）。
+#[async_trait::async_trait]
+pub trait PushHealthReader: Send + Sync {
+    /// 一个应用各厂商在这些小时的桶：外层按 `providers`，内层按 `hours` 的顺序。
+    async fn buckets(
+        &self,
+        app_id: &str,
+        providers: &[&str],
+        hours: &[String],
+    ) -> std::result::Result<Vec<Vec<HealthBucket>>, TraceReadUnavailable>;
 }

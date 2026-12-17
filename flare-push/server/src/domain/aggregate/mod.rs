@@ -23,5 +23,7 @@ pub use notify_wave::{
     wave_state_ttl_ms,
 };
 pub use offline_lane::OfflineLane;
-pub use push_envelope::{EventDeliveryMode, PushEnvelope, PushEnvelopeContent, PushTargetType};
+pub use push_envelope::{
+    EventDeliveryMode, PushEnvelope, PushEnvelopeContent, PushTargetType, TestPushTarget,
+};
 pub use push_request::{EventPushRequest, MessagePushRequest, PushOptions};

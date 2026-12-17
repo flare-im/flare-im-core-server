@@ -12,11 +12,19 @@
 //!   什么都不做。
 //!
 //! 各服务读自己的 `[services.<service>.trace]`（嵌在服务私有段里的 [`PushTraceConfig`]）。
+//!
+//! push-worker 还经同一个队列累加厂商的投递健康（[`PushTraceRecorder::record_health`]，键与字段见
+//! [`flare_im_core_contracts::push_health`]）：同一批里同一个桶合成一次 `HINCRBY`，最近一次失败
+//! `HSET last_code last_at`，再 `EXPIRE` 25 小时。决策链关掉时健康计数也不写。
 
 use std::collections::{BTreeMap, BTreeSet};
 use std::sync::Arc;
 use std::time::{Duration, Instant};
 
+use flare_im_core_contracts::push_health::{
+    FIELD_DEAD, FIELD_FAIL, FIELD_LAST_AT, FIELD_LAST_CODE, FIELD_OK, HealthMark,
+    PUSH_HEALTH_TTL_SECS, health_hour, health_key,
+};
 use flare_im_core_contracts::push_trace::{
     PUSH_TRACE_INDEX_LIMIT, PUSH_TRACE_MAX_ENTRIES, PUSH_TRACE_TTL_SECS, PushTraceEntry,
     trace_index_key, trace_list_key,
@@ -175,8 +183,22 @@ struct TraceItem {
     json: String,
 }
 
+/// 队列里的一次健康计数：桶的键已经算好。
+#[derive(Debug, Clone, PartialEq, Eq)]
+struct HealthItem {
+    key: String,
+    at_ms: i64,
+    mark: HealthMark,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq)]
+enum QueueItem {
+    Trace(TraceItem),
+    Health(HealthItem),
+}
+
 struct RecorderInner {
-    tx: mpsc::Sender<TraceItem>,
+    tx: mpsc::Sender<QueueItem>,
     dropped: IntCounter,
 }
 
@@ -255,7 +277,27 @@ impl PushTraceRecorder {
             at_ms: entry.at_ms,
             json,
         };
-        if inner.tx.try_send(item).is_err() {
+        if inner.tx.try_send(QueueItem::Trace(item)).is_err() {
+            inner.dropped.inc();
+        }
+    }
+
+    /// 给 `provider` 这个小时的健康桶记一次厂商结果。和 [`Self::record`] 一样不阻塞、不失败；
+    /// 应用或厂商为空时丢掉。
+    pub fn record_health(&self, app_id: &str, provider: &str, at_ms: i64, mark: HealthMark) {
+        let Some(inner) = self.inner.as_ref() else {
+            return;
+        };
+        let (app_id, provider) = (app_id.trim(), provider.trim());
+        if app_id.is_empty() || provider.is_empty() {
+            return;
+        }
+        let item = HealthItem {
+            key: health_key(app_id, provider, &health_hour(at_ms)),
+            at_ms,
+            mark,
+        };
+        if inner.tx.try_send(QueueItem::Health(item)).is_err() {
             inner.dropped.inc();
         }
     }
@@ -284,7 +326,7 @@ struct TraceWriter {
 
 impl TraceWriter {
     /// 一直跑到所有写入端都被丢掉：每批写完再取下一批。
-    async fn run(mut self, mut rx: mpsc::Receiver<TraceItem>) {
+    async fn run(mut self, mut rx: mpsc::Receiver<QueueItem>) {
         let mut batch = Vec::with_capacity(self.batch);
         while let Some(first) = rx.recv().await {
             batch.push(first);
@@ -300,7 +342,7 @@ impl TraceWriter {
         }
     }
 
-    async fn write(&mut self, batch: &[TraceItem]) {
+    async fn write(&mut self, batch: &[QueueItem]) {
         if batch.is_empty() {
             return;
         }
@@ -331,16 +373,51 @@ impl TraceWriter {
     }
 }
 
+/// 一个健康桶在一批里的累计：三个计数与这批里最晚的一次失败。
+#[derive(Default)]
+struct HealthTally<'a> {
+    ok: u64,
+    fail: u64,
+    dead: u64,
+    last_failure: Option<(i64, &'a str)>,
+}
+
+impl<'a> HealthTally<'a> {
+    fn add(&mut self, item: &'a HealthItem) {
+        match &item.mark {
+            HealthMark::Success => self.ok += 1,
+            HealthMark::DeadToken => {
+                self.fail += 1;
+                self.dead += 1;
+            }
+            HealthMark::Failure { code } => {
+                self.fail += 1;
+                if self.last_failure.is_none_or(|(at, _)| item.at_ms >= at) {
+                    self.last_failure = Some((item.at_ms, code.as_str()));
+                }
+            }
+        }
+    }
+}
+
 /// 一批记录的流水线。同一个键在一批里只裁剪、续期一次；索引里同一条消息取这一批里最早的时刻，
-/// `ZADD NX` 保证分数始终是这条消息第一条记录的时刻。
-fn batch_pipeline(batch: &[TraceItem], ttl_secs: u64) -> redis::Pipeline {
+/// `ZADD NX` 保证分数始终是这条消息第一条记录的时刻。健康桶在一批里合成一次累加。
+fn batch_pipeline(batch: &[QueueItem], ttl_secs: u64) -> redis::Pipeline {
     let max_entries = i64::try_from(PUSH_TRACE_MAX_ENTRIES).unwrap_or(i64::MAX);
     let index_limit = i64::try_from(PUSH_TRACE_INDEX_LIMIT).unwrap_or(i64::MAX);
     let mut lists: BTreeSet<&str> = BTreeSet::new();
     let mut indexes: BTreeSet<&str> = BTreeSet::new();
     let mut members: BTreeMap<(&str, &str), i64> = BTreeMap::new();
+    let mut health: BTreeMap<&str, HealthTally<'_>> = BTreeMap::new();
     let mut pipeline = redis::pipe();
     for item in batch {
+        let item = match item {
+            QueueItem::Trace(item) => item,
+            QueueItem::Health(item) => {
+                health.entry(item.key.as_str()).or_default().add(item);
+                continue;
+            }
+        };
         pipeline
             .cmd("RPUSH")
             .arg(&item.list_key)
@@ -379,6 +456,37 @@ fn batch_pipeline(batch: &[TraceItem], ttl_secs: u64) -> redis::Pipeline {
             .arg(-(index_limit + 1))
             .ignore();
         pipeline.cmd("EXPIRE").arg(index).arg(ttl_secs).ignore();
+    }
+    for (key, tally) in health {
+        for (field, count) in [
+            (FIELD_OK, tally.ok),
+            (FIELD_FAIL, tally.fail),
+            (FIELD_DEAD, tally.dead),
+        ] {
+            if count > 0 {
+                pipeline
+                    .cmd("HINCRBY")
+                    .arg(key)
+                    .arg(field)
+                    .arg(count)
+                    .ignore();
+            }
+        }
+        if let Some((at_ms, code)) = tally.last_failure {
+            pipeline
+                .cmd("HSET")
+                .arg(key)
+                .arg(FIELD_LAST_CODE)
+                .arg(HealthMark::stored_code(code))
+                .arg(FIELD_LAST_AT)
+                .arg(at_ms)
+                .ignore();
+        }
+        pipeline
+            .cmd("EXPIRE")
+            .arg(key)
+            .arg(PUSH_HEALTH_TTL_SECS)
+            .ignore();
     }
     pipeline
 }
@@ -477,7 +585,9 @@ mod tests {
             PushTraceEntry::new(9, TraceStage::Gate, ""),
         );
         assert_eq!(dropped.get() - before, 2);
-        let item = rx.try_recv().expect("the first entry is queued");
+        let QueueItem::Trace(item) = rx.try_recv().expect("the first entry is queued") else {
+            panic!("a trace entry was queued");
+        };
         assert_eq!(item.list_key, "push:trace:t-1:u-1:m-1");
         assert_eq!(item.index_key, "push:trace:idx:t-1:u-1");
         assert_eq!(item.at_ms, 0);
@@ -486,25 +596,17 @@ mod tests {
 
     #[test]
     fn a_batch_trims_and_expires_each_key_once_and_indexes_the_first_time() {
-        let item = |trace_key: &str, at_ms: i64| TraceItem {
-            list_key: trace_list_key("t-1", "u-1", trace_key),
-            index_key: trace_index_key("t-1", "u-1"),
-            trace_key: trace_key.to_string(),
-            at_ms,
-            json: format!(r#"{{"at":{at_ms},"st":"route","dev":"","f":{{}}}}"#),
+        let item = |trace_key: &str, at_ms: i64| {
+            QueueItem::Trace(TraceItem {
+                list_key: trace_list_key("t-1", "u-1", trace_key),
+                index_key: trace_index_key("t-1", "u-1"),
+                trace_key: trace_key.to_string(),
+                at_ms,
+                json: format!(r#"{{"at":{at_ms},"st":"route","dev":"","f":{{}}}}"#),
+            })
         };
         let pipeline = batch_pipeline(&[item("m-1", 20), item("m-1", 10), item("m-2", 30)], 86_400);
-        let commands: Vec<Vec<String>> = pipeline
-            .cmd_iter()
-            .map(|cmd| {
-                cmd.args_iter()
-                    .map(|arg| match arg {
-                        redis::Arg::Simple(bytes) => String::from_utf8_lossy(bytes).into_owned(),
-                        redis::Arg::Cursor => "<cursor>".to_string(),
-                    })
-                    .collect()
-            })
-            .collect();
+        let commands = commands_of(&pipeline);
         let count = |name: &str| commands.iter().filter(|cmd| cmd[0] == name).count();
         assert_eq!(count("RPUSH"), 3);
         assert_eq!(count("LTRIM"), 2);
@@ -530,5 +632,83 @@ mod tests {
             "0".to_string(),
             "-201".to_string(),
         ]));
+    }
+
+    fn commands_of(pipeline: &redis::Pipeline) -> Vec<Vec<String>> {
+        pipeline
+            .cmd_iter()
+            .map(|cmd| {
+                cmd.args_iter()
+                    .map(|arg| match arg {
+                        redis::Arg::Simple(bytes) => String::from_utf8_lossy(bytes).into_owned(),
+                        redis::Arg::Cursor => "<cursor>".to_string(),
+                    })
+                    .collect()
+            })
+            .collect()
+    }
+
+    /// 同一个桶在一批里合成一次累加：死令牌同时算失败，最近一次失败取这批里最晚的，桶留 25 小时。
+    #[test]
+    fn health_marks_fold_into_one_increment_per_bucket() {
+        let (tx, mut rx) = mpsc::channel(8);
+        let recorder = PushTraceRecorder {
+            inner: Some(Arc::new(RecorderInner {
+                tx,
+                dropped: TRACE_DROPPED_TOTAL.with_label_values(&["test-health"]),
+            })),
+        };
+        let at = 1_731_400_000_000;
+        recorder.record_health("t-1", "apns", at, HealthMark::Success);
+        recorder.record_health("t-1", "apns", at + 1, HealthMark::Success);
+        recorder.record_health(
+            "t-1",
+            "apns",
+            at + 9,
+            HealthMark::Failure {
+                code: "TooManyRequests".into(),
+            },
+        );
+        recorder.record_health(
+            "t-1",
+            "apns",
+            at + 5,
+            HealthMark::Failure {
+                code: "InternalServerError".into(),
+            },
+        );
+        recorder.record_health("t-1", "apns", at + 7, HealthMark::DeadToken);
+        recorder.record_health("t-1", "fcm", at, HealthMark::DeadToken);
+        // 应用或厂商为空：不进队。
+        recorder.record_health("", "fcm", at, HealthMark::Success);
+        recorder.record_health("t-1", " ", at, HealthMark::Success);
+        let batch: Vec<_> = std::iter::from_fn(|| rx.try_recv().ok()).collect();
+        assert_eq!(batch.len(), 6);
+
+        let commands = commands_of(&batch_pipeline(&batch, 86_400));
+        let apns = "push:health:t-1:apns:2024111208";
+        let fcm = "push:health:t-1:fcm:2024111208";
+        let expected = [
+            vec!["HINCRBY", apns, "ok", "2"],
+            vec!["HINCRBY", apns, "fail", "3"],
+            vec!["HINCRBY", apns, "dead", "1"],
+            vec![
+                "HSET",
+                apns,
+                "last_code",
+                "TooManyRequests",
+                "last_at",
+                "1731400000009",
+            ],
+            vec!["EXPIRE", apns, "90000"],
+            vec!["HINCRBY", fcm, "fail", "1"],
+            vec!["HINCRBY", fcm, "dead", "1"],
+            vec!["EXPIRE", fcm, "90000"],
+        ];
+        let expected: Vec<Vec<String>> = expected
+            .iter()
+            .map(|cmd| cmd.iter().map(|part| part.to_string()).collect())
+            .collect();
+        assert_eq!(commands, expected);
     }
 }

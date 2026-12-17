@@ -3,10 +3,16 @@
 //! Each entry carries `conv` and, as far as known, `provider`, `outcome`, `latency_ms`,
 //! `app_version` and `code`. Writing goes through the shared recorder: it never blocks and
 //! never fails. No token, credential or message content ever goes into an entry.
+//!
+//! The same call counts the vendor's hourly delivery health
+//! (`flare_im_core_contracts::push_health`): `accepted` is a success, `invalid_token` a failure
+//! and a dead token, `terminal`, `retryable`, `expired` and `breaker_open` a failure with its
+//! code; `switched`, `coalesced` and `throttled` are not counted.
 
 use flare_im_core_contracts::domain::push_task::PushTask;
 use std::time::{Duration, SystemTime, UNIX_EPOCH};
 
+use flare_im_core_contracts::push_health::HealthMark;
 use flare_im_core_contracts::push_trace::{PushTraceEntry, TraceStage, trace_key};
 use flare_im_core_service_kit::push_trace::PushTraceRecorder;
 
@@ -42,6 +48,22 @@ impl VendorOutcome {
             Self::Switched => "switched",
             Self::Coalesced => "coalesced",
             Self::Expired => "expired",
+        }
+    }
+
+    /// What the outcome counts in the vendor's health; `None` for steps that are not a result.
+    pub fn health_mark(self, code: Option<&str>) -> Option<HealthMark> {
+        match self {
+            Self::Accepted => Some(HealthMark::Success),
+            Self::InvalidToken => Some(HealthMark::DeadToken),
+            Self::Terminal | Self::Retryable | Self::Expired | Self::BreakerOpen => {
+                Some(HealthMark::Failure {
+                    code: code
+                        .and_then(trace_code)
+                        .unwrap_or_else(|| self.as_str().to_string()),
+                })
+            }
+            Self::Switched | Self::Coalesced | Self::Throttled => None,
         }
     }
 }
@@ -105,7 +127,14 @@ impl VendorTrace {
         if !self.recorder.is_enabled() {
             return;
         }
-        let mut entry = PushTraceEntry::new(now_ms(), TraceStage::Vendor, task.device_id.as_str())
+        let at_ms = now_ms();
+        if let Some(vendor) = event.vendor
+            && let Some(mark) = event.outcome.health_mark(event.code.as_deref())
+        {
+            self.recorder
+                .record_health(&task.app_id, vendor.as_str(), at_ms, mark);
+        }
+        let mut entry = PushTraceEntry::new(at_ms, TraceStage::Vendor, task.device_id.as_str())
             .with_conversation(task.conversation_id.as_str())
             .with("outcome", event.outcome.as_str());
         if let Some(vendor) = event.vendor {
@@ -135,4 +164,64 @@ fn now_ms() -> i64 {
         .duration_since(UNIX_EPOCH)
         .map(|elapsed| i64::try_from(elapsed.as_millis()).unwrap_or(i64::MAX))
         .unwrap_or_default()
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    const ALL: [VendorOutcome; 9] = [
+        VendorOutcome::Accepted,
+        VendorOutcome::Throttled,
+        VendorOutcome::BreakerOpen,
+        VendorOutcome::InvalidToken,
+        VendorOutcome::Retryable,
+        VendorOutcome::Terminal,
+        VendorOutcome::Switched,
+        VendorOutcome::Coalesced,
+        VendorOutcome::Expired,
+    ];
+
+    #[test]
+    fn each_outcome_counts_as_the_design_says() {
+        let failure = |code: &str| Some(HealthMark::Failure { code: code.into() });
+        for outcome in ALL {
+            let expected = match outcome {
+                VendorOutcome::Accepted => Some(HealthMark::Success),
+                VendorOutcome::InvalidToken => Some(HealthMark::DeadToken),
+                VendorOutcome::Terminal => failure("BadTopic"),
+                VendorOutcome::Retryable => failure("BadTopic"),
+                VendorOutcome::Expired => failure("BadTopic"),
+                VendorOutcome::BreakerOpen => failure("BadTopic"),
+                VendorOutcome::Switched | VendorOutcome::Coalesced | VendorOutcome::Throttled => {
+                    None
+                }
+            };
+            assert_eq!(
+                outcome.health_mark(Some("BadTopic")),
+                expected,
+                "{outcome:?}"
+            );
+        }
+        // No code: the outcome names the failure.
+        assert_eq!(
+            VendorOutcome::BreakerOpen.health_mark(None),
+            failure("breaker_open")
+        );
+    }
+
+    /// A code that is not a short printable vendor code (a token, a vendor body) never reaches
+    /// the health bucket.
+    #[test]
+    fn tokens_and_vendor_bodies_never_become_a_health_code() {
+        let token = "a".repeat(64);
+        let body = r#"{"reason":"BadDeviceToken","token":"secret"}"#;
+        for raw in [token.as_str(), body, "Bearer sk-live-123 456"] {
+            let Some(HealthMark::Failure { code }) = VendorOutcome::Terminal.health_mark(Some(raw))
+            else {
+                panic!("a terminal outcome is a failure");
+            };
+            assert_eq!(code, "terminal", "{raw}");
+        }
+    }
 }

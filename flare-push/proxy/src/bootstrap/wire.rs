@@ -14,17 +14,17 @@ use flare_im_server_runtime::mq::kafka::KafkaProducerBuilder;
 use flare_im_server_runtime::mq::nats::NatsProducerBuilder;
 use flare_im_server_runtime::mq::producer::Producer;
 
-use crate::application::{PushProxyCommandHandler, PushProxyQueryHandler};
+use crate::application::{PushProxyCommandHandler, PushProxyQueryHandler, TestPushHandler};
 use crate::bootstrap::config::PushProxyConfig;
 use crate::infrastructure::adapters::{
-    PushProxyMqPublisher, PushProxyTopics, PushStatusFile, PushTraceStore,
-    RedisDeviceTokenRegistry, RedisStateStore,
+    PushHealthStore, PushProxyMqPublisher, PushProxyTopics, PushStatusFile, PushTraceStore,
+    RedisDeviceTokenRegistry, RedisStateStore, TestPushRateRedis,
 };
 use crate::interface::grpc::{PushAdminHandler, PushServiceHandler};
 
 pub struct ApplicationContext {
     pub handler: PushServiceHandler,
-    /// 管理员查推送决策链（`PushAdminService`）。
+    /// 管理员查推送决策链与投递健康、发测试推送（`PushAdminService`）。
     pub admin_handler: PushAdminHandler,
     pub admin_context: RpcContextLayer,
 }
@@ -57,16 +57,29 @@ pub async fn initialize(config: PushProxyConfig) -> Result<ApplicationContext> {
         );
     }
     let channel_status = Arc::new(PushStatusFile::new(config.mobile_push_status_file.clone()));
+    let traces = Arc::new(PushTraceStore::new(push_redis.clone()));
+    // 测试推送：读设备绑定、按应用限频、入队，再从决策链里等厂商结果；健康桶与决策链同一个 Redis。
+    let test_push = Arc::new(TestPushHandler::new(
+        publisher.clone(),
+        device_tokens.clone(),
+        Arc::new(TestPushRateRedis::new(push_redis.clone())),
+        traces.clone(),
+    ));
     let command_handler = Arc::new(
         PushProxyCommandHandler::new(publisher, store.clone(), device_tokens, channel_status)
             .with_receipts(trace, Arc::new(PushProxyMetrics::new())),
     );
     let query_handler = Arc::new(PushProxyQueryHandler::new(
         store,
-        Arc::new(PushTraceStore::new(push_redis)),
+        traces,
+        Arc::new(PushHealthStore::new(push_redis)),
     ));
-    let handler = PushServiceHandler::new(command_handler, query_handler.clone(), delivery_refusal);
-    let admin_handler = PushAdminHandler::new(query_handler);
+    let handler = PushServiceHandler::new(
+        command_handler,
+        query_handler.clone(),
+        delivery_refusal.clone(),
+    );
+    let admin_handler = PushAdminHandler::new(query_handler, test_push, delivery_refusal);
     let keys = KeySet::from_sources(
         config
             .internal_ctx_public_keys

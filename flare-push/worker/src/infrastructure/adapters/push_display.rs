@@ -188,6 +188,8 @@ pub struct AlertCopy {
 enum TitleCopy {
     Text(String),
     Generic,
+    /// 员工测试推送的固定标题。
+    Test,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -203,6 +205,8 @@ enum BodyCopy {
         messages: u32,
         conversations: u32,
     },
+    /// 员工测试推送的固定正文。
+    Test,
 }
 
 /// 文案代表的是消息还是通知类内容（好友申请、业务通知）：两者拿不到内容时的通用正文不同，
@@ -243,6 +247,7 @@ impl AlertCopy {
         let title = match &self.title {
             TitleCopy::Text(text) => text.as_str(),
             TitleCopy::Generic => phrase(lang, Phrase::GenericTitle),
+            TitleCopy::Test => test_copy::title(lang),
         };
         let body = match &self.body {
             BodyCopy::Text(text) => text.clone(),
@@ -255,6 +260,7 @@ impl AlertCopy {
                 messages,
                 conversations,
             } => digest_text(lang, *conversations, *messages),
+            BodyCopy::Test => test_copy::body(lang).to_string(),
         };
         let body = match &self.sender {
             Some(sender) => sender_line(sender, &body),
@@ -430,6 +436,9 @@ pub fn push_plan(envelope: &PushTask) -> Result<PushPlan, FlareError> {
             ErrorCode::InvalidParameter,
             "offline push collapse key rejected",
         ));
+    }
+    if envelope.is_test() {
+        return Ok(test_copy::plan(envelope, disposition));
     }
     Ok(match disposition {
         // 仅角标却没带角标：没有任何可见效果，不值得占一次厂商调用。
@@ -784,6 +793,7 @@ fn clean_route(raw: &str) -> Option<String> {
 }
 
 mod content;
+mod test_copy;
 
 #[cfg(test)]
 mod tests;

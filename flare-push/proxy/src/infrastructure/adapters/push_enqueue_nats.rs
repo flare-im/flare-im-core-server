@@ -7,14 +7,15 @@ use std::time::{SystemTime, UNIX_EPOCH};
 
 use flare_im_core_contracts::Ctx;
 use flare_im_core_contracts::constants::topics::TOPIC_PUSH_HANDOFF;
+use flare_im_core_contracts::domain::push_task::TEST_PUSH_SYSTEM_TYPE;
 use flare_im_core_contracts::event::mq_envelope_for_main_queue_message_with_headers;
 use flare_im_core_protocol::common::{
     CustomPayload, NotificationPayload, PushEnvelope, PushOptions, PushPayloadKind, PushTargetType,
-    push_envelope,
+    SystemPayload, push_envelope,
 };
 use flare_im_core_protocol_grpc::push::{
-    PushCapabilityRequest, PushCustomRequest, PushMessageRequest, PushNotificationRequest,
-    PushOptions as GrpcPushOptions,
+    AdminSendTestPushRequest, PushCapabilityRequest, PushCustomRequest, PushMessageRequest,
+    PushNotificationRequest, PushOptions as GrpcPushOptions,
 };
 use flare_im_server_runtime::context::keys;
 use flare_im_server_runtime::error::{ErrorBuilder, ErrorCode, Result};
@@ -176,6 +177,31 @@ impl PushProxyMqPublisher {
 }
 
 impl PushProxyMqPublisher {
+    /// 员工测试推送：SYSTEM 信封，`system_type` 标明是测试推送；信封 ID 就是测试推送的标识（决策链
+    /// 的键），点名的设备放在 `target_device_ids`。
+    fn test_envelope_from_request(
+        ctx: &Ctx,
+        test_id: &str,
+        req: &AdminSendTestPushRequest,
+    ) -> Result<PushEnvelope> {
+        let created_at = current_time_ms();
+        let mut envelope = base_envelope(
+            ctx,
+            test_id.to_string(),
+            created_at,
+            vec![req.user_id.clone()],
+            PushPayloadKind::System,
+            None,
+            Some(push_envelope::Payload::System(SystemPayload {
+                system_type: TEST_PUSH_SYSTEM_TYPE.to_string(),
+                created_at,
+                ..Default::default()
+            })),
+        )?;
+        envelope.target_device_ids = req.device_id.iter().cloned().collect();
+        Ok(envelope)
+    }
+
     fn capability_envelope_from_request(
         ctx: &Ctx,
         req: &PushCapabilityRequest,
@@ -454,6 +480,9 @@ impl crate::domain::ports::PushEnqueuePort for PushProxyMqPublisher {
             PushSubmissionKind::Custom => Self::custom_envelope_from_request(ctx, &decode(bytes)?)?,
             PushSubmissionKind::Capability => {
                 Self::capability_envelope_from_request(ctx, &decode(bytes)?)?
+            }
+            PushSubmissionKind::Test => {
+                Self::test_envelope_from_request(ctx, &push.task_id, &decode(bytes)?)?
             }
         };
         envelope
@@ -802,5 +831,36 @@ mod tests {
 
         let no_app = Arc::new(Context::with_request_id("req-9"));
         assert!(device_handoff_record(&no_app, &device_handoff("app-7")).is_err());
+    }
+
+    /// 测试推送是给一个用户的 SYSTEM 信封：信封 ID 是测试推送的标识，点名的设备原样带上。
+    #[test]
+    fn a_test_push_becomes_a_system_envelope_keyed_by_its_id() {
+        let ctx = Arc::new(Context::with_request_id("req-10").with_app_id("app-1"));
+        let req = AdminSendTestPushRequest {
+            user_id: "u-1".into(),
+            device_id: Some("d-1".into()),
+        };
+        let envelope =
+            PushProxyMqPublisher::test_envelope_from_request(&ctx, "push-test-1", &req).unwrap();
+        assert_eq!(envelope.envelope_id, "push-test-1");
+        assert_eq!(envelope.app_id, "app-1");
+        assert_eq!(envelope.target_type, PushTargetType::Users as i32);
+        assert_eq!(envelope.target_user_ids, vec!["u-1"]);
+        assert_eq!(envelope.target_device_ids, vec!["d-1"]);
+        assert_eq!(envelope.payload_kind, PushPayloadKind::System as i32);
+        let Some(push_envelope::Payload::System(system)) = envelope.payload else {
+            panic!("a system payload");
+        };
+        assert_eq!(system.system_type, TEST_PUSH_SYSTEM_TYPE);
+        assert!(system.title.is_empty() && system.content.is_empty());
+
+        let all = AdminSendTestPushRequest {
+            user_id: "u-1".into(),
+            device_id: None,
+        };
+        let envelope =
+            PushProxyMqPublisher::test_envelope_from_request(&ctx, "push-test-2", &all).unwrap();
+        assert!(envelope.target_device_ids.is_empty());
     }
 }

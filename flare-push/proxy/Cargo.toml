@@ -13,7 +13,7 @@ name = "flare-push-proxy"
 path = "src/main.rs"
 
 [dependencies]
-flare-im-server-runtime = { workspace = true, features = ["nats", "kafka", "grpc", "discovery"] }
+flare-im-server-runtime = { workspace = true, features = ["nats", "kafka", "grpc", "discovery", "gateway"] }
 flare-im-core-protocol = { workspace = true }
 flare-im-core-protocol-grpc = { workspace = true }
 flare-im-core-contracts = { workspace = true }

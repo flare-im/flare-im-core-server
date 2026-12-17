@@ -110,6 +110,9 @@ GET /api/v1/admin/plugin-registry/status default Gateway or service error
 GET /api/v1/admin/plugins 200 Success
 GET /api/v1/admin/plugins 304 Not modified
 GET /api/v1/admin/plugins default Gateway or service error
+GET /api/v1/admin/push/health 200 Success
+GET /api/v1/admin/push/health 304 Not modified
+GET /api/v1/admin/push/health default Gateway or service error
 GET /api/v1/admin/users/{user_id}/devices 200 Success
 GET /api/v1/admin/users/{user_id}/devices 304 Not modified
 GET /api/v1/admin/users/{user_id}/devices default Gateway or service error
@@ -159,6 +162,8 @@ POST /api/v1/admin/plugin-admin/{plugin_id}/{permission}/query 200 Success
 POST /api/v1/admin/plugin-admin/{plugin_id}/{permission}/query default Gateway or service error
 POST /api/v1/admin/plugin-registry/dev 200 Success
 POST /api/v1/admin/plugin-registry/dev default Gateway or service error
+POST /api/v1/admin/push/tests 200 Success
+POST /api/v1/admin/push/tests default Gateway or service error
 POST /api/v1/admin/users/{user_id}/devices/{device_id}/kick 200 Success
 POST /api/v1/admin/users/{user_id}/devices/{device_id}/kick default Gateway or service error
 POST /api/v1/admin/users/{user_id}/kick 200 Success
