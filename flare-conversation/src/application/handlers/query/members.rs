@@ -54,18 +54,22 @@ where
         Ok(page)
     }
 
-    /// 会话里 `user_ids` 中的成员（未退出；隐藏了会话的也算，一次主键查找）。
+    /// 会话里 `user_ids` 中的成员（未退出；隐藏了会话的也算，一次主键查找）。内部服务的投递读取
+    /// （`delivery`）保留每个人的个人设置，其余只留查看者本人的。
     pub async fn find_conversation_members(
         &self,
         ctx: &Context,
         conversation_id: &str,
         user_ids: &[String],
+        delivery: bool,
     ) -> Result<Vec<ConversationParticipant>> {
         let mut members = self
             .conversation_repo
             .find_conversation_members(ctx, conversation_id, user_ids)
             .await?;
-        crate::domain::keep_personal_settings_of(&mut members, policy::member_read_viewer(ctx));
+        if !(delivery && policy::internal_reader(ctx)) {
+            crate::domain::keep_personal_settings_of(&mut members, policy::member_read_viewer(ctx));
+        }
         Ok(members)
     }
 

@@ -152,7 +152,8 @@ pub(super) async fn lifecycle_archive_converges_through_incremental_bootstrap_an
 /// Muting, pinning, "only mentions" and archiving are a member's own list settings. Member lists,
 /// member lookups, the member management answer and the list summary's member preview carry them
 /// only on the caller's own row; a service reading the member list gets none. The in-seat delivery
-/// read (offline push decides by them) still has every member's.
+/// read and a service's lookup by id without the members key (offline push decides by them) still
+/// have every member's.
 #[tokio::test]
 #[ignore = "requires FLARE_CORE_CONVERSATION_TEST_DATABASE_URL pointing at a disposable PostgreSQL"]
 pub(super) async fn member_rows_carry_personal_settings_only_for_their_owner() {
@@ -263,14 +264,19 @@ pub(super) async fn member_rows_carry_personal_settings_only_for_their_owner() {
     );
 
     // The member lookup by id.
-    let lookup = |ctx: Context| {
+    let lookup = |ctx: Context, members: bool| {
         let handler = &handler;
         let group = group.clone();
         async move {
+            let mut ext: std::collections::HashMap<String, String> =
+                [("member_ids".to_string(), "alice,bob".to_string())].into();
+            if members {
+                ext.insert("members".into(), "1".into());
+            }
             let mut request = tonic::Request::new(
                 flare_im_core_protocol_grpc::conversation::ListConversationParticipantsRequest {
                     conversation_id: group,
-                    ext: [("member_ids".to_string(), "alice,bob".to_string())].into(),
+                    ext,
                     ..Default::default()
                 },
             );
@@ -284,19 +290,33 @@ pub(super) async fn member_rows_carry_personal_settings_only_for_their_owner() {
         }
     };
     assert_eq!(
-        rows(lookup(user("carol")).await),
+        rows(lookup(user("carol"), false).await),
         [
             row("alice", false, false, false, false),
             row("bob", false, false, false, false)
         ]
     );
     assert_eq!(
-        rows(lookup(user("bob")).await),
+        rows(lookup(user("bob"), false).await),
         [
             row("alice", false, false, false, false),
             row("bob", true, true, true, true)
         ]
     );
+    // Offline push reads its recipients' settings by id as a delivery read; a member check by a
+    // service (the plugin resource bridge sends the members key) reads nobody's.
+    assert_eq!(
+        rows(lookup(orchestrator(), false).await),
+        [
+            row("alice", true, false, false, false),
+            row("bob", true, true, true, true)
+        ]
+    );
+    assert!(rows(lookup(orchestrator(), true).await).iter().all(
+        |(_, muted, pinned, mention_only, archived)| {
+            !muted && !pinned && !mention_only && !archived
+        }
+    ));
 
     // The list summary's member preview, in Alice's conversation list.
     let bootstrap = ConversationQueryHandler::<

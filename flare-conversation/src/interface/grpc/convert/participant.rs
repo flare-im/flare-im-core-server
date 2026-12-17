@@ -16,7 +16,8 @@ use crate::domain::{ConversationParticipant, ParticipantScope};
 /// 带上它时这次读只返回其中的成员——有参与者行且未退出，隐藏了会话（从本人列表删除）的也算。
 /// 一次主键查找，与群规模无关；游标、`limit`、`include_removed` 不参与，`has_more` 恒为 false，
 /// `member_count`/`participant_version` 为 0。Orchestrator 核对上行事件的操作者、插件资源桥的
-/// 成员核对都走这个键。
+/// 成员核对、离线推送按人读偏好都走这个键。不带成员口径键时是投递读取：内部服务读到每个人的
+/// 个人设置（离线推送按它判定）；插件资源桥带上成员口径键，读不到别人的。
 pub const PARTICIPANT_MEMBERSHIP_EXT_KEY: &str = "member_ids";
 
 /// `ListConversationParticipantsRequest.ext` 的分页口径键：值为 `"1"` 或 `"true"` 时按**成员**
@@ -88,6 +89,7 @@ impl From<ListConversationParticipantsRequest> for ParticipantRead {
     fn from(req: ListConversationParticipantsRequest) -> Self {
         if let Some(ids) = req.ext.get(PARTICIPANT_MEMBERSHIP_EXT_KEY) {
             return Self::Members(FindConversationMembersQuery {
+                delivery: !ext_flag(req.ext.get(PARTICIPANT_MEMBERS_SCOPE_EXT_KEY)),
                 conversation_id: req.conversation_id,
                 user_ids: ids.split(',').map(|id| id.trim().to_string()).collect(),
             });

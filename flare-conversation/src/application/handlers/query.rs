@@ -178,7 +178,7 @@ where
     ) -> Result<Vec<crate::domain::ConversationParticipant>> {
         let conversation_id = valid_lookup(&query)?;
         let mut members = self
-            .find_conversation_members(ctx, conversation_id, &query.user_ids)
+            .find_conversation_members(ctx, conversation_id, &query.user_ids, query.delivery)
             .await?;
         if !self.can_disclose_roster(ctx, conversation_id).await? {
             members.clear();

@@ -17,17 +17,21 @@ pub(crate) fn settings_owner(ctx: &Context) -> Result<&str> {
     }
 }
 
-/// 面向成员读取里的「本人」：用户态调用者本人；服务与系统调用（扇出、插件资源桥、开放平台）
-/// 没有本人，读到的成员行一律不带个人设置。
-pub(crate) fn member_read_viewer(ctx: &Context) -> Option<&str> {
-    let internal = ctx.actor().is_some_and(|actor| {
+/// 服务与系统调用（扇出、离线推送、插件资源桥、开放平台）。
+pub(crate) fn internal_reader(ctx: &Context) -> bool {
+    ctx.actor().is_some_and(|actor| {
         matches!(
             actor.actor_type,
             flare_im_server_runtime::context::ActorType::Service
                 | flare_im_server_runtime::context::ActorType::System
         )
-    });
-    if internal {
+    })
+}
+
+/// 面向成员读取里的「本人」：用户态调用者本人；服务与系统调用没有本人，读到的成员行一律不带
+/// 个人设置。
+pub(crate) fn member_read_viewer(ctx: &Context) -> Option<&str> {
+    if internal_reader(ctx) {
         return None;
     }
     ctx.user_id().filter(|user_id| !user_id.trim().is_empty())

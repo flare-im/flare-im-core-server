@@ -21,6 +21,9 @@ pub struct FindConversationMembersQuery {
     pub conversation_id: String,
     /// `1..=MAX_PARTICIPANT_LOOKUP_IDS` 个互不相同的 user id。
     pub user_ids: Vec<String>,
+    /// 投递读取（没带成员口径键）：内部服务按每个人的偏好判定离线推送，读到每个人的个人设置，
+    /// 与在席分页相同。成员核对（带成员口径键）与用户调用只留查看者本人的。
+    pub delivery: bool,
 }
 
 /// [`FindConversationMembersQuery::user_ids`] 的上限。
