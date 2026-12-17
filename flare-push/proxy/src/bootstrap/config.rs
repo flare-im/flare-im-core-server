@@ -2,6 +2,7 @@
 
 use std::collections::HashMap;
 use std::net::SocketAddr;
+use std::path::PathBuf;
 
 use flare_im_core_contracts::constants::topics::{TOPIC_PUSH_ENVELOPE, TOPIC_PUSH_MESSAGES};
 use flare_im_core_service_kit::config::{CoreProduct, ServiceMetrics};
@@ -48,6 +49,9 @@ pub struct PushProxySection {
     /// 推送决策链（到达回执）。
     #[serde(default)]
     pub trace: PushTraceConfig,
+    /// 控制台发布的推送通道状态文件（`flare.mobile-push-status/v1`，绝对路径）；不配时每个通道都答复不可投递。
+    #[serde(default)]
+    pub mobile_push_status_file: Option<PathBuf>,
     /// 内部签名上下文的 Cell 公钥（PushService 入口验签）。
     #[serde(default = "default_internal_ctx_public_key")]
     pub internal_ctx_public_key: Secret,
@@ -94,6 +98,13 @@ impl Validate for PushProxySection {
                 out.push(key, "must not be empty");
             }
         }
+        if self
+            .mobile_push_status_file
+            .as_ref()
+            .is_some_and(|path| !path.is_absolute())
+        {
+            out.push("mobile_push_status_file", "must be an absolute path");
+        }
     }
 }
 
@@ -121,6 +132,7 @@ pub struct PushProxyConfig {
     pub device_token_key_prefix: String,
     pub event_provenance_mode: Option<String>,
     pub trace: PushTraceConfig,
+    pub mobile_push_status_file: Option<PathBuf>,
     pub internal_ctx_public_key: Secret,
     pub internal_ctx_public_keys: Option<Secret>,
 }
@@ -156,6 +168,7 @@ impl PushProxyConfig {
                 device_token_key_prefix: section.device_token_key_prefix,
                 event_provenance_mode: section.event_provenance_mode,
                 trace: section.trace.sanitized(),
+                mobile_push_status_file: section.mobile_push_status_file,
                 internal_ctx_public_key: section.internal_ctx_public_key,
                 internal_ctx_public_keys: section.internal_ctx_public_keys,
             })

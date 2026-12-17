@@ -2202,6 +2202,7 @@ version = "1.0.3"
 dependencies = [
  "async-trait",
  "chrono",
+ "ed25519-dalek",
  "flare-im-core-contracts",
  "flare-im-core-protocol",
  "flare-im-core-protocol-grpc",

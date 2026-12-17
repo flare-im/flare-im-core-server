@@ -23,9 +23,8 @@ impl PushUserService for PushServiceHandler {
         {
             return Err(Status::invalid_argument("invalid device platform"));
         }
-        PushService::register_device_push_token(
-            self,
-            request.map(|input| RegisterDevicePushTokenRequest {
+        let (mut response, deliverable) = self
+            .register_binding(request.map(|input| RegisterDevicePushTokenRequest {
                 user_id,
                 device_id,
                 provider,
@@ -40,9 +39,10 @@ impl PushUserService for PushServiceHandler {
                 time_zone: input.time_zone,
                 app_version: input.app_version,
                 capabilities: input.capabilities,
-            }),
-        )
-        .await
+            }))
+            .await?;
+        response.deliverable = Some(deliverable);
+        Ok(Response::new(response))
     }
 
     async fn inspect_device_binding(
@@ -51,16 +51,16 @@ impl PushUserService for PushServiceHandler {
     ) -> Result<Response<InspectDevicePushBindingResponse>, Status> {
         let (user_id, device_id) = device_caller(&request, &request.get_ref().device_id, false)?;
         let provider = parse_provider(&request.get_ref().provider)?;
-        PushService::inspect_device_push_binding(
-            self,
-            request.map(|input| InspectDevicePushBindingRequest {
+        let (mut response, deliverable) = self
+            .inspect_binding(request.map(|input| InspectDevicePushBindingRequest {
                 user_id,
                 device_id,
                 provider,
                 binding_id: input.binding_id,
-            }),
-        )
-        .await
+            }))
+            .await?;
+        response.deliverable = Some(deliverable);
+        Ok(Response::new(response))
     }
 
     async fn revoke_device_binding(

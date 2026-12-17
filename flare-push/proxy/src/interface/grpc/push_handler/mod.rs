@@ -54,6 +54,53 @@ impl PushServiceHandler {
         }
     }
 
+    /// 登记绑定；另返回签名应用对这个通道能不能投递。
+    async fn register_binding(
+        &self,
+        request: Request<RegisterDevicePushTokenRequest>,
+    ) -> Result<(RegisterDevicePushTokenResponse, bool), Status> {
+        let ctx = require_verified_actor(&request, SignedActorType::User)?;
+        let req = request.into_inner();
+        validate_registration_owner(&ctx, &req.user_id)?;
+        let binding_id = req.binding_id.clone();
+        let command =
+            register_command(require_app_id(&ctx)?, verified_identity_session(&ctx)?, req)?;
+        let deliverable = self
+            .command_handler
+            .register_device_binding(command)
+            .await
+            .map_err(binding_status)?;
+        let response = RegisterDevicePushTokenResponse {
+            success: true,
+            binding_id,
+            deliverable: None,
+        };
+        Ok((response, deliverable))
+    }
+
+    /// 查看绑定；另返回签名应用对这个通道能不能投递。
+    async fn inspect_binding(
+        &self,
+        request: Request<InspectDevicePushBindingRequest>,
+    ) -> Result<(InspectDevicePushBindingResponse, bool), Status> {
+        let ctx = require_verified_actor(&request, SignedActorType::User)?;
+        let req = request.into_inner();
+        validate_registration_owner(&ctx, &req.user_id)?;
+        let command = inspect_command(require_app_id(&ctx)?, req)?;
+        let (row, deliverable) = self
+            .command_handler
+            .inspect_device_binding(command)
+            .await
+            .map_err(binding_status)?;
+        let response = InspectDevicePushBindingResponse {
+            version: row.version,
+            current_binding_id: row.current_binding_id,
+            state: row.state,
+            deliverable: None,
+        };
+        Ok((response, deliverable))
+    }
+
     /// Enqueue only when the Push consumers can run: acknowledging a task that no
     /// consumer may process would silently drop it.
     fn require_delivery_ready(&self) -> Result<(), Status> {
@@ -180,44 +227,21 @@ impl PushService for PushServiceHandler {
         }))
     }
 
+    /// 内部 RPC 不带 `deliverable`，只有用户路由带（`user_routes`）。
     async fn register_device_push_token(
         &self,
         request: Request<RegisterDevicePushTokenRequest>,
     ) -> Result<Response<RegisterDevicePushTokenResponse>, Status> {
-        let ctx = require_verified_actor(&request, SignedActorType::User)?;
-        let req = request.into_inner();
-        validate_registration_owner(&ctx, &req.user_id)?;
-        let binding_id = req.binding_id.clone();
-        let command =
-            register_command(require_app_id(&ctx)?, verified_identity_session(&ctx)?, req)?;
-        self.command_handler
-            .register_device_binding(command)
-            .await
-            .map_err(binding_status)?;
-        Ok(Response::new(RegisterDevicePushTokenResponse {
-            success: true,
-            binding_id,
-        }))
+        let (response, _) = self.register_binding(request).await?;
+        Ok(Response::new(response))
     }
 
     async fn inspect_device_push_binding(
         &self,
         request: Request<InspectDevicePushBindingRequest>,
     ) -> Result<Response<InspectDevicePushBindingResponse>, Status> {
-        let ctx = require_verified_actor(&request, SignedActorType::User)?;
-        let req = request.into_inner();
-        validate_registration_owner(&ctx, &req.user_id)?;
-        let command = inspect_command(require_app_id(&ctx)?, req)?;
-        let row = self
-            .command_handler
-            .inspect_device_binding(command)
-            .await
-            .map_err(binding_status)?;
-        Ok(Response::new(InspectDevicePushBindingResponse {
-            version: row.version,
-            current_binding_id: row.current_binding_id,
-            state: row.state,
-        }))
+        let (response, _) = self.inspect_binding(request).await?;
+        Ok(Response::new(response))
     }
 
     async fn revoke_device_push_binding(
@@ -321,3 +345,6 @@ mod identity_boundary_tests;
 
 #[cfg(test)]
 mod delivery_gate_tests;
+
+#[cfg(test)]
+mod deliverable_tests;

@@ -55,6 +55,12 @@ pub trait DeviceBindingRegistry: Send + Sync {
     ) -> std::result::Result<BindingView, BindingError>;
 }
 
+/// 推送通道状态：应用对这个通道是否已启用且已发布。读不到状态时一律算不可投递。
+#[async_trait::async_trait]
+pub trait PushChannelStatusPort: Send + Sync {
+    async fn deliverable(&self, app_id: &str, provider: &str) -> bool;
+}
+
 /// 推送决策链读取（只读）。
 #[async_trait::async_trait]
 pub trait PushTraceReader: Send + Sync {

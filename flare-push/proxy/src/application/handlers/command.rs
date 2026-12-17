@@ -15,7 +15,9 @@ use crate::application::commands::{
     SubmitPush,
 };
 use crate::domain::aggregate::device_binding::{BindingError, BindingView};
-use crate::domain::ports::{DeviceBindingRegistry, PushEnqueuePort, PushTaskStatusRecorder};
+use crate::domain::ports::{
+    DeviceBindingRegistry, PushChannelStatusPort, PushEnqueuePort, PushTaskStatusRecorder,
+};
 use crate::domain::{PushSubmission, PushSubmissionKind, TASK_STATUS_QUEUED};
 
 #[derive(Clone)]
@@ -23,6 +25,8 @@ pub struct PushProxyCommandHandler {
     publisher: Arc<dyn PushEnqueuePort>,
     task_status: Arc<dyn PushTaskStatusRecorder>,
     device_bindings: Arc<dyn DeviceBindingRegistry>,
+    /// 登记和查看绑定时顺带答复这个通道能不能投递。
+    channel_status: Arc<dyn PushChannelStatusPort>,
     /// 到达回执写进推送决策链；未接线时不记。
     trace: PushTraceRecorder,
     /// 到达回执的计数；未接线时不计。
@@ -34,11 +38,13 @@ impl PushProxyCommandHandler {
         publisher: Arc<dyn PushEnqueuePort>,
         task_status: Arc<dyn PushTaskStatusRecorder>,
         device_bindings: Arc<dyn DeviceBindingRegistry>,
+        channel_status: Arc<dyn PushChannelStatusPort>,
     ) -> Self {
         Self {
             publisher,
             task_status,
             device_bindings,
+            channel_status,
             trace: PushTraceRecorder::disabled(),
             metrics: None,
         }
@@ -86,21 +92,28 @@ impl PushProxyCommandHandler {
         self.publisher.publish_device_handoff(ctx, handoff).await
     }
 
+    /// 登记绑定；返回命令里的应用（取自签名）对这个通道能不能投递。
     pub async fn register_device_binding(
         &self,
         command: RegisterDeviceBinding,
-    ) -> std::result::Result<(), BindingError> {
+    ) -> std::result::Result<bool, BindingError> {
         let token = command.registration.into_push_token(command.app_id);
         self.device_bindings
             .register(&token, &command.expected_version, command.expires_at_ms)
-            .await
+            .await?;
+        Ok(self
+            .channel_status
+            .deliverable(&token.app_id, &token.provider)
+            .await)
     }
 
+    /// 查看绑定；连同命令里的应用对这个通道能不能投递一起返回。
     pub async fn inspect_device_binding(
         &self,
         command: InspectDeviceBinding,
-    ) -> std::result::Result<BindingView, BindingError> {
-        self.device_bindings
+    ) -> std::result::Result<(BindingView, bool), BindingError> {
+        let view = self
+            .device_bindings
             .inspect(
                 &command.app_id,
                 &command.user_id,
@@ -108,7 +121,12 @@ impl PushProxyCommandHandler {
                 &command.device_id,
                 &command.binding_id,
             )
-            .await
+            .await?;
+        let deliverable = self
+            .channel_status
+            .deliverable(&command.app_id, &command.provider)
+            .await;
+        Ok((view, deliverable))
     }
 
     pub async fn revoke_device_binding(

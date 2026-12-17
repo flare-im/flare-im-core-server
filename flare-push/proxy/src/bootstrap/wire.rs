@@ -17,8 +17,8 @@ use flare_im_server_runtime::mq::producer::Producer;
 use crate::application::{PushProxyCommandHandler, PushProxyQueryHandler};
 use crate::bootstrap::config::PushProxyConfig;
 use crate::infrastructure::adapters::{
-    PushProxyMqPublisher, PushProxyTopics, PushTraceStore, RedisDeviceTokenRegistry,
-    RedisStateStore,
+    PushProxyMqPublisher, PushProxyTopics, PushStatusFile, PushTraceStore,
+    RedisDeviceTokenRegistry, RedisStateStore,
 };
 use crate::interface::grpc::{PushAdminHandler, PushServiceHandler};
 
@@ -51,8 +51,14 @@ pub async fn initialize(config: PushProxyConfig) -> Result<ApplicationContext> {
         RedisConnectionLimits::default(),
     ));
     let trace = PushTraceRecorder::spawn(push_redis.clone(), config.trace.clone());
+    if config.mobile_push_status_file.is_none() {
+        tracing::info!(
+            "services.push_proxy.mobile_push_status_file not set: every push channel reports deliverable=false"
+        );
+    }
+    let channel_status = Arc::new(PushStatusFile::new(config.mobile_push_status_file.clone()));
     let command_handler = Arc::new(
-        PushProxyCommandHandler::new(publisher, store.clone(), device_tokens)
+        PushProxyCommandHandler::new(publisher, store.clone(), device_tokens, channel_status)
             .with_receipts(trace, Arc::new(PushProxyMetrics::new())),
     );
     let query_handler = Arc::new(PushProxyQueryHandler::new(

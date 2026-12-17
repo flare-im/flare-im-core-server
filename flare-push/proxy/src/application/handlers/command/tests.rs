@@ -68,8 +68,22 @@ impl DeviceBindingRegistry for NoBindings {
     }
 }
 
+struct NoChannels;
+
+#[async_trait::async_trait]
+impl PushChannelStatusPort for NoChannels {
+    async fn deliverable(&self, _: &str, _: &str) -> bool {
+        false
+    }
+}
+
 fn handler(recording: &Arc<Recording>) -> PushProxyCommandHandler {
-    PushProxyCommandHandler::new(recording.clone(), recording.clone(), Arc::new(NoBindings))
+    PushProxyCommandHandler::new(
+        recording.clone(),
+        recording.clone(),
+        Arc::new(NoBindings),
+        Arc::new(NoChannels),
+    )
 }
 
 fn submit(kind: PushSubmissionKind) -> SubmitPush {
