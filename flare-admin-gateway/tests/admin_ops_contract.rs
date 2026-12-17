@@ -284,7 +284,7 @@ async fn list_participants_shape() {
     assert_eq!(data["next_cursor"], serde_json::Value::Null);
     let participant = &data["participants"][0];
     assert_eq!(participant["visible_from_seq"], i64::MAX.to_string());
-    for flag in ["muted", "pinned", "mention_only"] {
+    for flag in ["muted", "pinned", "mention_only", "archived"] {
         assert!(participant[flag].is_null(), "{flag}: {participant}");
     }
     assert_eq!(

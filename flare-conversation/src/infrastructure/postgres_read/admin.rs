@@ -420,7 +420,8 @@ impl ConversationAdminRepository for PostgresConversationAdminRepository {
                    joined_at,
                    COALESCE(nickname, '') AS nickname,
                    COALESCE(visible_from_seq, 0) AS visible_from_seq,
-                   COALESCE(mention_only, false) AS mention_only
+                   COALESCE(mention_only, false) AS mention_only,
+                   COALESCE(is_archived, false) AS archived
             FROM conversation_participants
             WHERE app_id = $1 AND conversation_id = $2
               {active_filter}
@@ -514,6 +515,7 @@ fn admin_participant_from_row(row: &PgRow) -> ConversationParticipant {
         attributes,
         visible_from_seq: row.get("visible_from_seq"),
         mention_only: row.get("mention_only"),
+        archived: row.get("archived"),
     }
 }
 

@@ -149,10 +149,10 @@ pub(super) async fn lifecycle_archive_converges_through_incremental_bootstrap_an
     drop_schema(admin, pool, &schema).await;
 }
 
-/// Muting, pinning and "only mentions" are a member's own list settings. Member lists, member
-/// lookups, the member management answer and the list summary's member preview carry them only on
-/// the caller's own row; a service reading the member list gets none. The in-seat delivery read
-/// (offline push decides by them) still has every member's.
+/// Muting, pinning, "only mentions" and archiving are a member's own list settings. Member lists,
+/// member lookups, the member management answer and the list summary's member preview carry them
+/// only on the caller's own row; a service reading the member list gets none. The in-seat delivery
+/// read (offline push decides by them) still has every member's.
 #[tokio::test]
 #[ignore = "requires FLARE_CORE_CONVERSATION_TEST_DATABASE_URL pointing at a disposable PostgreSQL"]
 pub(super) async fn member_rows_carry_personal_settings_only_for_their_owner() {
@@ -170,38 +170,38 @@ pub(super) async fn member_rows_carry_personal_settings_only_for_their_owner() {
         Arc::new(pool.clone()),
         test_settings(),
     ));
-    let set = |muted: bool, pinned: bool, mention_only: bool| {
+    let set = |muted: bool, pinned: bool, mention_only: bool, archived: bool| {
         crate::domain::UpdateConversationUserSettingsPatch {
             conversation_id: group.clone(),
             is_mention_only: Some(mention_only),
             is_pinned: Some(pinned),
             is_muted: Some(muted),
-            is_archived: None,
+            is_archived: Some(archived),
             draft: None,
             base_settings_version: 0,
             clear_history_through_seq: None,
             notify_all: None,
         }
     };
-    repo.update_user_settings(&user("bob"), &set(true, true, true))
+    repo.update_user_settings(&user("bob"), &set(true, true, true, true))
         .await
         .unwrap();
-    repo.update_user_settings(&user("alice"), &set(true, false, false))
+    repo.update_user_settings(&user("alice"), &set(true, false, false, false))
         .await
         .unwrap();
     let handler = handler(repo.clone());
-    type Row = (String, bool, bool, bool);
+    type Row = (String, bool, bool, bool, bool);
     let rows =
         |participants: Vec<flare_im_core_protocol::common::ConversationParticipant>| -> Vec<Row> {
             let mut rows: Vec<Row> = participants
                 .into_iter()
-                .map(|p| (p.user_id, p.muted, p.pinned, p.mention_only))
+                .map(|p| (p.user_id, p.muted, p.pinned, p.mention_only, p.archived))
                 .collect();
             rows.sort();
             rows
         };
-    let row = |user: &str, muted: bool, pinned: bool, mention_only: bool| -> Row {
-        (user.to_string(), muted, pinned, mention_only)
+    let row = |user: &str, muted: bool, pinned: bool, mention_only: bool, archived: bool| -> Row {
+        (user.to_string(), muted, pinned, mention_only, archived)
     };
     let page = |ctx: Context, members: bool| {
         let handler = &handler;
@@ -233,32 +233,32 @@ pub(super) async fn member_rows_carry_personal_settings_only_for_their_owner() {
     assert_eq!(
         rows(page(user("alice"), true).await),
         [
-            row("alice", true, false, false),
-            row("bob", false, false, false),
-            row("carol", false, false, false)
+            row("alice", true, false, false, false),
+            row("bob", false, false, false, false),
+            row("carol", false, false, false, false)
         ]
     );
     assert_eq!(
         rows(page(user("bob"), true).await),
         [
-            row("alice", false, false, false),
-            row("bob", true, true, true),
-            row("carol", false, false, false)
+            row("alice", false, false, false, false),
+            row("bob", true, true, true, true),
+            row("carol", false, false, false, false)
         ]
     );
     // A service reading the member list (resource bridge, open platform) gets nobody's.
-    assert!(
-        rows(page(orchestrator(), true).await)
-            .iter()
-            .all(|(_, muted, pinned, mention_only)| !muted && !pinned && !mention_only)
-    );
+    assert!(rows(page(orchestrator(), true).await).iter().all(
+        |(_, muted, pinned, mention_only, archived)| {
+            !muted && !pinned && !mention_only && !archived
+        }
+    ));
     // The in-seat delivery read keeps them: offline push skips Bob by his settings.
     assert_eq!(
         rows(page(orchestrator(), false).await),
         [
-            row("alice", true, false, false),
-            row("bob", true, true, true),
-            row("carol", false, false, false)
+            row("alice", true, false, false, false),
+            row("bob", true, true, true, true),
+            row("carol", false, false, false, false)
         ]
     );
 
@@ -286,15 +286,15 @@ pub(super) async fn member_rows_carry_personal_settings_only_for_their_owner() {
     assert_eq!(
         rows(lookup(user("carol")).await),
         [
-            row("alice", false, false, false),
-            row("bob", false, false, false)
+            row("alice", false, false, false, false),
+            row("bob", false, false, false, false)
         ]
     );
     assert_eq!(
         rows(lookup(user("bob")).await),
         [
-            row("alice", false, false, false),
-            row("bob", true, true, true)
+            row("alice", false, false, false, false),
+            row("bob", true, true, true, true)
         ]
     );
 
@@ -315,7 +315,7 @@ pub(super) async fn member_rows_carry_personal_settings_only_for_their_owner() {
         &user("alice"),
         &crate::domain::UpdateConversationUserSettingsPatch {
             notify_all: Some(true),
-            ..set(true, false, false)
+            ..set(true, false, false, false)
         },
     )
     .await
@@ -354,6 +354,7 @@ pub(super) async fn member_rows_carry_personal_settings_only_for_their_owner() {
                 member.muted,
                 member.pinned,
                 member.mention_only,
+                member.archived,
             )
         })
         .collect();
@@ -361,9 +362,9 @@ pub(super) async fn member_rows_carry_personal_settings_only_for_their_owner() {
     assert_eq!(
         preview,
         [
-            row("alice", true, false, false),
-            row("bob", false, false, false),
-            row("carol", false, false, false)
+            row("alice", true, false, false, false),
+            row("bob", false, false, false, false),
+            row("carol", false, false, false, false)
         ]
     );
 
@@ -388,14 +389,16 @@ pub(super) async fn member_rows_carry_personal_settings_only_for_their_owner() {
     assert!(
         rows(answer)
             .iter()
-            .all(|(_, muted, pinned, mention_only)| !muted && !pinned && !mention_only)
+            .all(|(_, muted, pinned, mention_only, archived)| {
+                !muted && !pinned && !mention_only && !archived
+            })
     );
     // The stored settings themselves are untouched.
     assert_eq!(
         rows(page(orchestrator(), false).await)
             .into_iter()
             .find(|(user, ..)| user == "bob"),
-        Some(row("bob", true, true, true))
+        Some(row("bob", true, true, true, true))
     );
 
     drop(handler);
@@ -471,6 +474,7 @@ pub(super) async fn adding_an_existing_member_keeps_their_own_settings() {
             attributes: [("source".to_string(), "invite".to_string())].into(),
             visible_from_seq: 0,
             mention_only: false,
+            archived: false,
         }
     };
     let invite = serde_json::json!({"source": "invite"});

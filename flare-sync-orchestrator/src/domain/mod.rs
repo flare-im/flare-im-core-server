@@ -23,6 +23,7 @@ pub struct Participant {
     pub joined_at: i64,
     pub visible_from_seq: i64,
     pub mention_only: bool,
+    pub archived: bool,
 }
 
 /// 会话成员的一页。

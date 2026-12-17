@@ -99,6 +99,7 @@ fn participant() -> ConversationParticipant {
         attributes: HashMap::new(),
         visible_from_seq: 0,
         mention_only: false,
+        archived: false,
     }
 }
 

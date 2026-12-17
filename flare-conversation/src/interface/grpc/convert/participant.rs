@@ -42,6 +42,7 @@ impl From<ProtoConversationParticipant> for ConversationParticipant {
             attributes: p.attributes,
             visible_from_seq: p.visible_from_seq,
             mention_only: p.mention_only,
+            archived: p.archived,
         }
     }
 }
@@ -57,6 +58,7 @@ impl From<ConversationParticipant> for ProtoConversationParticipant {
             joined_at: 0,
             visible_from_seq: p.visible_from_seq,
             mention_only: p.mention_only,
+            archived: p.archived,
         }
     }
 }

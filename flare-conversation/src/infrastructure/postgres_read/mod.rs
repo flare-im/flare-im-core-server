@@ -306,7 +306,8 @@ impl PostgresConversationRepository {
                 COALESCE(p.attributes, '{}'::jsonb) AS attributes,
                 COALESCE(p.nickname, '') AS nickname,
                 COALESCE(p.visible_from_seq, 0) AS visible_from_seq,
-                COALESCE(p.mention_only, false) AS mention_only
+                COALESCE(p.mention_only, false) AS mention_only,
+                COALESCE(p.is_archived, false) AS archived
             FROM unnest($2::text[]) AS c(conversation_id)
             CROSS JOIN LATERAL (
                 SELECT cp.*
@@ -429,6 +430,7 @@ fn preview_participant_from_row(row: &sqlx::postgres::PgRow) -> (String, Convers
             attributes,
             visible_from_seq: row.get("visible_from_seq"),
             mention_only: row.get("mention_only"),
+            archived: row.get("archived"),
         },
     )
 }
@@ -458,7 +460,8 @@ const PARTICIPANT_COLUMNS: &str = r#"
                 joined_at,
                 COALESCE(nickname, '') AS nickname,
                 COALESCE(visible_from_seq, 0) AS visible_from_seq,
-                COALESCE(mention_only, false) AS mention_only"#;
+                COALESCE(mention_only, false) AS mention_only,
+                COALESCE(is_archived, false) AS archived"#;
 
 fn participant_from_row(row: &sqlx::postgres::PgRow) -> ConversationParticipant {
     let mut attributes: HashMap<String, String> = row
@@ -489,6 +492,7 @@ fn participant_from_row(row: &sqlx::postgres::PgRow) -> ConversationParticipant 
         attributes,
         visible_from_seq: row.get("visible_from_seq"),
         mention_only: row.get("mention_only"),
+        archived: row.get("archived"),
     }
 }
 

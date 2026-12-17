@@ -84,6 +84,7 @@ impl From<Participant> for ConversationParticipant {
             joined_at: p.joined_at,
             visible_from_seq: p.visible_from_seq,
             mention_only: p.mention_only,
+            archived: p.archived,
         }
     }
 }

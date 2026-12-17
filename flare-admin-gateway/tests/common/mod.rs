@@ -274,6 +274,7 @@ impl ConversationAdminService for Fakes {
                 joined_at: 1_700_000_000_000,
                 visible_from_seq: i64::MAX,
                 mention_only: false,
+                archived: false,
             }],
             next_cursor: String::new(),
             has_more: false,

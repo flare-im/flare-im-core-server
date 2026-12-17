@@ -120,7 +120,8 @@ pub(super) async fn manage_participants(
         r#"
         SELECT user_id, roles, muted, pinned, attributes,
                COALESCE(visible_from_seq, 0) AS visible_from_seq,
-               COALESCE(mention_only, false) AS mention_only
+               COALESCE(mention_only, false) AS mention_only,
+               COALESCE(is_archived, false) AS archived
         FROM conversation_participants
         WHERE app_id = $1 AND conversation_id = $2
         "#,
@@ -155,5 +156,6 @@ fn managed_participant_from_row(p_row: &sqlx::postgres::PgRow) -> ConversationPa
         attributes,
         visible_from_seq: p_row.get("visible_from_seq"),
         mention_only: p_row.get("mention_only"),
+        archived: p_row.get("archived"),
     }
 }

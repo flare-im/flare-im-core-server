@@ -275,6 +275,7 @@ mod tests {
                             attributes: HashMap::new(),
                             visible_from_seq: 0,
                             mention_only: true,
+                            archived: true,
                         })
                         .collect(),
                     next_cursor: None,
@@ -585,7 +586,7 @@ mod tests {
             staff_view
                 .participants
                 .iter()
-                .all(|p| !p.muted && !p.pinned && !p.mention_only)
+                .all(|p| !p.muted && !p.pinned && !p.mention_only && !p.archived)
         );
         assert_eq!(
             *repo.apps_seen.lock().unwrap(),

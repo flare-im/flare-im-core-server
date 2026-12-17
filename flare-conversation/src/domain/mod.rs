@@ -369,15 +369,18 @@ pub struct ConversationParticipant {
     pub visible_from_seq: i64,
     /// 只接收提到我的消息：其余消息照常投递，但不产生离线推送。与 `muted` 正交。
     pub mention_only: bool,
+    /// 本人把会话归档了（个人设置 `is_archived` 存在这一行上）。推送按它决定消息计不计角标。
+    pub archived: bool,
 }
 
 impl ConversationParticipant {
-    /// 本人的列表设置（免打扰 `muted`、置顶 `pinned`、只接收提到我 `mention_only`）不是成员
-    /// 身份，给别人看的成员行不带它们。
+    /// 本人的列表设置（免打扰 `muted`、置顶 `pinned`、只接收提到我 `mention_only`、归档
+    /// `archived`）不是成员身份，给别人看的成员行不带它们。
     fn clear_personal_settings(&mut self) {
         self.muted = false;
         self.pinned = false;
         self.mention_only = false;
+        self.archived = false;
     }
 }
 
@@ -589,6 +592,7 @@ mod tests {
             attributes: [("nickname".to_string(), user_id.to_string())].into(),
             visible_from_seq: 7,
             mention_only: true,
+            archived: true,
         }
     }
 
@@ -598,9 +602,10 @@ mod tests {
     fn personal_settings_stay_on_the_viewers_own_row_only() {
         let mut rows = vec![participant("alice"), participant("bob")];
         keep_personal_settings_of(&mut rows, Some("alice"));
-        let settings = |p: &ConversationParticipant| (p.muted, p.pinned, p.mention_only);
-        assert_eq!(settings(&rows[0]), (true, true, true));
-        assert_eq!(settings(&rows[1]), (false, false, false));
+        let settings =
+            |p: &ConversationParticipant| (p.muted, p.pinned, p.mention_only, p.archived);
+        assert_eq!(settings(&rows[0]), (true, true, true, true));
+        assert_eq!(settings(&rows[1]), (false, false, false, false));
         for row in &rows {
             assert_eq!(row.roles, ["member"]);
             assert_eq!(row.visible_from_seq, 7);
@@ -609,7 +614,10 @@ mod tests {
 
         let mut rows = vec![participant("alice"), participant("bob")];
         keep_personal_settings_of(&mut rows, None);
-        assert!(rows.iter().all(|p| settings(p) == (false, false, false)));
+        assert!(
+            rows.iter()
+                .all(|p| settings(p) == (false, false, false, false))
+        );
     }
 
     #[test]

@@ -246,6 +246,7 @@ pub(super) async fn hiding_a_conversation_is_not_reading_it() {
             attributes: Default::default(),
             visible_from_seq: 0,
             mention_only: false,
+            archived: false,
         }],
         &[],
         &[],

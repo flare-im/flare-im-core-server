@@ -390,6 +390,7 @@ mod tests {
             attributes: HashMap::new(),
             visible_from_seq: 0,
             mention_only: false,
+            archived: false,
         }
     }
 
