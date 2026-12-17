@@ -194,7 +194,7 @@ fn carries_file(content: Option<&MessageContent>, id: &str) -> bool {
                 picture.source.as_ref().is_some_and(image)
                     || picture.thumbnail.as_ref().is_some_and(image)
             }
-            Some(Content::ImageGroup(group)) => group.images.iter().any(image),
+            Some(Content::ImageGroup(group)) => group.referenced_images().any(image),
             Some(Content::Video(video)) => {
                 video.video_id == id
                     || video

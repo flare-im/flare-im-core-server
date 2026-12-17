@@ -174,6 +174,50 @@ async fn a_visible_carrying_message_with_the_file_signs_for_another_member() {
 }
 
 #[tokio::test]
+async fn album_thumbnail_is_authorized_through_its_visible_message_and_forward() {
+    // Wire payload from a sender: one full picture and its thumbnail at position zero.
+    let album = content(Content::ImageGroup(
+        prost::Message::decode(
+            &b"\x0a\x0e\x3a\x0cfull-picture\x22\x13\x12\x11\x3a\x0fattachment-file"[..],
+        )
+        .unwrap(),
+    ));
+    let forward = content(Content::Forward(ForwardContent {
+        items: vec![ForwardItem {
+            content: album.clone(),
+            ..Default::default()
+        }],
+        ..Default::default()
+    }));
+    for message in [
+        carrying("alice", album.clone()),
+        carrying("forwarder", forward),
+    ] {
+        let (f, objects, _) = signing(Some(message), false).await;
+        sign_through(&f, "bob", CHAT, SEQ).await.unwrap();
+        assert_eq!(
+            sign_through(&f, "carol", CHAT, SEQ)
+                .await
+                .unwrap_err()
+                .code(),
+            Some(ErrorCode::PermissionDenied)
+        );
+        assert_eq!(objects.signed.load(Ordering::SeqCst), 1);
+    }
+    let mut invalid = album.unwrap();
+    let Some(Content::ImageGroup(group)) = invalid.content.as_mut() else {
+        unreachable!("test album");
+    };
+    group.thumbnails[0].image_index = 1;
+    let (f, objects, _) = signing(Some(carrying("alice", Some(invalid))), false).await;
+    assert_eq!(
+        sign_through(&f, "bob", CHAT, SEQ).await.unwrap_err().code(),
+        Some(ErrorCode::PermissionDenied)
+    );
+    assert_eq!(objects.signed.load(Ordering::SeqCst), 0);
+}
+
+#[tokio::test]
 async fn a_visible_carrying_message_without_the_file_is_refused() {
     let (f, objects, _) = signing(Some(carrying("alice", file("another-file"))), false).await;
     assert_eq!(

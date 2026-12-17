@@ -131,7 +131,15 @@ pub fn body(message: &Message, summary: bool) -> Option<AdminMessageBody> {
     let mut attachments = Vec::new();
     match content {
         Content::Image(c) => attachments.extend(c.source.as_ref().and_then(image)),
-        Content::ImageGroup(c) => attachments.extend(c.images.iter().take(20).filter_map(image)),
+        Content::ImageGroup(c) => {
+            let mut seen = std::collections::HashSet::new();
+            attachments.extend(
+                c.referenced_images()
+                    .filter_map(image)
+                    .filter(|item| seen.insert(item.file_id.clone()))
+                    .take(20),
+            );
+        }
         Content::File(c) => attachments.extend(attachment(
             &c.file_id,
             "file",
@@ -190,6 +198,42 @@ mod tests {
     use flare_im_core_protocol::common::{
         FileContent, MessageContent, MessageRetentionState, TextContent,
     };
+    #[test]
+    fn album_inspection_lists_distinct_original_and_thumbnail_references() {
+        use flare_im_core_protocol::common::{ImageGroupContent, ImageGroupThumbnail};
+        let info = |id: &str| ImageInfo {
+            image_id: id.into(),
+            ..Default::default()
+        };
+        let message = Message {
+            content: Some(MessageContent {
+                content: Some(Content::ImageGroup(ImageGroupContent {
+                    images: vec![info("first"), info("second")],
+                    thumbnails: vec![
+                        ImageGroupThumbnail {
+                            image_index: 0,
+                            thumbnail: Some(info("second")),
+                        },
+                        ImageGroupThumbnail {
+                            image_index: 1,
+                            thumbnail: Some(info("thumb")),
+                        },
+                    ],
+                    ..Default::default()
+                })),
+            }),
+            ..Default::default()
+        };
+        let body = body(&message, false).unwrap();
+        assert_eq!(
+            body.attachments
+                .iter()
+                .map(|item| item.file_id.as_str())
+                .collect::<Vec<_>>(),
+            ["first", "second", "thumb"]
+        );
+    }
+
     #[test]
     fn text_is_real_and_summaries_are_bounded() {
         let message = Message {

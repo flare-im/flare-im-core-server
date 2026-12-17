@@ -169,6 +169,7 @@ impl MessageIngestHandler {
             )
             .await?;
         let mut message = after_pre_send(hook_context.message, card_post, &conversation_id)?;
+        validate_image_group_thumbnails(&message)?;
 
         // PreSend Hook 可以整体改写 attributes：改出别的应用声明即拒绝。落库应用只认消息头，
         // 但带着别的应用声明的消息不该再往下游走。
@@ -258,6 +259,7 @@ pub(super) fn message_with_burn_policy(
     cmd: SendMessageCommand,
 ) -> Result<flare_im_core_protocol::common::Message> {
     let mut message = cmd.message;
+    validate_image_group_thumbnails(&message)?;
     crate::domain::aggregate::RetainedPayload::validate(&message)?;
     if message.retention_policy.is_some() {
         message.attributes.remove("group_member_ids");
@@ -268,6 +270,22 @@ pub(super) fn message_with_burn_policy(
         message.extensions.clear();
     }
     Ok(message)
+}
+
+fn validate_image_group_thumbnails(
+    message: &flare_im_core_protocol::common::Message,
+) -> Result<()> {
+    if message
+        .content
+        .as_ref()
+        .is_some_and(|content| !content.has_valid_image_group_thumbnails())
+    {
+        return Err(flare_im_server_runtime::flare_err!(
+            ErrorCode::InvalidParameter,
+            "invalid image group thumbnails"
+        ));
+    }
+    Ok(())
 }
 
 pub(super) fn persistence_mode_for(
