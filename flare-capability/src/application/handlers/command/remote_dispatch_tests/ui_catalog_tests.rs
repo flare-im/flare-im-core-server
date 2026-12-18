@@ -779,7 +779,8 @@ pub(super) async fn ui_catalog_lists_the_authorized_transient_operations() {
         transient["http"]["path"] = serde_json::json!(format!("/{id}"));
         transient["transient"] = serde_json::json!(true);
         transient["inputSchema"]["properties"]["code"] = serde_json::json!({"type":"string"});
-        transient["inputSchema"]["properties"]["repeatedCode"] = serde_json::json!({"type":"string"});
+        transient["inputSchema"]["properties"]["repeatedCode"] =
+            serde_json::json!({"type":"string"});
         transient["sealed"] = sealed.clone();
         raw["capabilities"][0]["operations"]
             .as_array_mut()

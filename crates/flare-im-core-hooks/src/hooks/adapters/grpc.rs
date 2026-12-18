@@ -370,7 +370,10 @@ mod tests {
         outbound.offline_push_info = None;
         super::apply_draft(&mut draft, outbound);
         assert_eq!(
-            draft.offline_push_info.as_ref().map(|info| info.title.as_str()),
+            draft
+                .offline_push_info
+                .as_ref()
+                .map(|info| info.title.as_str()),
             Some("t")
         );
     }

@@ -537,7 +537,12 @@ mod static_route_tests {
             assert!(!resolver.is_static_channel_cached(authority), "{authority}");
         }
         for authority in ["127.0.0.1:59872", "http://bad host"] {
-            assert!(resolver.resolve_with_policy(authority, policy).await.is_err());
+            assert!(
+                resolver
+                    .resolve_with_policy(authority, policy)
+                    .await
+                    .is_err()
+            );
         }
     }
 

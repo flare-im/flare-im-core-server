@@ -180,9 +180,13 @@ pub(crate) fn valid_route(value: &str) -> bool {
 impl Validate for PluginSettings {
     fn validate(&self, cx: &ValidateContext<'_>, out: &mut Problems) {
         if self.allow_insecure_local && cx.deployment.tier != Tier::Development {
-            out.push("allow_insecure_local", "is only allowed in the development tier");
+            out.push(
+                "allow_insecure_local",
+                "is only allowed in the development tier",
+            );
         }
-        if self.tls_ca_certificate_file
+        if self
+            .tls_ca_certificate_file
             .as_ref()
             .is_some_and(|path| !path.is_absolute())
         {

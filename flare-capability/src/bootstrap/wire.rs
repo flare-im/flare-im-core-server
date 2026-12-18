@@ -532,9 +532,11 @@ pub(crate) mod message_events {
             authorization,
             policy,
             signer,
-            Arc::new(crate::infrastructure::adapters::plugin_event_grpc::PluginEventGrpcAdapter {
-                channels,
-            }),
+            Arc::new(
+                crate::infrastructure::adapters::plugin_event_grpc::PluginEventGrpcAdapter {
+                    channels,
+                },
+            ),
         ));
         build_tasks(&config, handler).await
     }
@@ -1229,8 +1231,13 @@ pub(crate) async fn initialize(
         capability_runtime,
         capability_switches,
     } = init_capability_extension_stack(
-        config, db_pool.clone(), Arc::clone(&plugin_routes), plugin_channels.clone(), manifests,
-    ).await?;
+        config,
+        db_pool.clone(),
+        Arc::clone(&plugin_routes),
+        plugin_channels.clone(),
+        manifests,
+    )
+    .await?;
     let entity_lifecycle_worker =
         plugin_routes::lifecycle_worker(&plugin_routes, capability_runtime.plugin_call_timeout);
 
@@ -1423,7 +1430,10 @@ async fn plugin_channels(
         })?),
         None => None,
     };
-    Ok(Arc::new(PluginChannels::new(ca, settings.allow_insecure_local)))
+    Ok(Arc::new(PluginChannels::new(
+        ca,
+        settings.allow_insecure_local,
+    )))
 }
 
 /// 插件路由簿：插件调用适配器 + 运行时授权 + 卡片投递；连同进程唯一的清单缓存，
