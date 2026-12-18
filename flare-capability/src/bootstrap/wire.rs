@@ -282,9 +282,7 @@ mod database {
     }
 
     /// 打开 Core 库（`services.capability.postgres`），并确认策略表在这个库里。
-    pub(crate) async fn open_database(
-        config: &CapabilityConfig,
-    ) -> Result<Option<HookConfigRepository>> {
+    pub(crate) async fn open_database(config: &CapabilityConfig) -> Result<HookConfigRepository> {
         let postgres = &config.postgres;
         let database_url = &postgres.url;
         let repository = Arc::new(
@@ -308,7 +306,7 @@ mod database {
     .context(
         "Capability policy PostgreSQL schema (public.capability_*) missing or wrong database",
     )?;
-        Ok(Some(repository))
+        Ok(repository)
     }
 }
 
@@ -317,13 +315,17 @@ mod hook_runtime {
 
     use std::sync::Arc;
 
+    use flare_im_core_service_kit::discovery::GrpcChannelResolver;
+    use flare_im_server_runtime::error::Result;
+    use sqlx::PgPool;
+
+    use super::database::open_database;
     use crate::application::handlers::command::hook_config::HookConfigCommandHandler;
     use crate::application::handlers::command::hook_retention::{
         HookRetentionMetrics, HookRetentionTask,
     };
     use crate::application::handlers::query::hook_config::HookConfigQueryHandler;
-    use crate::bootstrap::config::hook_retention::HookRetentionConfig;
-    use crate::bootstrap::wire::database::HookConfigRepository;
+    use crate::bootstrap::config::CapabilityConfig;
     use crate::domain::read_repo::HookExecutionRepository;
     use crate::infrastructure::adapters::hook_probe::GrpcHookProbe;
     use crate::infrastructure::postgres_read::hook_executions::PostgresHookExecutionRepository;
@@ -337,26 +339,20 @@ mod hook_runtime {
     }
 
     /// Hook 侧已装配的治理服务。
-    pub(crate) struct HookGovernanceReady {
+    pub(super) struct HookGovernanceReady {
         pub hook_management: HookManagementGrpcServer,
         pub retention: Option<HookRetentionBackground>,
     }
 
-    pub(crate) fn build_hook_governance(
-        repository: Option<&HookConfigRepository>,
-        settings: &HookRetentionConfig,
-        channels: &Arc<flare_im_core_service_kit::discovery::GrpcChannelResolver>,
-    ) -> HookGovernanceReady {
-        let Some(repository) = repository else {
-            tracing::warn!("no database: Hook governance (Administer) unavailable");
-            return HookGovernanceReady {
-                hook_management: HookManagementGrpcServer::new(None, None),
-                retention: None,
-            };
-        };
-        let executions: Arc<dyn HookExecutionRepository> = Arc::new(
-            PostgresHookExecutionRepository::new(repository.connection_pool()),
-        );
+    pub(super) async fn initialize(
+        config: &CapabilityConfig,
+        channels: &Arc<GrpcChannelResolver>,
+    ) -> Result<(Arc<PgPool>, HookGovernanceReady)> {
+        let repository = open_database(config).await?;
+        let pool = repository.connection_pool();
+        let settings = &config.service.hook_executions;
+        let executions: Arc<dyn HookExecutionRepository> =
+            Arc::new(PostgresHookExecutionRepository::new(pool.clone()));
         let commands = HookConfigCommandHandler::new(
             repository.clone(),
             repository.clone(),
@@ -375,13 +371,14 @@ mod hook_runtime {
             metrics: HookRetentionMetrics::registered(),
             task: settings.task(),
         });
-        HookGovernanceReady {
+        let governance = HookGovernanceReady {
             hook_management: HookManagementGrpcServer::new(
                 Some(Arc::new(commands)),
                 Some(Arc::new(queries)),
             ),
             retention,
-        }
+        };
+        Ok((pool, governance))
     }
 }
 
@@ -1213,14 +1210,8 @@ pub(crate) async fn initialize(
         ),
     );
     let section = &config.service;
-    let hook_config_repository = database::open_database(config).await?;
-    let hook = hook_runtime::build_hook_governance(
-        hook_config_repository.as_ref(),
-        &section.hook_executions,
-        &channels,
-    );
-
-    let db_pool = hook_config_repository.as_ref().map(|r| r.connection_pool());
+    let (db_pool, hook) = hook_runtime::initialize(config, &channels).await?;
+    let db_pool = Some(db_pool);
     let plugin_channels = plugin_channels(&section.plugin).await?;
     let (plugin_routes, manifests) =
         plugin_route_book(db_pool.as_ref(), &channels, &plugin_channels, section).await?;
