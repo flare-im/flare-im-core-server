@@ -9,6 +9,27 @@ use crate::domain::{
     MediaFileMetadata, ObjectStat, UploadContext, UploadSession, UploadedPartRecord,
 };
 
+use crate::domain::image_variant::{Details, Rendered, Source, Ticket};
+
+#[async_trait::async_trait]
+pub trait VariantStore: Send + Sync {
+    async fn source(&self, app: &str, file: &MediaFileMetadata) -> Result<Source>;
+    async fn read(&self, source: &Source) -> Result<Vec<u8>>;
+    async fn inspect(&self, source: &Source) -> Result<Option<Details>>;
+    async fn publish(&self, source: &Source, output: Rendered) -> Result<()>;
+    async fn sign(
+        &self,
+        source: &Source,
+        details: Details,
+        authorized_until: DateTime<Utc>,
+    ) -> Result<Ticket>;
+}
+
+#[async_trait::async_trait]
+pub trait Renderer: Send + Sync {
+    async fn render(&self, bytes: Vec<u8>) -> Result<Rendered>;
+}
+
 /// 图片处理操作
 #[derive(Debug, Clone)]
 pub struct ImageOperation {
@@ -91,6 +112,10 @@ pub trait MessageAttachmentReader: Send + Sync {
 /// 如果需要极致性能，建议改用泛型参数而非 trait 对象。
 #[async_trait::async_trait]
 pub trait MediaObjectRepository: Send + Sync {
+    fn variants(&self) -> Option<&dyn VariantStore> {
+        None
+    }
+
     /// Server-only final write after image validation; this path is never signed for PUT.
     async fn put_validated_object(
         &self,

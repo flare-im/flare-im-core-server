@@ -4,11 +4,30 @@ use flare_im_core_contracts::media_response::MediaResponseHeaders;
 use flare_im_core_protocol_grpc::flare::gateway::v1::HttpRedirect;
 use flare_im_core_protocol_grpc::google::api::HttpBody;
 use flare_im_core_protocol_grpc::media::{
+    ImageVariantProfile, MessageImageVariantRequest, MissingMessageImageVariant,
+    PrepareMessageImageVariantResponse, ReadyMessageImageVariant,
+    ResolveMessageImageVariantResponse,
+    resolve_message_image_variant_response::Outcome as VariantOutcome,
+};
+use flare_im_core_protocol_grpc::media::{
     ResolveSdkMediaAttachmentResult, ResolveSdkMediaAttachmentsRequest,
     ResolveSdkMediaAttachmentsResponse, ServeUserFileRequest,
     media_user_service_server::MediaUserService, resolve_sdk_media_attachment_result::Outcome,
 };
 use prost::Message;
+
+fn variant_reference(
+    request: MessageImageVariantRequest,
+) -> Result<crate::domain::image_variant::Reference, Status> {
+    if request.profile != ImageVariantProfile::ImageVariantClipboard2560V1 as i32 {
+        return Err(Status::invalid_argument("media.variant.invalid_profile"));
+    }
+    Ok(crate::domain::image_variant::Reference {
+        file_id: request.file_id,
+        conversation_id: request.conversation_id,
+        seq: request.message_seq,
+    })
+}
 
 use crate::application::handlers::query::FileUrlQuery;
 
@@ -78,6 +97,53 @@ impl MediaUserService for MediaGrpcHandler {
         request: Request<GetFileUrlRequest>,
     ) -> Result<Response<GetFileUrlResponse>, Status> {
         MediaService::get_file_url(self, request).await
+    }
+
+    async fn resolve_message_image_variant(
+        &self,
+        request: Request<MessageImageVariantRequest>,
+    ) -> Result<Response<ResolveMessageImageVariantResponse>, Status> {
+        let ctx = verified_ctx(&request)?;
+        let reference = variant_reference(request.into_inner())?;
+        let outcome = match self
+            .query_handler
+            .resolve_variant(&ctx, &reference)
+            .await
+            .into_grpc()?
+        {
+            None => VariantOutcome::Missing(MissingMessageImageVariant {}),
+            Some(ticket) => VariantOutcome::Ready(ReadyMessageImageVariant {
+                url: ticket.url,
+                expires_at: Some(to_proto_timestamp(ticket.expires_at)),
+                content_type: "image/png".into(),
+                byte_size: ticket.details.size,
+                width: ticket.details.width,
+                height: ticket.details.height,
+            }),
+        };
+        let mut response = Response::new(ResolveMessageImageVariantResponse {
+            outcome: Some(outcome),
+        });
+        response.metadata_mut().insert(
+            "cache-control",
+            tonic::metadata::MetadataValue::from_static("no-store"),
+        );
+        Ok(response)
+    }
+
+    async fn prepare_message_image_variant(
+        &self,
+        request: Request<MessageImageVariantRequest>,
+    ) -> Result<Response<PrepareMessageImageVariantResponse>, Status> {
+        let ctx = verified_ctx(&request)?;
+        let reference = variant_reference(request.into_inner())?;
+        self.command_handler
+            .prepare_variant(&ctx, &reference)
+            .await
+            .into_grpc()?;
+        Ok(Response::new(PrepareMessageImageVariantResponse {
+            prepared: true,
+        }))
     }
 
     async fn resolve_sdk_media_attachments(

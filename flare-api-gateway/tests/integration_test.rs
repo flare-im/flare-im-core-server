@@ -3,6 +3,51 @@ use flare_api_gateway::bootstrap::public_routes;
 use flare_im_core_protocol_grpc::flare::gateway::v1::route::{Audience, Auth, Response};
 
 #[test]
+fn message_image_variants_use_authenticated_application_media_routes() {
+    use flare_im_core_protocol_grpc::flare::gateway::v1::route::{Kind, Scope};
+    let routes = public_routes(false).unwrap();
+    for (action, rpc, kind, budget, timeout) in [
+        (
+            "resolve",
+            "ResolveMessageImageVariant",
+            Kind::Query,
+            "media_queries",
+            5000,
+        ),
+        (
+            "prepare",
+            "PrepareMessageImageVariant",
+            Kind::Command,
+            "media_commands",
+            15000,
+        ),
+    ] {
+        let (binding, params) = routes
+            .find(
+                &[Audience::User],
+                &Method::POST,
+                &format!("/api/v1/medias/image-variants/{action}"),
+            )
+            .unwrap();
+        assert_eq!(
+            binding.rpc_path(),
+            format!("/flare.media.v1.MediaUserService/{rpc}")
+        );
+        assert_eq!(binding.options.auth(), Auth::Required);
+        assert_eq!(binding.options.scope(), Scope::App);
+        assert_eq!(binding.options.kind(), kind);
+        assert_eq!(binding.options.budget, budget);
+        assert_eq!(binding.options.timeout_ms, timeout);
+        assert_eq!(binding.options.max_body_bytes, 2048);
+        let request = flare_im_server_runtime::gateway::transcode::decode_request(binding, &params, None,
+            br#"{"file_id":"photo","conversation_id":"chat","message_seq":"9223372036854775806","profile":"IMAGE_VARIANT_CLIPBOARD_2560_V1"}"#).unwrap();
+        let typed: flare_im_core_protocol_grpc::media::MessageImageVariantRequest =
+            request.transcode_to().unwrap();
+        assert_eq!((typed.message_seq, typed.profile), (i64::MAX - 1, 1));
+    }
+}
+
+#[test]
 fn public_descriptor_mounts_each_route_on_its_service_owner() {
     let routes = public_routes(true).expect("Core public descriptor");
     let expected = [

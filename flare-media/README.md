@@ -11,6 +11,12 @@ Flare Media is the media subsystem of Flare IM, responsible for deduplicated sto
 - Management interface: provide back-office capabilities such as media queries, reference add/remove, tag and moderation-status updates, and recycle-bin operations.
 - Reclamation and archiving: apply a reclamation policy to assets that are not referenced within the grace period, extensible to cold storage or object-storage archiving.
 
+## Historical message images
+
+On Linux, enable `services.media.object_store.private_image_variants` only after verifying private bucket access, HTTPS presigning, versioned GET or strong ETag with enforced If-Match, and conditional PUT with If-None-Match. The default is off. Reserve `private-image-variants/` for Media alone and expire this cache separately, for example after seven days. Keep it outside any public CDN policy. Each replica admits one decoder and two queued requests.
+
+Use `ResolveMessageImageVariant` with the original file, conversation, sequence and `IMAGE_VARIANT_CLIPBOARD_2560_V1`. Only an authorized missing result permits the client to request `PrepareMessageImageVariant`, then resolve again. The GET ticket expires at the earlier of the verified context expiry and 60 seconds after signing. Requests for the same source version share rendering. Only a live caller with a fresh authorization check can publish the result. Preparation never updates message or source rows.
+
 ## Resource usage within the message system
 
 ### Resource storage approach

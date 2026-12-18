@@ -28,6 +28,8 @@ use tonic::transport::Channel;
 
 #[path = "admin_upload_tests.rs"]
 mod admin_upload_tests;
+#[path = "image_variant_tests.rs"]
+mod image_variant_tests;
 
 fn keys(seed: u8) -> (SignedContextSigner, SignedContextVerifier) {
     let key = SigningKey::from_bytes(&[seed; 32]);
@@ -73,13 +75,22 @@ async fn serve_with_resolvers(
     validators: Vec<String>,
     resolvers: Vec<String>,
 ) -> Harness {
+    serve_with_ports(objects, validators, resolvers, |service| service).await
+}
+
+async fn serve_with_ports(
+    objects: Option<crate::domain::ports::ObjectRepositoryRef>,
+    validators: Vec<String>,
+    resolvers: Vec<String>,
+    configure: impl FnOnce(MediaService) -> MediaService,
+) -> Harness {
     let (signer, verifier) = keys(71);
     let metadata = Arc::new(Metadata::default());
     let chunks = std::env::temp_dir().join(format!("flare-media-auth-{}", uuid::Uuid::new_v4()));
     let mut config = MediaDomainConfig::new(3600, None, 60, chunks.clone(), 3600, 8 * 1024 * 1024);
     config.application_media_validators = validators;
     config.user_image_resolvers = resolvers;
-    let service = Arc::new(MediaService::new(
+    let service = Arc::new(configure(MediaService::new(
         objects,
         Some(metadata.clone()),
         None,
@@ -87,7 +98,7 @@ async fn serve_with_resolvers(
         Some(Arc::new(Sessions::default())),
         Some(Arc::new(Files::default())),
         config,
-    ));
+    )));
     let handler = MediaGrpcHandler::new(
         Arc::new(MediaCommandHandler::new(
             service.clone(),

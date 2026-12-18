@@ -57,6 +57,14 @@ pub struct MediaQueryHandler {
 }
 
 impl MediaQueryHandler {
+    pub async fn resolve_variant(
+        &self,
+        ctx: &Context,
+        reference: &crate::domain::image_variant::Reference,
+    ) -> Result<Option<crate::domain::image_variant::Ticket>> {
+        self.domain_service.resolve_variant(ctx, reference).await
+    }
+
     pub async fn handle_staff_message_attachment(
         &self,
         ctx: &Context,

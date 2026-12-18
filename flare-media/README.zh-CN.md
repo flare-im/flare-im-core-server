@@ -11,6 +11,12 @@ Flare Media 是 Flare IM 的媒资子系统，负责音视频/文件的去重存
 - 管理接口：对外提供媒资查询、引用增删、标签与审核状态更新、回收站操作等后台能力。
 - 回收与归档：对未在宽限期内被引用的资产执行回收策略，可扩展冷存储或对象存储归档。
 
+## 历史消息大图
+
+Linux 部署确认桶为私有、支持 HTTPS 签址、版本化 GET 或强 ETag 条件读取、强制执行 If-None-Match 条件创建后，才能开启 `services.media.object_store.private_image_variants`，默认关闭。`private-image-variants/` 前缀仅供 Media 使用，禁止公开 CDN 访问，可单独设置七天过期。每个副本同时解码一张，最多排队两个请求。
+
+用原文件、会话、消息序号和 `IMAGE_VARIANT_CLIPBOARD_2560_V1` 调用 `ResolveMessageImageVariant`。仅当授权查询返回 missing 时调用 `PrepareMessageImageVariant`，完成后重新查询。GET 票据最多有效 60 秒，且不得晚于已验证的内部身份截止时间。同版本请求共享渲染，仅存活且重新授权通过的请求可以发布。准备过程不写回消息或原文件记录。
+
 ## 在消息系统中的资源使用
 
 ### 资源存储方式

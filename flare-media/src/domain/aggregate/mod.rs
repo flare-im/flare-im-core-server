@@ -1,5 +1,7 @@
 //! 媒资的无 IO 规则：应用与属主身份判定。
 
+pub mod image_variant;
+
 use chrono::{DateTime, Duration, Utc};
 use flare_im_server_runtime::context::{ActorType, Context};
 use flare_im_server_runtime::error::{ErrorCode, Result};

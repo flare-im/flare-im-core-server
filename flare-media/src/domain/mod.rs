@@ -8,6 +8,7 @@ use chrono::{DateTime, Utc};
 use serde::{Deserialize, Serialize};
 
 pub mod aggregate;
+pub use aggregate::image_variant;
 pub mod ports;
 pub mod write_repo;
 

@@ -129,20 +129,18 @@ impl ApplicationBootstrap {
                     .map_err(|e| format!("gRPC server error: {}", e).into())
             });
 
-        // 过期上传会话回收：释放存储侧资源与本机分块目录。多副本各跑一份，靠会话存储的
-        // 领取租约分工。
-        let media_service = context.media_service.clone();
+        let runtime =
+            runtime.add_spawn_with_shutdown("media-image-variant", move |shutdown| async move {
+                context
+                    .variant_worker
+                    .run(shutdown, std::env::current_exe()?)
+                    .await?;
+                Ok(())
+            });
         let runtime = runtime.add_spawn_with_shutdown(
             "media-upload-session-reaper",
-            move |mut shutdown_rx| async move {
-                let mut interval = tokio::time::interval(UPLOAD_SESSION_RECLAIM_INTERVAL);
-                interval.set_missed_tick_behavior(tokio::time::MissedTickBehavior::Delay);
-                loop {
-                    tokio::select! {
-                        _ = &mut shutdown_rx => break,
-                        _ = interval.tick() => reclaim_round(&media_service).await,
-                    }
-                }
+            move |shutdown| async move {
+                reclaim_uploads(&context.media_service, shutdown).await;
                 Ok(())
             },
         );
@@ -171,7 +169,19 @@ impl ApplicationBootstrap {
     }
 }
 
-/// 回收一轮过期上传会话；失败只记日志，下一轮重试。
+/// 定期回收过期上传会话，多个副本靠会话存储的领取租约分工。
+async fn reclaim_uploads(media_service: &MediaService, shutdown: impl Future) {
+    tokio::pin!(shutdown);
+    let mut interval = tokio::time::interval(UPLOAD_SESSION_RECLAIM_INTERVAL);
+    interval.set_missed_tick_behavior(tokio::time::MissedTickBehavior::Delay);
+    loop {
+        tokio::select! {
+            _ = &mut shutdown => break,
+            _ = interval.tick() => reclaim_round(media_service).await,
+        }
+    }
+}
+
 async fn reclaim_round(media_service: &MediaService) {
     match media_service
         .reclaim_expired_upload_sessions(chrono::Utc::now())

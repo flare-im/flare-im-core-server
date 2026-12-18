@@ -30,6 +30,7 @@ pub struct ApplicationContext {
         Arc<sqlx::PgPool>,
         flare_im_core_service_kit::audit_effects::AuditEffects,
     )>,
+    pub variant_worker: crate::infrastructure::adapters::image_variant::Worker,
     pub handler: MediaGrpcHandler,
     /// 供后台任务（过期上传会话回收）使用的领域服务。
     pub media_service: Arc<MediaService>,
@@ -67,9 +68,11 @@ pub async fn initialize(
         &media_config.registry,
     )
     .await?;
-    let (media_service, audit_pool) = build_media_service(media_config, usage.recorder(), reader)
-        .await
-        .context("Failed to build media service")?;
+    let (renderer, variant_worker) = crate::infrastructure::adapters::image_variant::channel();
+    let (media_service, audit_pool) =
+        build_media_service(media_config, usage.recorder(), reader, renderer)
+            .await
+            .context("Failed to build media service")?;
 
     // 3. 构建命令处理器
     let command_handler = Arc::new(MediaCommandHandler::new(
@@ -101,6 +104,7 @@ pub async fn initialize(
         None
     };
     Ok(ApplicationContext {
+        variant_worker,
         audit_delivery,
         handler,
         media_service,
@@ -113,6 +117,7 @@ async fn build_media_service(
     config: &MediaConfig,
     usage: flare_im_core_usage::UsageRecorder,
     reader: Arc<dyn crate::domain::ports::MessageAttachmentReader>,
+    renderer: Arc<dyn crate::domain::ports::Renderer>,
 ) -> Result<(Arc<MediaService>, Option<Arc<sqlx::PgPool>>)> {
     let object_repo: Option<ObjectRepositoryRef> = build_object_store(
         config
@@ -221,6 +226,7 @@ async fn build_media_service(
                 domain_config,
             )
             .with_usage(usage)
+            .with_renderer(renderer)
             .with_message_reader(reader),
         ),
         audit_pool,

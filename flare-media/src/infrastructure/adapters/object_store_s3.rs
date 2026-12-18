@@ -1,3 +1,5 @@
+mod variant;
+
 use std::sync::Arc;
 use std::time::Duration;
 
@@ -24,6 +26,9 @@ use serde::Deserialize;
 #[derive(Debug, Clone, Deserialize)]
 #[serde(deny_unknown_fields)]
 pub struct ObjectStoreSettings {
+    /// Opt in only on a private bucket with conditional GET/PUT verified.
+    #[serde(default)]
+    pub private_image_variants: bool,
     /// Only signs presigned URLs (browsers must reach it); the service never connects to it.
     #[serde(default)]
     pub public_endpoint: Option<String>,
@@ -43,6 +48,7 @@ pub struct ObjectStoreSettings {
 impl Default for ObjectStoreSettings {
     fn default() -> Self {
         Self {
+            private_image_variants: false,
             public_endpoint: None,
             cdn_base_url: None,
             upload_prefix: None,
@@ -87,6 +93,7 @@ pub async fn build_object_store(
 
 #[derive(Clone)]
 pub struct S3ObjectStore {
+    variant_endpoint: Option<String>,
     client: S3Client,
     /// 只用于生成预签名 URL 的 client（配了 public_endpoint 时才与 `client` 不同）。
     /// 预签名是纯离线计算，它从不发起连接——正因如此，服务自身可以继续走内网
@@ -203,6 +210,7 @@ impl S3ObjectStore {
         };
 
         Ok(Self {
+            variant_endpoint: cfg.private_image_variants.then_some(endpoint).flatten(),
             client,
             presign_client,
             bucket,
@@ -467,6 +475,17 @@ impl S3ObjectStore {
         now: chrono::DateTime<Utc>,
     ) -> Result<String> {
         let ttl = expires_in.clamp(1, 7 * 24 * 3600);
+        self.presign_get_from(object_path, ttl, headers, signing_start(now, ttl))
+            .await
+    }
+
+    async fn presign_get_from(
+        &self,
+        object_path: &str,
+        ttl: i64,
+        headers: &flare_im_core_contracts::media_response::MediaResponseHeaders,
+        start: chrono::DateTime<Utc>,
+    ) -> Result<String> {
         let presigned = self
             .presign_client
             .get_object()
@@ -477,7 +496,7 @@ impl S3ObjectStore {
             .set_response_cache_control(headers.cache_control.clone())
             .presigned(
                 aws_sdk_s3::presigning::PresigningConfig::builder()
-                    .start_time(signing_start(now, ttl).into())
+                    .start_time(start.into())
                     .expires_in(Duration::from_secs(ttl.unsigned_abs()))
                     .build()
                     .map_err(|e| {
@@ -492,6 +511,16 @@ impl S3ObjectStore {
 
 #[async_trait::async_trait]
 impl MediaObjectRepository for S3ObjectStore {
+    fn variants(&self) -> Option<&dyn crate::domain::ports::VariantStore> {
+        (self.use_presign
+            && self.variant_endpoint.is_some()
+            && self
+                .base_url
+                .as_deref()
+                .is_some_and(|url| url.starts_with("https://")))
+        .then_some(self)
+    }
+
     async fn put_validated_object(
         &self,
         object_path: &str,
@@ -990,14 +1019,14 @@ mod public_endpoint_tests {
 }
 
 #[cfg(test)]
-mod app_key_tests {
+pub(crate) mod app_key_tests {
     use super::*;
 
     fn store() -> S3ObjectStore {
         store_at("https://objects.example.test")
     }
 
-    fn store_at(endpoint: &str) -> S3ObjectStore {
+    pub(crate) fn store_at(endpoint: &str) -> S3ObjectStore {
         let client = S3Client::from_conf(
             S3ConfigBuilder::new()
                 .behavior_version(BehaviorVersion::latest())
@@ -1008,6 +1037,7 @@ mod app_key_tests {
                 .build(),
         );
         S3ObjectStore {
+            variant_endpoint: Some(endpoint.into()),
             presign_client: client.clone(),
             client,
             bucket: "media".to_string(),

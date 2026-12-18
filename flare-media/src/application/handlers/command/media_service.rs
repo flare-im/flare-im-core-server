@@ -50,6 +50,10 @@ type UploadRequestContext<'a> = (
 );
 
 pub struct MediaService {
+    renderer: Option<std::sync::Arc<dyn crate::domain::ports::Renderer>>,
+    variant_capacity: tokio::sync::Semaphore,
+    variant_slot: std::sync::Arc<tokio::sync::Mutex<()>>,
+    variant_jobs: tokio::sync::Mutex<HashMap<String, std::sync::Weak<image_variant::Flight>>>,
     message_reader: Option<std::sync::Arc<dyn crate::domain::ports::MessageAttachmentReader>>,
     object_repo: Option<ObjectRepositoryRef>,
     metadata_store: Option<MetadataStoreRef>,
@@ -84,6 +88,10 @@ impl MediaService {
         }
 
         Self {
+            renderer: None,
+            variant_capacity: tokio::sync::Semaphore::new(3),
+            variant_slot: Default::default(),
+            variant_jobs: Default::default(),
             message_reader: None,
             object_repo,
             metadata_store,
@@ -95,6 +103,14 @@ impl MediaService {
             direct_completion_lease: Duration::seconds(direct::DIRECT_COMPLETION_LEASE_SECONDS),
             usage: UsageRecorder::disabled(),
         }
+    }
+
+    pub fn with_renderer(
+        mut self,
+        renderer: std::sync::Arc<dyn crate::domain::ports::Renderer>,
+    ) -> Self {
+        self.renderer = Some(renderer);
+        self
     }
 
     pub fn with_usage(mut self, usage: UsageRecorder) -> Self {
@@ -125,6 +141,7 @@ mod attachment_read;
 mod cdn_url_tests;
 mod direct;
 mod image_probe;
+mod image_variant;
 #[cfg(test)]
 pub(crate) mod isolation_tests;
 mod multipart;

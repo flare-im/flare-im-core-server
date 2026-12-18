@@ -50,6 +50,8 @@ anyhow = { workspace = true }
 tokio-stream = { workspace = true }
 futures-util = { workspace = true }
 image = { workspace = true }
+variant-image = { package = "image", version = "0.25", default-features = false, features = ["jpeg", "png", "gif"] }
+rustix = { version = "1", features = ["process"] }
 
 # Media processing dependencies
 

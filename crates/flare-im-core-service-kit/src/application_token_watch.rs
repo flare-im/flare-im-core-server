@@ -13,7 +13,7 @@ use flare_im_core_protocol_grpc::{
 };
 use flare_im_server_runtime::config::{Registry, Secret};
 use flare_im_server_runtime::gateway::{
-    auth::{AuthProvider, AuthRequest},
+    auth::{AuthProvider, AuthRequest, RpcAuthentication},
     errors::GatewayError,
     snapshot::{Snapshot, SnapshotSource, SnapshotUpdater, Versioned},
 };
@@ -449,6 +449,13 @@ impl AuthProvider for ApplicationTokenWatch {
         &self,
         request: AuthRequest<'_>,
     ) -> Result<SignedContextIdentity, GatewayError> {
+        Ok(self.authenticate_for_rpc(request).await?.identity)
+    }
+
+    async fn authenticate_for_rpc(
+        &self,
+        request: AuthRequest<'_>,
+    ) -> Result<RpcAuthentication, GatewayError> {
         if request.options.audience() != Audience::User {
             return Err(GatewayError::from_rpc(Status::permission_denied(
                 "application token required",
@@ -469,13 +476,17 @@ impl AuthProvider for ApplicationTokenWatch {
             app,
             request.request_id,
         );
+        let expiry = principal
+            .expires_at
+            .and_then(|exp| u64::try_from(exp).ok())
+            .ok_or_else(|| gateway_auth_error(invalid_token()))?;
         if let Some(device) = principal.device_id {
             identity = identity.with_device_id(device);
         }
         if let Some(session) = principal.metadata.get("identity_session_id") {
             identity = identity.with_session_id(session);
         }
-        Ok(identity)
+        Ok(RpcAuthentication::until(identity, expiry))
     }
 }
 
@@ -543,7 +554,7 @@ mod tests {
                     sub: "first-user".into(),
                     iss: "flare-core-application".into(),
                     iat: now,
-                    exp: now + 60,
+                    exp: now + 15,
                     jti: uuid::Uuid::new_v4().to_string(),
                     device_id: Some("first-device".into()),
                     app_id: Some("first-app".into()),
@@ -554,7 +565,7 @@ mod tests {
             )
             .unwrap();
         let login = watch.validate(TokenValidationRequest {
-            token,
+            token: token.clone(),
             trace_id: None,
             request_id: None,
             path: None,
@@ -587,5 +598,32 @@ mod tests {
         let principal = login.await.unwrap();
         assert_eq!(principal.user_id, "first-user");
         assert_eq!(principal.app_id.as_deref(), Some("first-app"));
+        let mut headers = axum::http::HeaderMap::new();
+        headers.insert("authorization", format!("Bearer {token}").parse().unwrap());
+        let options = flare_im_core_protocol_grpc::flare::gateway::v1::Route {
+            audience: Audience::User as i32,
+            ..Default::default()
+        };
+        let caller = watch
+            .authenticate_for_rpc(AuthRequest {
+                options: &options,
+                method: &axum::http::Method::POST,
+                path: "/api/v1/medias/image-variants/resolve",
+                headers: &headers,
+                request_id: "short-login",
+                app: Some("first-app"),
+                captures: &[],
+                source_ip: None,
+            })
+            .await
+            .unwrap();
+        let internal_key = SigningKey::from_bytes(&[73; 32])
+            .to_pkcs8_pem(Default::default())
+            .unwrap();
+        let (issuer, verifier) =
+            flare_im_server_runtime::SignedContextSigner::local_pair(&internal_key, "test-cell")
+                .unwrap();
+        let claims = verifier.verify(&caller.sign(&issuer).unwrap()).unwrap();
+        assert_eq!(claims.exp, (now + 15) as u64);
     }
 }

@@ -17,7 +17,7 @@ use flare_im_server_runtime::config::Registry;
 use flare_im_server_runtime::gateway::{
     AudienceConfig, Gateway,
     admission::{Budget, BudgetConfig},
-    auth::{ApiKeyProvider, AuthProvider, AuthRequest},
+    auth::{ApiKeyProvider, AuthProvider, AuthRequest, RpcAuthentication},
     errors::GatewayError,
     routes::{Routes, descriptor_digest},
     snapshot::{Snapshot, SnapshotUpdater},
@@ -278,6 +278,13 @@ impl AuthProvider for MeteredUser {
         &self,
         request: AuthRequest<'_>,
     ) -> std::result::Result<SignedContextIdentity, GatewayError> {
+        Ok(self.authenticate_for_rpc(request).await?.identity)
+    }
+
+    async fn authenticate_for_rpc(
+        &self,
+        request: AuthRequest<'_>,
+    ) -> std::result::Result<RpcAuthentication, GatewayError> {
         let group = match request
             .path
             .strip_prefix("/api/v1/")
@@ -290,8 +297,8 @@ impl AuthProvider for MeteredUser {
             Some("devices") => "devices",
             _ => "other",
         };
-        let identity = self.tokens.authenticate(request).await?;
-        self.usage.api_call(&identity.app_id, group);
-        Ok(identity)
+        let caller = self.tokens.authenticate_for_rpc(request).await?;
+        self.usage.api_call(&caller.identity.app_id, group);
+        Ok(caller)
     }
 }

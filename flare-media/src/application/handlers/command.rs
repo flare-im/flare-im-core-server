@@ -69,6 +69,14 @@ pub struct ProcessedMediaResult {
 }
 
 impl MediaCommandHandler {
+    pub async fn prepare_variant(
+        &self,
+        ctx: &Context,
+        reference: &crate::domain::image_variant::Reference,
+    ) -> Result<()> {
+        self.domain_service.prepare_variant(ctx, reference).await
+    }
+
     pub async fn handle_admin_initiate_direct_upload(
         &self,
         ctx: &Context,

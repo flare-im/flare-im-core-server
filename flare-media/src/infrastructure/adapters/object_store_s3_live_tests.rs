@@ -40,6 +40,7 @@ fn live_store() -> S3ObjectStore {
             .build(),
     );
     S3ObjectStore {
+        variant_endpoint: Some(endpoint),
         presign_client: client.clone(),
         client,
         bucket: format!("media-live-{}", uuid::Uuid::new_v4().simple()),
