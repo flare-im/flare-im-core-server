@@ -363,5 +363,5 @@ pub(super) const ONLINE_FANOUT_CHUNK: usize = 1000;
 
 pub(super) const PUSH_TASK_PUBLISH_CONCURRENCY: usize = 64;
 
-/// 群的成员上限（可用 `FLARE_CORE_PUSH_SERVER_OFFLINE_FANOUT_MEMBER_CAP` 覆盖）：超过它的群只枚举订阅者。
+/// 群的成员上限（可用 `services.push_server.offline_fanout_member_cap` 覆盖）：超过它的群只枚举订阅者。
 pub(super) const DEFAULT_OFFLINE_FANOUT_MEMBER_CAP: usize = 1000;

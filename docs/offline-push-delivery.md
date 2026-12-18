@@ -1,19 +1,19 @@
 # Offline mobile push — local development closure
 
-The worker supports regular alert notifications through FCM HTTP v1, native APNs and Getui.
+The worker supports regular alert notifications through FCM HTTP v1, native APNs, Getui and JPush.
 These adapters are not VoIP/Live Activity/Critical Alert implementations. Vendor acceptance
 does not mean a phone received or displayed a notification, and offline push is not message sync.
 
 ## Normal entry and explicit configuration
 
 The authenticated end-user route is `PUT /api/v1/devices/{device_id}/push-token`, with
-`platform`, `provider` (`fcm`, `apns`, `getui`), `token`, `bindingId`,
+`platform`, `provider` (`fcm`, `apns`, `getui`, `jpush`), `token`, `bindingId`,
 `expectedVersion` and `expiresAtMs` (camelCase), plus the optional binding attributes
 `appBundle`, `environment`, `locale`, `timeZone`, `appVersion` and `capabilities` (absent and
 `null` both mean unset). GET on that route takes provider and optional
 bindingId for read-back. Unconditional DELETE has been removed.
 The gateway and Push Proxy keep the verified User/app identity; body fields cannot choose
-another user/app. The internal proto has the same three typed providers. Registration accepts
+another user/app. The internal proto has the same four typed providers. Registration accepts
 at most 128 device/provider entries per user; size/control-character and APNs hex checks run
 before Redis. A device-bound JWT is mandatory at the public route. Registration uses a
 client-generated binding fence and Redis's millisecond timestamp.
@@ -23,7 +23,7 @@ The gateway only trims the attributes; Push Proxy validates them before Redis:
 | Attribute | Rule |
 |---|---|
 | `appBundle` | iOS bundle id or Android applicationId, at most 255 bytes of ASCII letters, digits, `.`, `-`, `_`. Required on every provider: the APNs topic, the FCM app, and the package whose open activity a tap on a Getui Android vendor notification starts |
-| `environment` | `sandbox` or `production`, and only on an `apns` binding; empty means production |
+| `environment` | `sandbox` or `production`, and only on an `apns` binding or a `jpush` binding whose platform is iOS; empty means production |
 | `locale` | BCP 47 tag such as `zh-CN`, at most 35 bytes of visible ASCII |
 | `timeZone` | IANA name such as `Asia/Shanghai`, at most 64 bytes of visible ASCII |
 | `appVersion` | At most 64 bytes of visible ASCII |
@@ -34,17 +34,18 @@ attempt: repeating it is idempotent, and changing any attribute under the same `
 conflicts, so a client whose bundle, environment, locale or capabilities changed registers a new
 binding with `expectedVersion` set to the current one.
 
-`FLARE_CORE_PUSH_WORKER_OFFLINE_DELIVERY_BACKEND` defaults to `disabled` (DLQ/explicit parking,
+`services.push_worker.offline_delivery_backend` defaults to `disabled` (DLQ/explicit parking,
 not silent phone delivery). Choose `fcm`, `apns`, `getui` or `jpush` for one provider, or `mobile` with
-an explicit unique `FLARE_CORE_PUSH_WORKER_OFFLINE_PROVIDERS=fcm,apns,jpush` list. The worker selects one
+an explicit unique `offline_providers = "fcm,apns,jpush"` list. The worker selects one
 usable binding per device in the configured order.
 `outbox` remains an explicitly selected development backend and is forbidden in production.
-With `FLARE_CORE_ENV=production` the variable must also be set: an unset backend would fall back to
+With `deployment.tier = "production"` the key must also be set: an unset backend would fall back to
 `disabled` without anyone having chosen it, so the worker refuses to start before connecting
 to MQ. An explicit `disabled` is a deliberate choice (a deployment without mobile clients still
 needs the worker for online push); it starts and logs one warning that offline push is off.
 
-Mobile backends require `FLARE_CORE_PUSH_WORKER_MOBILE_APPLICATIONS_FILE`, a private regular single-link
+Mobile backends require `services.push_worker.mobile_applications_file` (or the same-format lease snapshot
+`mobile_snapshot_file`, not both), a private regular single-link
 0600 JSON mount (at most 4 MiB/1,024 applications), owned operationally by push-worker.
 Schema `flare.mobile-push-applications/v2` contains an `applications` array; each entry has
 an exact `app_id` plus optional `fcm`, `apns`, `getui` and `jpush` credentials. Unknown fields, duplicate
@@ -107,7 +108,7 @@ applications may now share a delivery Cell without sharing a project/topic. Oper
 bundle/project/environment mappings before supplying a new file and restarting the future runtime;
 this path does not replace any existing runtime secret. No phone/vendor delivery is implied.
 
-For a live configuration authority, choose `FLARE_CORE_PUSH_WORKER_MOBILE_SNAPSHOT_FILE` instead of
+For a live configuration authority, choose `services.push_worker.mobile_snapshot_file` instead of
 the static file. It uses the same closed document plus `valid_until_ms` (at most 30 seconds
 in the future) and optional per-application `disabled_providers`. Core rechecks within one
 second of a delivery, preserves executors/OAuth caches for unchanged credentials, and
@@ -191,8 +192,8 @@ than 60 days is absent. Nothing sweeps the registry; expiry is applied where bin
   while the row is still inactive, so an inspection that lands meanwhile keeps the binding. A
   failed removal is logged and retried by the next lookup; the binding is skipped either way.
 
-`FLARE_CORE_PUSH_SERVER_BINDING_INACTIVE_DAYS` and `FLARE_CORE_PUSH_WORKER_BINDING_INACTIVE_DAYS` (default 60; zero or
-unparsable means the default) must agree. The device registers a new binding after expiry like
+`services.push_server.binding_inactive_days` and `services.push_worker.binding_inactive_days` (default 60)
+must agree. The device registers a new binding after expiry like
 after any other revocation.
 
 Workers recheck the actual current slot after credential acquisition and before sending to
@@ -224,17 +225,14 @@ backend, `BatchGetUserPresence`) and the binding registry that Push Proxy writes
   through.
 - Bindings are read through a 30-second in-process cache that also remembers empty answers.
   When the registry cannot be read the record's offline tasks are skipped and online delivery
-  continues. A binding inactive for `FLARE_CORE_PUSH_SERVER_BINDING_INACTIVE_DAYS` (default 60) does not
+  continues. A binding inactive for `binding_inactive_days` (default 60) does not
   count; a record whose times cannot be read still does, and the worker judges it.
 - With no upstream expiry a `loud` or `digest` task expires after 24 hours and every other
   disposition after 10 minutes.
 
-`FLARE_CORE_PUSH_SERVER_DEVICE_TOKEN_REDIS_URL` (default: the `push` Redis profile, then
-`redis://127.0.0.1:6379`) and `FLARE_CORE_PUSH_SERVER_DEVICE_TOKEN_KEY_PREFIX` (default
-`flare:im:push:device_tokens`) must name the same registry as the `PUSH_PROXY_DEVICE_TOKEN_*`
-and `PUSH_WORKER_DEVICE_TOKEN_*` settings; otherwise the router sees no binding and emits no
-offline task. `PUSH_SERVER_CONVERSATION_READ_ENDPOINT` and
-`PUSH_SERVER_EVENT_PING_PARTICIPANT_PAGE_SIZE` are no longer read.
+Push Server's `device_tokens` resource (`push`) and `device_token_key_prefix` (default
+`flare:im:push:device_tokens`) must name the same registry as Push Proxy's and Push Worker's;
+otherwise the router sees no binding and emits no offline task.
 
 A device whose alerts move from the link to the push channel after frames were already
 written to it is reported with `PushService.ReportDeviceHandoff`. Push Proxy accepts it from
@@ -314,8 +312,8 @@ registry as the bound devices, through their own 30-second cache.
 
 ### Gate store
 
-The gate state lives in push Redis: `FLARE_CORE_PUSH_SERVER_GATE_REDIS_URL`, by default the `[redis.push]`
-profile (the binding registry's instance), then `redis://127.0.0.1:6379`. Every key segment that
+The gate state lives in push Redis: the `services.push_server.gate_redis` resource, `push` in the shipped
+configuration (the binding registry's instance). Every key segment that
 holds an id is length-framed (`{bytes}:{value}`), so ids containing colons cannot collide; a
 conversation appears only as the 32-hex digest of its collapse key. `{device}` below is the
 framed app, user and device.
@@ -338,7 +336,7 @@ script compares bytes 1..9 of each stored value (the crate's version field; an a
 value counts as eight zero bytes) with the bytes read, and only when both match writes the slot
 and the device, adds or removes the conversation's due entry, adds the device to the shown index
 and applies the badge change, all at once. On a mismatch nothing is written and Push Server
-reads, recomputes and tries again, three attempts in all; after that the message is let through
+reads, recomputes and tries again, five attempts in all; after that the message is let through
 as a conversation's first (`fail_open`: loud for normal and priority tiers, quiet for the quiet
 tier) without touching state. When push Redis is unavailable (error or an 800 ms timeout) the
 same operation runs against an in-process gate with the same rules and state per instance,
@@ -438,10 +436,8 @@ it, and the client corrects the badge when it runs.
 or negative is logged and uses the default) and a `gate` table whose field names are those of
 `GateConfig` (ladders as arrays of milliseconds). An override is validated with
 `GateConfig::validate`; an invalid one is logged and the app uses the defaults (its forced
-preview still applies). The shared typed configuration does not know this table, so Push Server
-reads it from the same files the loader merges (`base.toml`, `shared/*.toml`, `services/*.toml`,
-`overrides/*.toml` under `FLARE_CORE_CONFIG_PATH`, later files winning), without environment
-placeholders. With `enabled = false` every message emits one task per device as before the gate,
+preview still applies). The table is part of Push Server's typed configuration section and goes
+through the same layers and `FLARE_CORE__` overrides as every other key. With `enabled = false` every message emits one task per device as before the gate,
 and there are no waves either (see below).
 
 ### Gate counters
@@ -458,13 +454,12 @@ and there are no waves either (see below).
 
 ## Group conversations: waves, large groups and @all
 
-The orchestrator does not materialize the recipients of a conversation above
-`FLARE_CORE_MESSAGE_ORCHESTRATOR_LARGE_CONVERSATION_PUSH_THRESHOLD` (default 500): the event arrives with an
-empty recipient list, Push Server broadcasts the online task per conversation and has to enumerate
-the members for the offline push. Doing that for every message makes the cost of an active group
-grow with its message rate, so the enumeration is rate limited per conversation. Direct chats and
-smaller groups, whose events carry their recipients, are unchanged: one routing pass per message
-(mentions on the direct lane, other group alerts on the group lane).
+Message Ingest never materializes the recipients of a membership conversation (group, channel,
+system and the like, whatever its size): the event arrives with an empty recipient list and
+`large_conversation` set, Push Server broadcasts the online task per conversation and has to
+enumerate the members for the offline push. Doing that for every message makes the cost of an
+active group grow with its message rate, so the enumeration is rate limited per conversation.
+Direct and temporary chats, whose events carry their recipient, take one routing pass per message.
 
 ### Waves
 
@@ -504,7 +499,7 @@ smaller groups, whose events carry their recipients, are unchanged: one routing 
 
 ### Large groups
 
-`FLARE_CORE_PUSH_SERVER_OFFLINE_FANOUT_MEMBER_CAP` (default 1000) is the member cap. The waves of a group
+`services.push_server.offline_fanout_member_cap` (default 1000) is the member cap. The waves of a group
 above it enumerate only the members who explicitly enabled "all messages" for it,
 read from `ConversationInternalReadService.ListNotificationSubscribers` (signed Service identity;
 members in the conversation without mute or mention-only, ordered by user id, at most 5 000). The
@@ -542,14 +537,13 @@ up direct chats:
 
 | Subject | Push Server setting | Carries | Worker consumer group, concurrency |
 |---|---|---|---|
-| `flare.im.push.offline` | `FLARE_CORE_PUSH_SERVER_PUSH_OFFLINE_TOPIC` | direct chats and pushes outside conversations, urgent, mentions, corrections (`clear`, `badge_only` after a read, `recall_replace`), delayed alerts of those | `{group}-offline`, `FLARE_CORE_PUSH_WORKER_OFFLINE_CONCURRENCY` (64) |
-| `flare.im.push.offline_group` | `FLARE_CORE_PUSH_SERVER_PUSH_OFFLINE_GROUP_TOPIC` | normal group alerts, waves of groups within the cap, tail refreshes | `{group}-offline-group`, `FLARE_CORE_PUSH_WORKER_OFFLINE_GROUP_CONCURRENCY` (32) |
-| `flare.im.push.offline_bulk` | `FLARE_CORE_PUSH_SERVER_PUSH_OFFLINE_BULK_TOPIC` | waves of groups above the cap, @all waves, digests, catch-up | `{group}-offline-bulk`, `FLARE_CORE_PUSH_WORKER_OFFLINE_BULK_CONCURRENCY` (16) |
+| `flare.im.push.offline` | `push_offline_topic` | direct chats and pushes outside conversations, urgent, mentions, corrections (`clear`, `badge_only` after a read, `recall_replace`), delayed alerts of those | `{group}-offline`, `concurrency.offline` (64) |
+| `flare.im.push.offline_group` | `push_offline_group_topic` | normal group alerts, waves of groups within the cap, tail refreshes | `{group}-offline-group`, `concurrency.offline_group` (32) |
+| `flare.im.push.offline_bulk` | `push_offline_bulk_topic` | waves of groups above the cap, @all waves, digests, catch-up | `{group}-offline-bulk`, `concurrency.offline_bulk` (16) |
 
-The worker reads the same subjects from `FLARE_CORE_PUSH_WORKER_PUSH_OFFLINE_TOPIC`,
-`FLARE_CORE_PUSH_WORKER_PUSH_OFFLINE_GROUP_TOPIC` and `FLARE_CORE_PUSH_WORKER_PUSH_OFFLINE_BULK_TOPIC`. Online tasks keep
-their own consumer in `{group}` (`FLARE_CORE_PUSH_WORKER_CONSUMER_GROUP`, default `push-worker`) with
-`FLARE_CORE_PUSH_WORKER_ONLINE_CONCURRENCY` (128). Each consumer has its own JetStream durable (or Kafka
+The worker reads the same subjects from its own `push_offline_topic`, `push_offline_group_topic`
+and `push_offline_bulk_topic` (section `services.push_worker`). Online tasks keep their own consumer
+in `{group}` (`consumer_group`, default `push-worker`) with `concurrency.online` (128). Each consumer has its own JetStream durable (or Kafka
 group); a consumer only prunes stale durables of its own group, so the four never remove each
 other's. The online consumer's durable starts at new messages when it is created, so narrowing
 its subscription never replays stale online tasks; the offline consumers start at the beginning
@@ -684,7 +678,7 @@ set, a Getui vendor notification (`loud`, `digest`) whose task carries a badge o
 sets the Huawei (`badge/class`, `badge/set_num`) and Honor (`badge/badgeClass`, `badge/setNum`)
 launcher badge to it, capped at 99; the class never goes without a number, since alone it adds
 one, and a push cannot clear these badges (the app does when it runs). The recalled-message text and
-the count prefix are fixed Chinese strings like the other fallback texts, not localized.
+the count prefix are rendered in the binding's language, like the other fallback texts.
 
 ## Delivery and failure semantics
 
@@ -842,22 +836,25 @@ version.
 
 ## Deployment settings
 
-Per process, what a deployment has to provide for per-device routing, handoff and revocation:
+Per process, what a deployment has to provide for per-device routing, handoff and revocation. Keys
+are under `services.<section>` in the typed configuration (`config/services/*.toml`); any of them can
+be overridden with `FLARE_CORE__SERVICES__<SECTION>__<KEY>` (see `config/README.md`). Secrets are
+references such as `env:FLARE_CORE_INTERNAL_CTX_PRIVATE_KEY`.
 
 | Process | Setting | Notes |
 |---|---|---|
-| Online | (none for the gate) | Writes `push:dev:active:*` and `push:dev:badge:*` in its session Redis on login and on every device state report; Push Server reads them through `FLARE_CORE_PUSH_SERVER_REDIS_URL`, which must name the same instance (both default to `conversation_store`) |
-| Online | `FLARE_CORE_SIGNALING_ONLINE_PUSH_PROXY_URL`, `FLARE_CORE_INTERNAL_CTX_PRIVATE_KEY` | Push Proxy address (`http(s)://` or `discovery://flare-push-proxy`), no default. Unset or empty: no gateway-lost handoff and no binding revocation. Set without the Cell private key: Online refuses to start. `release/supervise-core.toml` passes the key and, in `FLARE_CORE_REGISTRY_MODE=static`, defaults the URL to the container's Push Proxy `http://127.0.0.1:50091` |
-| Signaling gateway | `FLARE_CORE_ACCESS_GATEWAY_DELIVERY_ACK_ACTIVE_DEADLINE_MS` (3000), `FLARE_CORE_ACCESS_GATEWAY_DELIVERY_ACK_STANDBY_DEADLINE_MS` (1500), `FLARE_CORE_ACCESS_GATEWAY_DELIVERY_PROBE_TIMEOUT_MS` (5000) | Optional; zero or unparsable means the default. Handoffs go to Push Proxy by discovery (`flare-push-proxy`, falling back to `http://127.0.0.1:50091`), signed with the Cell private key the gateway already holds |
-| Push Proxy | `FLARE_CORE_PUSH_PROXY_DEVICE_TOKEN_REDIS_URL`, `FLARE_CORE_PUSH_PROXY_DEVICE_TOKEN_KEY_PREFIX` | Same defaults as Push Server and Push Worker: the `push` Redis profile, then `redis://127.0.0.1:6379`, and `flare:im:push:device_tokens` |
-| Push Server | `FLARE_CORE_PUSH_SERVER_GATE_REDIS_URL`, `[services.push_server.notify]` | Gate state (default: the `push` Redis profile). Startup fails when it cannot be reached; at run time an unreachable instance falls back to the in-process gate. The due loop signs its reads with the Cell private key below |
-| Push Server | `FLARE_CORE_PUSH_SERVER_DEVICE_TOKEN_REDIS_URL`, `FLARE_CORE_PUSH_SERVER_DEVICE_TOKEN_KEY_PREFIX`, `FLARE_CORE_PUSH_SERVER_BINDING_INACTIVE_DAYS`, `FLARE_CORE_INTERNAL_CTX_PRIVATE_KEY` | The registry must be reachable from Push Server. Each consumed record is attested as Push Server with the Cell private key, and that signed context goes with the reads of Conversation's `ConversationInternalReadService` and the message read-back; the internal read service refuses an unsigned read, so without the key `gateway_lost` handoffs go to the DLQ |
-| Push Server | `FLARE_CORE_PUSH_SERVER_OFFLINE_FANOUT_MEMBER_CAP`, `FLARE_CORE_PUSH_SERVER_PUSH_OFFLINE_GROUP_TOPIC`, `FLARE_CORE_PUSH_SERVER_PUSH_OFFLINE_BULK_TOPIC` | Optional: member cap above which waves enumerate subscribers (1000), and the group and bulk lanes' subjects (must match the worker's) |
-| Push Worker | `FLARE_CORE_PUSH_WORKER_OFFLINE_DELIVERY_BACKEND`, `FLARE_CORE_PUSH_WORKER_MOBILE_APPLICATIONS_FILE` or `FLARE_CORE_PUSH_WORKER_MOBILE_SNAPSHOT_FILE`, `PUSH_WORKER_DEVICE_TOKEN_*`, `FLARE_CORE_PUSH_WORKER_BINDING_INACTIVE_DAYS` | The backend is mandatory with `FLARE_CORE_ENV=production`; credentials use schema v2 |
-| Push Worker | `FLARE_CORE_PUSH_WORKER_PUSH_OFFLINE_GROUP_TOPIC`, `FLARE_CORE_PUSH_WORKER_PUSH_OFFLINE_BULK_TOPIC`, `FLARE_CORE_PUSH_WORKER_ONLINE_CONCURRENCY`, `FLARE_CORE_PUSH_WORKER_OFFLINE_CONCURRENCY`, `FLARE_CORE_PUSH_WORKER_OFFLINE_GROUP_CONCURRENCY`, `FLARE_CORE_PUSH_WORKER_OFFLINE_BULK_CONCURRENCY` | Optional: lane subjects and per-consumer concurrency (128, 64, 32, 16) |
+| Online | `signaling_online.redis` | Writes `push:dev:active:*` and `push:dev:badge:*` in its session Redis on login and on every device state report; Push Server reads them through `push_server.redis`, which must name the same resource (both `signaling_session` in the shipped configuration) |
+| Online | `signaling_online.push_proxy` (default on), `internal_ctx_private_key` | Push Proxy address comes from the registry (in static mode the `push_proxy` entry of the address book). Off: no gateway-lost handoff and no binding revocation. On without the Cell private key: Online refuses to start |
+| Signaling gateway | `signaling_gateway.delivery_ack_active_deadline_ms` (3000), `delivery_ack_standby_deadline_ms` (1500), `delivery_probe_timeout_ms` (5000) | Optional. Handoffs go to Push Proxy by discovery, signed with the Cell private key the gateway already holds |
+| Push Proxy | `push_proxy.device_tokens`, `device_token_key_prefix` | The binding registry: the `push` resource and `flare:im:push:device_tokens` |
+| Push Server | `push_server.gate_redis`, `[services.push_server.notify]` | Gate state (`push`). Startup fails when it cannot be reached; at run time an unreachable instance falls back to the in-process gate. The due loop signs its reads with the Cell private key below |
+| Push Server | `push_server.device_tokens`, `device_token_key_prefix`, `binding_inactive_days`, `internal_ctx_private_key` | The registry must be reachable from Push Server. Each consumed record is attested as Push Server with the Cell private key, and that signed context goes with the reads of Conversation's `ConversationInternalReadService` and the message read-back; the internal read service refuses an unsigned read, so without the key `gateway_lost` handoffs go to the DLQ |
+| Push Server | `push_server.offline_fanout_member_cap`, `push_offline_group_topic`, `push_offline_bulk_topic` | Optional: member cap above which waves enumerate subscribers (1000), and the group and bulk lanes' subjects (must match the worker's) |
+| Push Worker | `push_worker.offline_delivery_backend`, `mobile_applications_file` or `mobile_snapshot_file`, `device_tokens`, `device_token_key_prefix`, `binding_inactive_days` | The backend is mandatory with `deployment.tier = "production"`; credentials use schema v2 |
+| Push Worker | `push_worker.push_offline_group_topic`, `push_offline_bulk_topic`, `[services.push_worker.concurrency]` (`online`, `offline`, `offline_group`, `offline_bulk`) | Optional: lane subjects and per-consumer concurrency (128, 64, 32, 16) |
 
-The three `*_DEVICE_TOKEN_REDIS_URL` and `*_DEVICE_TOKEN_KEY_PREFIX` pairs name one registry, and
-the two `*_BINDING_INACTIVE_DAYS` agree. `flare.im.push.handoff`, `flare.im.push.offline_group` and
+The three `device_tokens` / `device_token_key_prefix` pairs name one registry, and the two
+`binding_inactive_days` agree. `flare.im.push.handoff`, `flare.im.push.offline_group` and
 `flare.im.push.offline_bulk` belong to the `FLARE_PUSH` JetStream stream (`flare.im.push.*`); a
 broker ACL or Kafka topic list that names push subjects one by one has to include them
 (`deploy/kafka-topics.sh` does). Conversation mounts `ConversationInternalReadService` on its
