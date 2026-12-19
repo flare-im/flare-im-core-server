@@ -307,7 +307,7 @@ pub(crate) fn build_aps(
                 aps["mutable-content"] = json!(1);
             }
             if alert.play_sound {
-                aps["sound"] = json!("default");
+                aps["sound"] = json!(super::push_display::APPLE_ALERT_SOUND);
             }
             if !envelope.thread_key.is_empty() {
                 aps["thread-id"] = json!(envelope.thread_key);
@@ -573,7 +573,7 @@ mod tests {
         assert!(p["aps"]["alert"]["body"].is_string());
         // 绑定没有声明通知扩展：不让系统等一个不存在的扩展。
         assert!(p["aps"]["mutable-content"].is_null());
-        assert_eq!(p["aps"]["sound"], "default");
+        assert_eq!(p["aps"]["sound"], "flare_message_tone.caf");
         assert_eq!(p["aps"]["interruption-level"], "active");
         assert_eq!(p["aps"]["thread-id"], COLLAPSE_KEY);
         // 没给角标就不带 badge：带了 0 会把用户的角标清掉
@@ -644,7 +644,7 @@ mod tests {
 
         let (p, priority) = request(&envelope(PushDisposition::Digest)).expect("payload");
         assert_eq!(p["aps"]["interruption-level"], "active");
-        assert_eq!(p["aps"]["sound"], "default");
+        assert_eq!(p["aps"]["sound"], "flare_message_tone.caf");
         assert_eq!(priority, "10");
         assert_eq!(p["disposition"], "digest");
 

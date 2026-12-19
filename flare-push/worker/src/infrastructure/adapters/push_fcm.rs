@@ -903,7 +903,7 @@ mod tests {
         );
         assert_eq!(apns["payload"]["aps"]["interruption-level"], "active");
         assert_eq!(apns["payload"]["aps"]["thread-id"], COLLAPSE_KEY);
-        assert_eq!(apns["payload"]["aps"]["sound"], "default");
+        assert_eq!(apns["payload"]["aps"]["sound"], "flare_message_tone.caf");
         assert!(apns["payload"]["aps"]["mutable-content"].is_null());
         assert_eq!(m["data"]["uid"], "u1");
         // 声明了通知扩展的苹果设备：要展示的通知交给扩展先处理。

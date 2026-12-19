@@ -237,15 +237,15 @@ async fn switches_persist_across_insert_version_check_and_upsert() {
         test_settings(),
     ));
     let alice = user("app-a", "alice");
-    // 三个独立补丁既走版本检查也走无版本的 upsert。
+    // 独立补丁既走版本检查也走无版本的 upsert。
     for (switches, base, version, expected) in [
-        ((Some(false), None, None), 0, 1, (false, true, true)),
-        ((None, Some(false), None), 0, 2, (false, false, true)),
-        ((None, None, Some(false)), 2, 3, (false, false, false)),
+        ((Some(false), None), 0, 1, (false, true)),
+        ((None, Some(false)), 0, 2, (false, false)),
+        ((Some(true), None), 2, 3, (true, false)),
     ] {
         let mut updates =
             crate::domain::aggregate::notification_settings::NotificationSwitchesPatch::default();
-        (updates.foreground_alerts, updates.sound, updates.vibration) = switches;
+        (updates.sound, updates.vibration) = switches;
         let change =
             UserNotificationSettingsPatch::from_request(None, false, None, None, updates, base)
                 .unwrap();
@@ -253,10 +253,7 @@ async fn switches_persist_across_insert_version_check_and_upsert() {
             .update_user_notification_settings(&alice, "alice", &change)
             .await
             .unwrap();
-        assert_eq!(
-            (result.foreground_alerts, result.sound, result.vibration),
-            expected
-        );
+        assert_eq!((result.sound, result.vibration), expected);
         assert_eq!(result.settings_version, version);
         assert_eq!(result.preview, NotificationPreview::Unspecified);
         assert_eq!(

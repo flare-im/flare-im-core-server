@@ -33,6 +33,10 @@ use flare_im_core_protocol_grpc::access_gateway::{
 // 文案模板与引擎共用一份，见 flare-im-notify-rules 的 text 模块。
 use flare_im_core_protocol::common::event::Payload as EventPayload;
 use flare_im_core_protocol::common::message_content::Content;
+use flare_im_notify_rules::{AlertEffects, UserPrefs};
+
+/// Apple 平台（APNs、FCM Apple、极光 iOS、个推 iOS）统一使用的应用内置提示音文件名。
+pub(crate) const APPLE_ALERT_SOUND: &str = "flare_message_tone.caf";
 use flare_im_core_protocol::common::{ConversationType, MessageSource};
 use flare_im_notify_rules::text::{
     Lang, Phrase, count_prefix, digest_text, mentions_already, phrase, sender_line,
@@ -495,10 +499,18 @@ fn alert(
             kind: shown.chat,
         }
     };
+    let effects = AlertEffects::resolve(
+        loud && shown.play_sound,
+        &UserPrefs {
+            sound: envelope.sound.unwrap_or(true),
+            vibration: envelope.vibration.unwrap_or(true),
+            ..UserPrefs::default()
+        },
+    );
     PushAlert {
         copy,
-        play_sound: loud && shown.play_sound && envelope.sound.unwrap_or(true),
-        vibrate: loud && shown.play_sound && envelope.vibration.unwrap_or(true),
+        play_sound: effects.sound,
+        vibrate: effects.vibration,
         show_badge: shown.show_badge,
         high_priority: loud,
         interruption: match disposition {

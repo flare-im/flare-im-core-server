@@ -16,9 +16,8 @@ const SETTINGS_ASSIGNMENTS: &str = r#"
     quiet_allow_mentions = CASE WHEN $3::boolean THEN $7::boolean ELSE s.quiet_allow_mentions END,
     preview = COALESCE($8::smallint, s.preview),
     multi_device = COALESCE($9::smallint, s.multi_device),
-    foreground_alerts = COALESCE($10::boolean, s.foreground_alerts),
-    sound = COALESCE($11::boolean, s.sound),
-    vibration = COALESCE($12::boolean, s.vibration),
+    sound = COALESCE($10::boolean, s.sound),
+    vibration = COALESCE($11::boolean, s.vibration),
     settings_version = s.settings_version + 1,
     updated_at = CURRENT_TIMESTAMP"#;
 
@@ -86,14 +85,14 @@ impl NotificationSettingsWriteRepository for PostgresConversationRepository {
                 r#"
                 INSERT INTO user_notification_settings AS s (
                     app_id, user_id, quiet_start_minute, quiet_end_minute, quiet_weekdays,
-                    quiet_allow_mentions, preview, multi_device, foreground_alerts, sound, vibration,
+                    quiet_allow_mentions, preview, multi_device, sound, vibration,
                     settings_version, updated_at
                 )
                 VALUES (
                     $1, $2, $4::smallint, $5::smallint, $6::smallint, $7::boolean,
                     COALESCE($8::smallint, 0), COALESCE($9::smallint, 0),
                     COALESCE($10::boolean, TRUE), COALESCE($11::boolean, TRUE),
-                    COALESCE($12::boolean, TRUE), 1, CURRENT_TIMESTAMP
+                    1, CURRENT_TIMESTAMP
                 )
                 ON CONFLICT (app_id, user_id) DO UPDATE SET {SETTINGS_ASSIGNMENTS}
                 RETURNING {SETTINGS_COLUMNS}
@@ -103,7 +102,7 @@ impl NotificationSettingsWriteRepository for PostgresConversationRepository {
             format!(
                 r#"
                 UPDATE user_notification_settings AS s SET {SETTINGS_ASSIGNMENTS}
-                WHERE s.app_id = $1 AND s.user_id = $2 AND s.settings_version = $13
+                WHERE s.app_id = $1 AND s.user_id = $2 AND s.settings_version = $12
                 RETURNING {SETTINGS_COLUMNS}
                 "#
             )
@@ -118,7 +117,6 @@ impl NotificationSettingsWriteRepository for PostgresConversationRepository {
             .bind(allow_mentions)
             .bind(preview)
             .bind(multi_device)
-            .bind(patch.switches.foreground_alerts)
             .bind(patch.switches.sound)
             .bind(patch.switches.vibration);
         if patch.base_settings_version != 0 {

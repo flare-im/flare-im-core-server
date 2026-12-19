@@ -120,7 +120,6 @@ pub struct UserNotificationSettings {
     pub quiet_hours: Option<QuietHours>,
     pub preview: NotificationPreview,
     pub multi_device: MultiDeviceAlertPolicy,
-    pub foreground_alerts: bool,
     pub sound: bool,
     pub vibration: bool,
     pub settings_version: u64,
@@ -132,7 +131,6 @@ impl Default for UserNotificationSettings {
             quiet_hours: None,
             preview: NotificationPreview::default(),
             multi_device: MultiDeviceAlertPolicy::default(),
-            foreground_alerts: true,
             sound: true,
             vibration: true,
             settings_version: 0,
@@ -143,7 +141,6 @@ impl Default for UserNotificationSettings {
 /// 各开关独立更新。缺省保留原值，显式 false 关闭。
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
 pub struct NotificationSwitchesPatch {
-    pub foreground_alerts: Option<bool>,
     pub sound: Option<bool>,
     pub vibration: Option<bool>,
 }
@@ -235,10 +232,6 @@ impl UserNotificationSettingsPatch {
             },
             preview: self.preview.unwrap_or(current.preview),
             multi_device: self.multi_device.unwrap_or(current.multi_device),
-            foreground_alerts: self
-                .switches
-                .foreground_alerts
-                .unwrap_or(current.foreground_alerts),
             sound: self.switches.sound.unwrap_or(current.sound),
             vibration: self.switches.vibration.unwrap_or(current.vibration),
             settings_version: current.settings_version,
@@ -371,45 +364,35 @@ mod tests {
     #[test]
     fn each_switch_is_a_valid_independent_patch() {
         let mut user = UserNotificationSettings::default();
-        assert!(user.foreground_alerts && user.sound && user.vibration);
+        assert!(user.sound && user.vibration);
         for (switches, expected) in [
-            (
-                NotificationSwitchesPatch {
-                    foreground_alerts: Some(false),
-                    ..Default::default()
-                },
-                (false, true, true),
-            ),
             (
                 NotificationSwitchesPatch {
                     sound: Some(false),
                     ..Default::default()
                 },
-                (false, false, true),
+                (false, true),
             ),
             (
                 NotificationSwitchesPatch {
                     vibration: Some(false),
                     ..Default::default()
                 },
-                (false, false, false),
+                (false, false),
             ),
             (
                 NotificationSwitchesPatch {
                     sound: Some(true),
                     ..Default::default()
                 },
-                (false, true, false),
+                (true, false),
             ),
         ] {
             let patch =
                 UserNotificationSettingsPatch::from_request(None, false, None, None, switches, 0)
                     .unwrap();
             user = patch.apply_to(&user);
-            assert_eq!(
-                (user.foreground_alerts, user.sound, user.vibration),
-                expected
-            );
+            assert_eq!((user.sound, user.vibration), expected);
         }
     }
 

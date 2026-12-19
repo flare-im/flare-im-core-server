@@ -377,7 +377,10 @@ fn loud_request_carries_the_client_keys_and_the_override_identifiers() {
         body["push_channel"]["ios"]["aps"]["thread-id"],
         COLLAPSE_KEY
     );
-    assert_eq!(body["push_channel"]["ios"]["aps"]["sound"], "default");
+    assert_eq!(
+        body["push_channel"]["ios"]["aps"]["sound"],
+        "flare_message_tone.caf"
+    );
     let notify_id = getui_notify_id(COLLAPSE_KEY).expect("notify id");
     assert_eq!(
         body["push_channel"]["android"]["ups"]["notification"]["notify_id"],
@@ -675,7 +678,7 @@ fn chat_pushes_use_the_private_message_channels_and_templates_of_their_kind() {
         xiaomi_template_id: Some("xm-direct".into()),
         xiaomi_group_channel_id: Some("100002".into()),
         xiaomi_group_template_id: Some("xm-group".into()),
-        oppo_channel_id: Some("flare.messages".into()),
+        oppo_channel_id: Some("flare.messages.v2".into()),
         oppo_private_template_id: Some("op-im".into()),
         ..Default::default()
     };
@@ -714,7 +717,7 @@ fn chat_pushes_use_the_private_message_channels_and_templates_of_their_kind() {
     assert_eq!(
         options["OP"],
         json!({
-            "/channel_id": "flare.messages",
+            "/channel_id": "flare.messages.v2",
             "/category": "IM",
             "/notify_level": 2,
             "/private_msg_template_id": "op-im",

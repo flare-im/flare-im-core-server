@@ -1,5 +1,5 @@
 {
-  "bundleSha256": "309d378941db84ba45fc130c914a46fea38f7556b6b20ee193c9a120a0617e82",
+  "bundleSha256": "9b0e6e9f89ad23227458fee77a59d6eaaacccdcf339ec91e1d4b67c2fda3682a",
   "environment": {
     "postgresMajor": 16,
     "timescaledb": "2.29.1"
@@ -13259,17 +13259,6 @@
       "generated": "",
       "identity": "",
       "kind": "column",
-      "name": "foreground_alerts",
-      "not_null": true,
-      "table": "user_notification_settings",
-      "type": "boolean"
-    },
-    {
-      "collation": null,
-      "default": "true",
-      "generated": "",
-      "identity": "",
-      "kind": "column",
       "name": "global_enabled",
       "not_null": true,
       "table": "capability_service_settings",
@@ -23333,7 +23322,7 @@
     "initial/catalog.sql": "cd270e141fe5d1cbf51cde3ac3fcb580de1e60d408372ee2c7e51ccc820cb0fd",
     "initial/database.sql": "8f16ea0bd02305b05a7d18035d555900f5ac3eb097d32b161fbf2f4db9df803d",
     "initial/roles.sql": "00eb565dfb2df61632c2322abbb46566cb946b67fd2fb462aad55f1b8e0675e1",
-    "initial/schema.sql": "1c1d4f67dbf0b831deb8d84e2ac4a87e69287f5c9ef4d3827f3d15dd84251d65",
+    "initial/schema.sql": "ff18ab3d7dd8c1c8e8daa4ef8b0e0f3cdb976f67c541118679bf64ddbead6e1c",
     "initial/seeds.sql": "168fa7dd8b4efa8a1694774c7bbe53754a135cf3bccb70e359d44f42a75488db"
   },
   "version": 1

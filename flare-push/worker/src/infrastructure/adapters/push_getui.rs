@@ -868,7 +868,7 @@ pub fn build_getui_single_cid_body(request: &GetuiPushRequest) -> Value {
                         "title": request.title,
                         "body": request.body,
                     },
-                    "sound": "default",
+                    "sound": super::push_display::APPLE_ALERT_SOUND,
                     "content-available": 0,
                 },
                 "auto_badge": "+1",

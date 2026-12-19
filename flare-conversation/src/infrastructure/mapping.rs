@@ -32,7 +32,7 @@ pub(crate) fn required_app(ctx: &flare_im_server_runtime::context::Context) -> R
 
 /// 用户级通知设置的列，读与写后回读共用。
 pub(crate) const SETTINGS_COLUMNS: &str = "quiet_start_minute, quiet_end_minute, quiet_weekdays, \
-     quiet_allow_mentions, preview, multi_device, foreground_alerts, sound, vibration, settings_version";
+     quiet_allow_mentions, preview, multi_device, sound, vibration, settings_version";
 
 /// 存储行 → 领域值。列上的 CHECK 保证取值在范围内；万一读到范围外的值按默认处理，不让一行坏数据
 /// 拖垮整批推送判定。
@@ -56,7 +56,6 @@ pub(crate) fn settings_from_row(row: &PgRow) -> UserNotificationSettings {
             row.get::<i16, _>("multi_device"),
         ))
         .unwrap_or_default(),
-        foreground_alerts: row.get("foreground_alerts"),
         sound: row.get("sound"),
         vibration: row.get("vibration"),
         settings_version: u64::try_from(row.get::<i64, _>("settings_version")).unwrap_or_default(),

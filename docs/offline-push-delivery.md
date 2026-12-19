@@ -596,7 +596,7 @@ to `aps`, numbers as numbers; FCM `data` and the Getui transmission carry string
 | `count` | Unread messages the notification stands for, at least 1 |
 | `badge` | Absolute badge, only when the task carries one |
 | `title`, `body` | Server-rendered text, in FCM `data` to an Android device and in the Getui transmission only. On APNs, and FCM to an Apple device, they are in `aps.alert` (FCM: the `notification` block); the iOS platform module copies them into the map |
-| `sound` | `1` permits the system default sound, `0` disables it |
+| `sound` | `1` permits the Flare alert sound (`flare_message_tone.caf` on Apple, `.v2` channel tone on Android), `0` disables it |
 | `vibrate` | `1` permits vibration where supported, `0` disables it |
 
 `show_badge`, `play_sound`, `collapse_key` and the Getui camelCase keys (`collapseId`,
@@ -616,7 +616,8 @@ longer sent.
   counts against FCM's per-device burst of 20 with one refill every 3 minutes; the platform module
   replaces its notification by the payload's `collapse_id` and the gate bounds the volume);
   `android.ttl` is capped by the remaining task lifetime. The Android platform module renders it
-  on its channels `flare.messages`, `flare.quiet`, `flare.mentions` and `flare.urgent`.
+  on its channels `flare.messages.v2`, `flare.mentions.v2`, `flare.urgent.v2` (and their
+  `.sound`/`.vibrate` variants) and `flare.quiet`.
 - **FCM to an Apple binding** keeps the `notification` block (for alerts) and the `apns` block,
   whose `aps` and headers are those of direct APNs; `data` holds the keys without `title` and
   `body`; there is no `android` block.
@@ -715,7 +716,8 @@ the count prefix are rendered in the binding's language, like the other fallback
 - Notification content supplies its actual title/body and sound/badge preferences when no
   explicit `offline_push_info` overrides it. Only `loud` and `digest` alerts whose content
   allows a sound can ring or vibrate. Each effect also requires its own recipient switch.
-  APNs and Getui iOS omit the default sound when disabled. System settings govern iOS
+  APNs, FCM Apple, JPush iOS and Getui iOS send `"sound": "flare_message_tone.caf"` when enabled
+  and omit `sound` when disabled. System settings govern iOS
   remote vibration and vendor-managed Android channels. Getui does not increment the
   badge when disabled.
   **Rendering FCM data messages and the

@@ -325,7 +325,6 @@ mod tests {
             preview: NotificationPreview::SenderOnly.wire(),
             multi_device: MultiDeviceAlertPolicy::BadgeOnly as i32,
             settings_version: 3,
-            foreground_alerts: Some(false),
             sound: Some(false),
             vibration: Some(true),
         };

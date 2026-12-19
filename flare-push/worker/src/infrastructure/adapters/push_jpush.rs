@@ -115,7 +115,7 @@ fn request_body(
                 ios["thread-id"] = json!(task.thread_key);
             }
             if alert.play_sound {
-                ios["sound"] = json!("default");
+                ios["sound"] = json!(super::push_display::APPLE_ALERT_SOUND);
             }
             if binding_has_capability(token, CAPABILITY_SERVICE_EXTENSION)
                 && is_alert_disposition(task)
@@ -278,9 +278,20 @@ mod tests {
         assert_eq!(apple["options"]["apns_production"], json!(false));
         assert_eq!(apple["notification"]["ios"]["mutable-content"], json!(true));
         assert_eq!(
+            apple["notification"]["ios"]["sound"],
+            json!("flare_message_tone.caf")
+        );
+        assert_eq!(
             apple["notification"]["ios"]["extras"]["flare_provider"],
             json!("jpush")
         );
+
+        let mut muted_task = device_task("device-a", PushDisposition::Loud);
+        muted_task.sound = Some(false);
+        let muted_plan = push_plan(&muted_task).unwrap();
+        let muted_apple = request_body(&muted_task, &muted_plan, &binding, 6_000, 10_000).unwrap();
+        assert!(muted_apple["notification"]["ios"].get("sound").is_none());
+        assert_eq!(muted_apple["notification"]["ios"]["extras"]["sound"], json!("0"));
     }
 
     #[test]

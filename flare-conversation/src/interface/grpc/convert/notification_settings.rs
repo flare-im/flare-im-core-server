@@ -26,7 +26,6 @@ impl From<UserNotificationSettings> for ProtoUserNotificationSettings {
             }),
             preview: settings.preview.wire(),
             multi_device: settings.multi_device.wire(),
-            foreground_alerts: Some(settings.foreground_alerts),
             sound: Some(settings.sound),
             vibration: Some(settings.vibration),
             settings_version: settings.settings_version,
@@ -54,7 +53,6 @@ impl From<UpdateUserNotificationSettingsRequest> for UpdateUserNotificationSetti
             preview: req.preview,
             multi_device: req.multi_device,
             switches: NotificationSwitchesPatch {
-                foreground_alerts: req.foreground_alerts,
                 sound: req.sound,
                 vibration: req.vibration,
             },
@@ -108,7 +106,6 @@ mod tests {
             preview: NotificationPreview::SenderOnly,
             multi_device: MultiDeviceAlertPolicy::BadgeOnly,
             settings_version: 9,
-            foreground_alerts: false,
             sound: true,
             vibration: false,
         });
@@ -126,7 +123,6 @@ mod tests {
             flare_im_core_protocol::common::MultiDeviceAlertPolicy::BadgeOnly as i32
         );
         assert_eq!(wire.settings_version, 9);
-        assert_eq!(wire.foreground_alerts, Some(false));
         assert_eq!(wire.sound, Some(true));
         assert_eq!(wire.vibration, Some(false));
 
@@ -135,7 +131,6 @@ mod tests {
         assert_eq!(defaults.preview, 0);
         assert_eq!(defaults.multi_device, 0);
         assert_eq!(defaults.settings_version, 0);
-        assert_eq!(defaults.foreground_alerts, Some(true));
         assert_eq!(defaults.sound, Some(true));
         assert_eq!(defaults.vibration, Some(true));
     }
@@ -144,12 +139,10 @@ mod tests {
     fn switch_patch_keeps_omissions_and_explicit_false_distinct() {
         let command =
             UpdateUserNotificationSettingsCommand::from(UpdateUserNotificationSettingsRequest {
-                foreground_alerts: None,
                 sound: Some(false),
                 vibration: Some(true),
                 ..Default::default()
             });
-        assert_eq!(command.switches.foreground_alerts, None);
         assert_eq!(command.switches.sound, Some(false));
         assert_eq!(command.switches.vibration, Some(true));
     }

@@ -706,7 +706,6 @@ CREATE TABLE user_notification_settings (
     quiet_allow_mentions BOOLEAN NOT NULL DEFAULT FALSE,
     preview SMALLINT NOT NULL DEFAULT 0,
     multi_device SMALLINT NOT NULL DEFAULT 0,
-    foreground_alerts BOOLEAN NOT NULL DEFAULT TRUE,
     sound BOOLEAN NOT NULL DEFAULT TRUE,
     vibration BOOLEAN NOT NULL DEFAULT TRUE,
     settings_version BIGINT NOT NULL DEFAULT 0,
