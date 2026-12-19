@@ -108,7 +108,7 @@ pub(super) async fn recalled_and_deleted_messages_leave_the_unread_count() {
     for seq in 1..=4 {
         let id = format!("m{seq}");
         message(&pool, &group, &id, seq, "alice", SENT).await;
-        repo.apply_message_event(&system, &group, "alice", seq, SENT)
+        repo.apply_message_event(&system, &group, &id, "alice", seq, SENT)
             .await
             .unwrap();
     }
@@ -166,7 +166,7 @@ pub(super) async fn recalled_and_deleted_messages_leave_the_unread_count() {
 
     // A message that is already recalled when it arrives adds nothing.
     message(&pool, &group, "m5", 5, "alice", RECALLED).await;
-    repo.apply_message_event(&system, &group, "alice", 5, RECALLED)
+    repo.apply_message_event(&system, &group, "m5", "alice", 5, RECALLED)
         .await
         .unwrap();
     assert_eq!(unread_of(&pool, &repo, &group, "carol").await, (2, 2));

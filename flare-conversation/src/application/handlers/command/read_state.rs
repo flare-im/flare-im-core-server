@@ -160,12 +160,13 @@ where
         &self,
         ctx: &Context,
         conversation_id: &str,
+        server_msg_id: &str,
         sender_id: &str,
         seq: i64,
         status: i32,
     ) -> Result<()> {
         self.conversation_repo
-            .apply_message_event(ctx, conversation_id, sender_id, seq, status)
+            .apply_message_event(ctx, conversation_id, server_msg_id, sender_id, seq, status)
             .await
     }
 

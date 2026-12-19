@@ -193,14 +193,21 @@ where
                 let app_id = message_event_app(&envelope_headers, transport_app)?;
                 let ctx = Context::root().with_app_id(app_id);
                 self.command_handler
-                    .apply_message_event(&ctx, conversation_id, sender_id, seq, msg.status)
+                    .apply_message_event(
+                        &ctx,
+                        conversation_id,
+                        &msg.server_id,
+                        sender_id,
+                        seq,
+                        msg.status,
+                    )
                     .await?;
                 debug!(
                     conversation_id = %conversation_id,
                     sender_id = %sender_id,
                     seq,
                     status = msg.status,
-                    "Unread increment applied from message event"
+                    "Message projection handled"
                 );
             }
             // A message recalled or deleted for everyone stops counting as unread: the members

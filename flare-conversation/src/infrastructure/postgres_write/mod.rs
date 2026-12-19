@@ -213,10 +213,20 @@ impl ConversationWriteRepository for PostgresConversationRepository {
         &self,
         ctx: &flare_im_server_runtime::context::Context,
         conversation_id: &str,
+        server_msg_id: &str,
         sender_id: &str,
         seq: i64,
         status: i32,
     ) -> Result<()> {
-        unread::apply_message_event(self, ctx, conversation_id, sender_id, seq, status).await
+        unread::apply_message_event(
+            self,
+            ctx,
+            conversation_id,
+            server_msg_id,
+            sender_id,
+            seq,
+            status,
+        )
+        .await
     }
 }

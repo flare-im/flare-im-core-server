@@ -108,6 +108,7 @@ async fn isolated_schema(url: &str) -> (PgPool, PgPool, String) {
     let ddl = [
         create_table(&baseline, "messages"),
         create_table(&baseline, "conversations"),
+        create_table(&baseline, "command_idempotency"),
         create_table(&baseline, "conversation_participants"),
     ]
     .join("\n");
@@ -165,7 +166,7 @@ async fn seed_messages(pool: &PgPool, app: &str, cid: &str, sender: &str, seqs: 
              VALUES ($1, $2, $3, $4, $5, 2)",
         )
         .bind(app)
-        .bind(format!("{app}-{cid}-{seq}"))
+        .bind(format!("{cid}-{seq}"))
         .bind(cid)
         .bind(sender)
         .bind(seq)
@@ -239,6 +240,7 @@ fn message_created(envelope_app: Option<&str>, seq: u64, sender: &str) -> Vec<u8
         payload_kind: MqPayloadKind::Message as i32,
         headers: app_headers(envelope_app),
         payload: Some(mq_envelope::Payload::Message(Message {
+            server_id: format!("{CID}-{seq}"),
             conversation_id: CID.to_string(),
             conversation_seq: seq,
             sender_id: sender.to_string(),
@@ -361,6 +363,25 @@ async fn each_app_conversation_follows_only_its_own_events() {
         .handle_message_event(&message_created(Some(APP_B), 5, ALICE), Some(APP_B))
         .await
         .expect("app B message event");
+    let mut replay = MqEnvelope::decode(message_created(Some(APP_B), 5, ALICE).as_slice())
+        .expect("decode original message envelope");
+    let Some(mq_envelope::Payload::Message(message)) = replay.payload.take() else {
+        panic!("expected the original message");
+    };
+    replay.envelope_id = "recreated-envelope".into();
+    replay.payload_kind = MqPayloadKind::Event as i32;
+    replay.payload = Some(mq_envelope::Payload::Event(Event {
+        event_id: "inline-message-event".into(),
+        r#type: EventType::EventMessage as i32,
+        conversation_id: CID.into(),
+        conversation_seq: 5,
+        payload: Some(event::Payload::Message(message)),
+        ..Default::default()
+    }));
+    handler
+        .handle_message_event(&replay.encode_to_vec(), Some(APP_B))
+        .await
+        .expect("same message in an event envelope");
     let b_after_message = ConversationState {
         last_message_seq: Some(5),
         members: members(&[(ALICE, 0, 0), (BOB, 0, 1)]),

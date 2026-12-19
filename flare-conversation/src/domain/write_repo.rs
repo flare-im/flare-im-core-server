@@ -90,11 +90,12 @@ pub trait ConversationWriteRepository: Send + Sync {
         patch: &crate::domain::UpdateConversationUserSettingsPatch,
     ) -> Result<crate::domain::ConversationUserSettings>;
 
-    /// 应用新消息事件：推进会话最大 seq，并为非发送者增量维护 unread_count。
+    /// 首次应用服务端消息时，原子推进会话最大 seq 并维护未读。
     async fn apply_message_event(
         &self,
         ctx: &flare_im_server_runtime::context::Context,
         conversation_id: &str,
+        server_msg_id: &str,
         sender_id: &str,
         seq: i64,
         status: i32,

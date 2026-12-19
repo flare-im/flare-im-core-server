@@ -224,7 +224,8 @@ async fn every_repository_method_requires_a_context_app() {
         );
         assert_app_required(
             "apply_message_event",
-            repo.apply_message_event(&ctx, CID, "alice", 1, 0).await,
+            repo.apply_message_event(&ctx, CID, "app-test-message", "alice", 1, 0)
+                .await,
         );
         assert_app_required("get_unread_count", repo.get_unread_count(&ctx, CID).await);
     }

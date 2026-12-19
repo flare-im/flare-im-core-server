@@ -169,7 +169,7 @@ pub(super) async fn send(
 ) {
     let system = Context::with_request_id("req-send").with_app_id(APP);
     message(pool, cid, id, seq, "alice", SENT).await;
-    repo.apply_message_event(&system, cid, "alice", seq, SENT)
+    repo.apply_message_event(&system, cid, id, "alice", seq, SENT)
         .await
         .unwrap();
 }
@@ -264,7 +264,7 @@ pub(super) async fn hiding_a_conversation_is_not_reading_it() {
         .expect("back on his list");
     assert_eq!(own.last_read_seq, 5);
     // A cleared message delivered again does not count either.
-    repo.apply_message_event(&system, &single, "alice", 4, SENT)
+    repo.apply_message_event(&system, &single, "s4", "alice", 4, SENT)
         .await
         .unwrap();
     assert_eq!(unread_of(&pool, &repo, &single, "bob").await, (0, 0));

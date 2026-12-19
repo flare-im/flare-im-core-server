@@ -14,7 +14,7 @@ pub(super) async fn retract_message_unread(
     }
     // 大群不物化未读（见 apply_message_event），没有可减的。
     if repo
-        .above_precise_unread_threshold(app_id, conversation_id)
+        .above_precise_unread_threshold(app_id, conversation_id, &*repo.pool)
         .await?
     {
         return Ok(());
@@ -227,15 +227,142 @@ pub(super) async fn apply_message_event(
     repo: &PostgresConversationRepository,
     ctx: &flare_im_server_runtime::context::Context,
     conversation_id: &str,
+    server_msg_id: &str,
     sender_id: &str,
     seq: i64,
     status: i32,
 ) -> Result<()> {
     let app_id = required_app(ctx)?;
+    if server_msg_id.trim().is_empty() {
+        return Err(ErrorBuilder::new(
+            ErrorCode::InvalidCommand,
+            "Message projection requires a server message ID",
+        )
+        .build_error());
+    }
 
-    // 步骤 1：推进会话 last_message_seq(PK 定位,O(1)),始终执行。
-    // 未读是派生量,不与 seq 推进强绑事务;seq 推进是消息顺序的关键,单独保证。
-    sqlx::query(
+    let mut tx = repo.pool.begin().await.map_err(|e| {
+        map_infra_error(
+            e,
+            ErrorCode::DatabaseError,
+            "Failed to begin message projection",
+        )
+    })?;
+    let claimed = claim_message_projection(
+        &mut tx,
+        app_id,
+        server_msg_id,
+        conversation_id,
+        sender_id,
+        seq,
+        status,
+    )
+    .await?;
+    if claimed {
+        materialize_message(
+            repo,
+            &mut tx,
+            app_id,
+            conversation_id,
+            sender_id,
+            seq,
+            status,
+        )
+        .await?;
+    }
+    tx.commit().await.map_err(|e| {
+        map_infra_error(
+            e,
+            ErrorCode::DatabaseError,
+            "Failed to commit message projection",
+        )
+    })?;
+    Ok(())
+}
+
+async fn claim_message_projection(
+    tx: &mut sqlx::PgConnection,
+    app_id: &str,
+    server_msg_id: &str,
+    conversation_id: &str,
+    sender_id: &str,
+    seq: i64,
+    status: i32,
+) -> Result<bool> {
+    // The source can be replayed after broker retention, so this receipt does not expire.
+    let claimed = sqlx::query(
+        r#"
+        INSERT INTO command_idempotency (
+            app_id, actor_kind, actor_id, operation, request_key, fingerprint, outcome, expires_at
+        )
+        VALUES (
+            $1, 'service', 'conversation', 'flare.conversation.apply_message_event', $2,
+            sha256(convert_to(jsonb_build_array($3::text, $4::text, $5::bigint, $6::int)::text, 'UTF8')),
+            ''::bytea, 'infinity'
+        )
+        ON CONFLICT (app_id, actor_kind, actor_id, operation, request_key) DO NOTHING
+        "#,
+    )
+    .bind(app_id)
+    .bind(server_msg_id)
+    .bind(conversation_id)
+    .bind(sender_id)
+    .bind(seq)
+    .bind(status)
+    .execute(&mut *tx)
+    .await
+    .map_err(|e| map_infra_error(e, ErrorCode::DatabaseError, "Failed to claim message projection"))?;
+    if claimed.rows_affected() != 0 {
+        return Ok(true);
+    }
+
+    let matches = sqlx::query_scalar::<_, bool>(
+        r#"
+        SELECT EXISTS (
+            SELECT 1 FROM command_idempotency
+            WHERE app_id = $1 AND actor_kind = 'service' AND actor_id = 'conversation'
+              AND operation = 'flare.conversation.apply_message_event' AND request_key = $2
+              AND fingerprint = sha256(convert_to(
+                  jsonb_build_array($3::text, $4::text, $5::bigint, $6::int)::text, 'UTF8'
+              ))
+        )
+        "#,
+    )
+    .bind(app_id)
+    .bind(server_msg_id)
+    .bind(conversation_id)
+    .bind(sender_id)
+    .bind(seq)
+    .bind(status)
+    .fetch_one(&mut *tx)
+    .await
+    .map_err(|e| {
+        map_infra_error(
+            e,
+            ErrorCode::DatabaseError,
+            "Failed to read message projection receipt",
+        )
+    })?;
+    if !matches {
+        return Err(ErrorBuilder::new(
+            ErrorCode::InvalidCommand,
+            "Message projection ID reused with different inputs",
+        )
+        .build_error());
+    }
+    Ok(false)
+}
+
+async fn materialize_message(
+    repo: &PostgresConversationRepository,
+    tx: &mut sqlx::PgConnection,
+    app_id: &str,
+    conversation_id: &str,
+    sender_id: &str,
+    seq: i64,
+    status: i32,
+) -> Result<()> {
+    let conversation = sqlx::query(
         r#"
         UPDATE conversations
         SET last_message_seq = GREATEST(COALESCE(last_message_seq, 0), $1),
@@ -246,7 +373,7 @@ pub(super) async fn apply_message_event(
     .bind(seq)
     .bind(app_id)
     .bind(conversation_id)
-    .execute(&*repo.pool)
+    .execute(&mut *tx)
     .await
     .map_err(|e| {
         map_infra_error(
@@ -255,18 +382,23 @@ pub(super) async fn apply_message_event(
             "Failed to advance conversation seq",
         )
     })?;
+    if conversation.rows_affected() == 0 {
+        return Err(ErrorBuilder::new(
+            ErrorCode::ServiceUnavailable,
+            "Conversation not available for message projection",
+        )
+        .build_error());
+    }
 
-    // 步骤 2：大群短路判定(见 above_precise_unread_threshold):发送热路径不物化
-    // per-member 未读,交由读时计算(见 get_unread_count / 客户端会话列表)。
+    // 超过阈值的会话在读时计算未读，仍提交消息回执与最高序号。
     if repo
-        .above_precise_unread_threshold(app_id, conversation_id)
+        .above_precise_unread_threshold(app_id, conversation_id, &mut *tx)
         .await?
     {
         return Ok(());
     }
 
-    // 步骤 3：小群/单聊——精确物化每个成员未读(排除发送者、已撤回或已删除的消息、已读下限)。
-    // 成员数已 ≤ 阈值,这条 UPDATE 的行数有上界,不随大群规模膨胀。
+    // 逐成员物化，排除发送者、已撤回或已删除的消息、已读下限。
     sqlx::query(
         r#"
         UPDATE conversation_participants sp
@@ -299,7 +431,7 @@ pub(super) async fn apply_message_event(
     .bind(sender_id)
     .bind(status)
     .bind(UNREAD_EXCLUDED_STATUSES.as_slice())
-    .execute(&*repo.pool)
+    .execute(&mut *tx)
     .await
     .map_err(|e| {
         map_infra_error(
@@ -317,10 +449,11 @@ impl PostgresConversationRepository {
     /// 最多读「阈值+1」行即停(LIMIT)。不对全群 COUNT(*)(O(成员) 扫描,实测 10 万群病态计划
     /// 钉核),也不依赖不可靠的 conversations.member_count(实测大群该列为 0)。超阈值的会话不物化
     /// 每个成员的未读。阈值为 0 时不分大小群。
-    async fn above_precise_unread_threshold(
+    async fn above_precise_unread_threshold<'e>(
         &self,
         app_id: &str,
         conversation_id: &str,
+        executor: impl sqlx::PgExecutor<'e>,
     ) -> Result<bool> {
         let precise_unread_threshold = self.settings.large_conversation_precise_unread_threshold;
         if precise_unread_threshold <= 0 {
@@ -342,7 +475,7 @@ impl PostgresConversationRepository {
         .bind(app_id)
         .bind(conversation_id)
         .bind(i64::from(precise_unread_threshold) + 1)
-        .fetch_one(&*self.pool)
+        .fetch_one(executor)
         .await
         .map_err(|e| {
             map_infra_error(

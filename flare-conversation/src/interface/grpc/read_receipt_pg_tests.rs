@@ -121,6 +121,7 @@ async fn isolated_schema(url: &str) -> (PgPool, PgPool, String) {
         create_table(&baseline, "message_visibility"),
         indexes(&baseline, "messages"),
         create_table(&baseline, "conversations"),
+        create_table(&baseline, "command_idempotency"),
         create_table(&baseline, "conversation_participants"),
         indexes(&baseline, "conversation_participants"),
         create_table(&baseline, "user_sync_cursor"),

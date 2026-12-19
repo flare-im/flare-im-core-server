@@ -275,6 +275,7 @@ fn permanent_rejection(error: &FlareError) -> Option<&'static str> {
     match error.code() {
         Some(ErrorCode::DeserializationError) => Some("undecodable conversation event"),
         Some(ErrorCode::MessageFormatError) => Some(APP_REJECTION_REASON),
+        Some(ErrorCode::InvalidCommand) => Some("invalid conversation message projection"),
         _ => None,
     }
 }
@@ -368,7 +369,7 @@ impl NatsConsumerConfig for ReadReceiptConsumerConfig {
     fn deliver_from_new(&self) -> bool {
         // 这个消费者订阅的 subject 从一条变成两条，durable 名字里含 subject 列表，
         // 于是会新建一个 durable。流里留着几十万条历史，DeliverAll 会把它们全部重放，
-        // 而未读自增不是幂等的——会把未读数写坏。这里只关心新增量。
+        // 首次订阅只关心增量，历史投递也可能早于未读幂等回执。
         true
     }
     fn stream_specs(&self) -> Vec<NatsStreamSpec> {
